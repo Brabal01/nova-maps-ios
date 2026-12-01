@@ -1,0 +1,208 @@
+import MapKit
+import Observation
+
+@MainActor @Observable
+final class RouteFlow {
+    enum Screen {
+        case plan, steps, library
+    }
+
+    let session: RoutePlanningSession
+    let along = AlongRouteSearchEngine(provider: ApplePlaceSearchProvider())
+    let search = SearchEngine(provider: ApplePlaceSearchProvider())
+
+    private(set) var isOpen = false
+    var screen: Screen = .plan
+    private(set) var target: WaypointTarget?
+    private(set) var isPickingOnMap = false
+    private(set) var candidate: RouteWaypoint?
+    private(set) var selectedPlace: UUID?
+    private(set) var loadingReference = false
+    private(set) var placeUnavailable = false
+    private(set) var loadingRecord = false
+
+    @ObservationIgnored private var addressTask: Task<Void, Never>?
+    @ObservationIgnored private var referenceTask: Task<Void, Never>?
+    @ObservationIgnored private var recordTask: Task<Void, Never>?
+    @ObservationIgnored private var partialID = UUID()
+
+    init() {
+        let engine = RoutePlanningEngine(provider: AppleRoutingProvider())
+        session = RoutePlanningSession(engine: engine, library: RouteLibrary())
+    }
+
+    var scrollSection: String {
+        if !isOpen { return "explorer" }
+        if isPickingOnMap { return "map-point" }
+        if target != nil { return "waypoint-editor" }
+        if let selectedPlace { return selectedPlace.uuidString }
+        switch screen {
+        case .plan: return "route"
+        case .steps: return "steps"
+        case .library: return "library"
+        }
+    }
+
+    var mapContent: RouteMapContent {
+        guard isOpen else { return RouteMapContent() }
+        var content = RouteMapContent()
+        let main = session.selected?.id
+        for route in session.alternatives where route.id != main {
+            content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: .alternative))
+        }
+        if let route = session.selected {
+            content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: .selected))
+        } else if !session.partialLegs.isEmpty {
+            content.paths.append(.init(id: partialID, geometry: session.partialLegs.map(\.option.geometry), style: .partial))
+        }
+
+        let points = session.resolvedWaypoints
+        func marker(_ waypoint: RouteWaypoint?, kind: RouteMapMarker.Kind) -> RouteMapMarker? {
+            guard let waypoint else { return nil }
+            let point = points.first { $0.id == waypoint.id }?.point ?? waypoint.point
+            return point.map { RouteMapMarker(point: $0, title: waypoint.title, kind: kind) }
+        }
+        if let start = marker(session.draft.start, kind: .start) { content.markers.append(start) }
+        for (index, stop) in session.draft.stops.enumerated() {
+            if let pin = marker(stop, kind: .stop(index + 1)) { content.markers.append(pin) }
+        }
+        if let end = marker(session.draft.destination, kind: .finish) { content.markers.append(end) }
+        if let candidate = marker(candidate, kind: .candidate) { content.markers.append(candidate) }
+
+        for result in along.results {
+            content.markers.append(RouteMapMarker(point: result.place.point, title: result.place.title,
+                                                   kind: .nearby(result.id)))
+        }
+        return content
+    }
+
+    func open(destination: RouteWaypoint? = nil) {
+        close()
+        isOpen = true
+        screen = .plan
+        session.open(destination: destination)
+    }
+
+    func close() {
+        isOpen = false
+        finishEditing()
+        session.cancel()
+        along.reset()
+        selectedPlace = nil
+        recordTask?.cancel()
+        recordTask = nil
+        loadingRecord = false
+    }
+
+    func edit(_ target: WaypointTarget) {
+        finishEditing()
+        self.target = target
+    }
+
+    func finishEditing() {
+        addressTask?.cancel()
+        addressTask = nil
+        referenceTask?.cancel()
+        referenceTask = nil
+        candidate = nil
+        isPickingOnMap = false
+        loadingReference = false
+        placeUnavailable = false
+        target = nil
+        search.clear()
+    }
+
+    func startMapSelection() {
+        search.clear()
+        candidate = nil
+        isPickingOnMap = true
+    }
+
+    func pick(_ point: GeoPoint, title: String? = nil) {
+        guard isPickingOnMap else { return }
+        addressTask?.cancel()
+        let waypoint = RouteWaypoint.coordinate(point, title: title)
+        candidate = waypoint
+        if title == nil {
+            addressTask = Task { [weak self] in
+                let address = await WaypointPlaceService.address(at: point)
+                guard let self, !Task.isCancelled, self.candidate?.id == waypoint.id, let address else { return }
+                self.candidate?.title = address
+            }
+        }
+    }
+
+    func choose(_ waypoint: RouteWaypoint) {
+        guard let target else { return }
+        finishEditing()
+        session.setWaypoint(waypoint, target: target)
+    }
+
+    func chooseSaved(_ pin: SavedPin) {
+        referenceTask?.cancel()
+        loadingReference = true
+        placeUnavailable = false
+        let itinerary: RouteItinerary.Waypoint
+        switch pin.reference {
+        case let .coordinate(point): itinerary = .init(reference: .coordinate(point), customName: pin.name)
+        case let .apple(id): itinerary = .init(reference: .applePlace(id), customName: pin.name)
+        }
+        referenceTask = Task { [weak self] in
+            let waypoint = await WaypointPlaceService.resolve(itinerary)
+            guard let self, !Task.isCancelled else { return }
+            self.loadingReference = false
+            if waypoint.point != nil { self.choose(waypoint) } else { self.placeUnavailable = true }
+        }
+    }
+
+    func resolveMapFeature(_ feature: MKMapFeatureAnnotation) {
+        if let point = GeoPoint(coordinate: feature.coordinate) {
+            pick(point, title: feature.title ?? nil)
+        }
+    }
+
+    func routeChanged() {
+        along.reset()
+        selectedPlace = nil
+    }
+
+    func selectAlternative(_ id: RouteAlternative.ID) {
+        session.select(id)
+    }
+
+    func focusPlace(_ id: UUID) {
+        guard along.results.contains(where: { $0.id == id }) else { return }
+        selectedPlace = id
+        screen = .plan
+    }
+
+    func clearPlace() {
+        selectedPlace = nil
+    }
+
+    func openRecord(_ record: RouteRecord) {
+        recordTask?.cancel()
+        session.cancel()
+        along.reset()
+        selectedPlace = nil
+        loadingRecord = true
+        screen = .plan
+        let itinerary = record.itinerary
+        recordTask = Task { [weak self] in
+            var points: [RouteWaypoint] = []
+            for waypoint in itinerary.waypoints.prefix(RouteDraft.maxStops + 2) {
+                guard !Task.isCancelled else { return }
+                points.append(await WaypointPlaceService.resolve(waypoint))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.loadingRecord = false
+            guard points.count >= 2 else { return }
+            let schedule = itinerary.schedule.date.map { $0 <= Date() } == true ? .now : itinerary.schedule
+            let draft = RouteDraft(start: points.first, destination: points.last,
+                                   stops: Array(points.dropFirst().dropLast()), mode: itinerary.mode,
+                                   preferences: itinerary.preferences, schedule: schedule)
+            self.session.library.markOpened(record.id)
+            self.session.replaceDraft(draft)
+        }
+    }
+}

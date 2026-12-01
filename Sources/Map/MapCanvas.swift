@@ -6,8 +6,17 @@ struct MapCanvas: UIViewRepresentable {
     let engine: MapEngine
     let settings: MapSettings
     let showLocation: Bool
+    let planningRoute: Bool
+    let selectingRoutePoint: Bool
+    let routeContent: RouteMapContent
+    let routeCamera: RouteCameraRequest?
+    let awaitingRoutingFix: Bool
+    var onRoutingFix: () -> Void
     var onDrop: (GeoPoint) -> Void
     var onFeature: (MKMapFeatureAnnotation) -> Void
+    var onRouteTap: (UUID) -> Void
+    var onRoutePlaceTap: (UUID) -> Void
+    var onManualMapMove: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -29,12 +38,29 @@ struct MapCanvas: UIViewRepresentable {
         pan.delegate = context.coordinator
         pan.cancelsTouchesInView = false
         map.addGestureRecognizer(pan)
+
+        let routeTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapRoute(_:)))
+        routeTap.delegate = context.coordinator
+        routeTap.cancelsTouchesInView = false
+        context.coordinator.routeTap = routeTap
+        map.addGestureRecognizer(routeTap)
+
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.changeRouteViewport(_:)))
+        let rotation = UIRotationGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.changeRouteViewport(_:)))
+        for gesture in [pinch, rotation] as [UIGestureRecognizer] {
+            gesture.delegate = context.coordinator
+            gesture.cancelsTouchesInView = false
+            map.addGestureRecognizer(gesture)
+        }
         return map
     }
 
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        let features: MKMapFeatureOptions = planningRoute && !selectingRoutePoint ? [] : [.pointsOfInterest]
+        if map.selectableMapFeatures != features { map.selectableMapFeatures = features }
+        coordinator.routeTap?.isEnabled = planningRoute && !selectingRoutePoint
 
         let terrain = settings.terrain || engine.isPitched
         if coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain {
@@ -71,6 +97,8 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         coordinator.updateSelection(on: map, selection: engine.selection, origin: engine.measurementOrigin)
+        coordinator.routeOverlays.update(on: map, content: routeContent)
+        coordinator.updateRouteCamera(on: map, request: routeCamera)
     }
 
     @MainActor
@@ -79,6 +107,9 @@ struct MapCanvas: UIViewRepresentable {
         var lastStyle: MapStyle?
         var lastTerrain: Bool?
         var lastCommand: UUID?
+        var routeTap: UITapGestureRecognizer?
+        let routeOverlays = RouteOverlayManager()
+        private var lastRouteCamera: UUID?
         private var selectionID: UUID?
         private var selectionPin: MKPointAnnotation?
         private var originPoint: GeoPoint?
@@ -96,9 +127,30 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         @objc func manualPan(_ gesture: UIPanGestureRecognizer) {
-            if gesture.state == .began, parent.engine.tracking != .off {
-                parent.engine.tracking = .off
+            guard gesture.state == .began else { return }
+            if parent.engine.tracking != .off { parent.engine.tracking = .off }
+            if parent.planningRoute { parent.onManualMapMove() }
+        }
+
+        @objc func changeRouteViewport(_ gesture: UIGestureRecognizer) {
+            if gesture.state == .began && parent.planningRoute { parent.onManualMapMove() }
+        }
+
+        @objc func tapRoute(_ gesture: UITapGestureRecognizer) {
+            guard gesture.state == .ended, let map = gesture.view as? MKMapView else { return }
+            if let route = routeOverlays.alternate(at: gesture.location(in: map), in: map) {
+                parent.onRouteTap(route)
             }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === routeTap else { return true }
+            var view = touch.view
+            while let current = view {
+                if current is MKAnnotationView { return false }
+                view = current.superview
+            }
+            return true
         }
 
         func gestureRecognizer(
@@ -118,12 +170,20 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation) {
+            if let marker = annotation as? RouteMarkerAnnotation {
+                if case let .nearby(id) = marker.descriptor.kind {
+                    mapView.deselectAnnotation(marker, animated: false)
+                    parent.onRoutePlaceTap(id)
+                }
+                return
+            }
             guard let feature = annotation as? MKMapFeatureAnnotation else { return }
             mapView.deselectAnnotation(feature, animated: false)
             parent.onFeature(feature)
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+            if let marker = annotation as? RouteMarkerAnnotation { return routeOverlays.view(for: marker, in: mapView) }
             guard annotation is MKPointAnnotation else { return nil }
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: "NovaPin", for: annotation)
             if let marker = view as? MKMarkerAnnotationView {
@@ -135,6 +195,7 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+            if let route = routeOverlays.renderer(for: overlay) { return route }
             guard let line = overlay as? MKGeodesicPolyline else { return MKOverlayRenderer(overlay: overlay) }
             let renderer = MKPolylineRenderer(polyline: line)
             renderer.strokeColor = UIColor(red: 0.02, green: 0.38, blue: 0.36, alpha: 1)
@@ -146,6 +207,12 @@ struct MapCanvas: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
             guard let fix = userLocation.location, fix.horizontalAccuracy >= 0,
                   abs(fix.timestamp.timeIntervalSinceNow) < 20 else { return }
+            if parent.showLocation {
+                parent.engine.latestFix = fix
+                if parent.awaitingRoutingFix && parent.engine.routingLocation() != nil {
+                    Task { @MainActor [weak self] in self?.parent.onRoutingFix() }
+                }
+            }
             let shouldUpdate = !parent.engine.hasLocation || parent.engine.locationFailed
             if shouldUpdate {
                 Task { @MainActor [weak self] in
@@ -176,6 +243,17 @@ struct MapCanvas: UIViewRepresentable {
                 guard let self, self.parent.showLocation else { return }
                 self.parent.engine.hasLocation = false
                 self.parent.engine.locationFailed = true
+                self.parent.engine.latestFix = nil
+            }
+        }
+
+        func updateRouteCamera(on map: MKMapView, request: RouteCameraRequest?) {
+            guard let request, lastRouteCamera != request.id else { return }
+            lastRouteCamera = request.id
+            Task { @MainActor [weak self, weak map] in
+                guard let self, let map, self.parent.routeCamera?.id == request.id else { return }
+                map.layoutIfNeeded()
+                RouteCameraController.apply(request, to: map)
             }
         }
 

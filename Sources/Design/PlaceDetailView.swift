@@ -14,6 +14,7 @@ struct PlaceDetailView: View {
     let map: MapEngine
     let library: LocalLibrary
     let units: DistanceUnits
+    let onRoute: () -> Void
     let onClose: () -> Void
     @Environment(\.locale) private var locale
     @State private var sheet: Sheet?
@@ -42,6 +43,11 @@ struct PlaceDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close place")
             }
+
+            Button("Directions", systemImage: "point.topleft.down.to.point.bottomright.curvepath", action: onRoute)
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("directionsForPlace")
 
             Button {
                 UIPasteboard.general.string = selection.point.copyText
