@@ -27,12 +27,12 @@ final class NavigationSmokeTests: XCTestCase {
         let guidance = app.descendants(matching: .any)["navigationVoiceGuidance"].firstMatch
         XCTAssertTrue(guidance.waitForExistence(timeout: 5))
         guidance.tap()
-        let silent = app.staticTexts["Silent"].firstMatch
+        let silent = app.buttons["navigationVoice.muted"]
         XCTAssertTrue(silent.waitForExistence(timeout: 5))
         silent.tap()
-        if !app.buttons["Done"].waitForExistence(timeout: 2) {
-            app.navigationBars.buttons.firstMatch.tap()
-        }
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(guidance.waitForExistence(timeout: 5))
+        XCTAssertTrue(guidance.label.contains("Silent") || guidance.value as? String == "Silent")
         app.buttons["Done"].tap()
         app.buttons["endNavigation"].tap()
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))

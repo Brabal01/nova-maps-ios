@@ -10,9 +10,32 @@ struct NavigationSettingsView: View {
     var body: some View {
         Form {
             Section("Guidance") {
-                Picker("Voice guidance", selection: $settings.value.voice) {
-                    ForEach(NavigationVoiceMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                NavigationLink {
+                    List(NavigationVoiceMode.allCases, id: \.self) { mode in
+                        Button {
+                            settings.value.voice = mode
+                        } label: {
+                            HStack {
+                                Text(mode.label)
+                                Spacer()
+                                if mode == settings.value.voice {
+                                    Image(systemName: "checkmark").accessibilityHidden(true)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityAddTraits(mode == settings.value.voice ? .isSelected : [])
+                        .accessibilityIdentifier("navigationVoice.\(mode.rawValue)")
+                    }
+                    .navigationTitle("Voice guidance")
+                } label: {
+                    LabeledContent {
+                        Text(settings.value.voice.label)
+                    } label: {
+                        Text("Voice guidance")
+                    }
                 }
+                .accessibilityValue(Text(settings.value.voice.label))
                 .accessibilityIdentifier("navigationVoiceGuidance")
                 Picker("Voice language", selection: $settings.value.language) {
                     ForEach(NavigationSettings.SpeechLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
