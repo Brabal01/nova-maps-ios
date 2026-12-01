@@ -5,6 +5,7 @@
 | V1 Foundation | Map, location, search, place views, settings, localization and SideStore CI | Simulator tests, unsigned arm64 IPA and physical iPhone smoke test |
 | V2 Route Planning | Modular route requests, alternatives, intermediate stops, ETA, route fitting and search along route | Cover automotive and walking first. Verify provider support per mode and option |
 | V3 Navigation | Driving and walking guidance, voice, background location, recovery, rerouting, camera, basic Free Drive and parking | Test real automotive and pedestrian trips with supervised device use |
+| V3.1 UI and UX | Map-first explorer, contextual panels, search markers, route preview, guidance surfaces and accessibility | Verify on the iPhone simulator and record physical checks separately |
 | V4 Road data | Verified speed limits and overspeed warnings, lane guidance, signs, signals, stop signs, rail crossings and roundabout exits | Verify data licenses, coverage, freshness and directed segment matching |
 | V5 Driving and parking | Advanced Free Drive and parking assistance | Validate nearby road identity and parking data before making claims |
 | V6 Place search | Google Places search, Apple/Google switch, reviews, photos and hours | Validate EEA rules, Places UI Kit, attribution and costs |
@@ -28,6 +29,16 @@ Start each milestone from the last verified build. See [API capabilities](docs/A
 - Add verified lane guidance in route previews and during navigation, signs, correct roundabout exit numbers, traffic lights, stop signs and rail crossings.
 - Add automatic zoom, faster-route proposals, a parking assistant and destination-free Free Drive.
 - Keep regional cycling and future bicycle navigation on the roadmap.
+
+### V4 speed-camera alerts
+
+Plan support for both active driving guidance and Free Drive. Begin alert and interface work when verified source data and country-specific deployment rules are available.
+
+- Support fixed speed cameras, average-speed enforcement sections and red-light cameras. Include mobile cameras where a reliable source provides them.
+- Offer visual, audible and spoken alerts with individual preferences.
+- Show distance to the verified enforcement point or section, the applicable speed limit and average speed within a verified measurement section.
+- Filter alerts by travel direction and relevant road so that cameras on parallel or opposing roads do not trigger unrelated alerts.
+- Review legal restrictions in each country and gate availability and alert behavior accordingly.
 
 ### Public transport
 
