@@ -59,7 +59,6 @@ struct SearchContents: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("placeSearchContents")
     }
 
     @ViewBuilder

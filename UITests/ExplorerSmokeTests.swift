@@ -17,7 +17,7 @@ final class ExplorerSmokeTests: XCTestCase {
 
         app.buttons["openSettings"].tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        capture("13-settings", in: app)
+        capture("13-settings")
     }
 
     @MainActor
@@ -36,7 +36,7 @@ final class ExplorerSmokeTests: XCTestCase {
         measure.tap()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.30, dy: 0.42)).tap()
         XCTAssertTrue(app.staticTexts["measurementDistance"].waitForExistence(timeout: 6))
-        capture("12-distance-measurement", in: app)
+        capture("12-distance-measurement")
         app.buttons["endMeasurement"].tap()
         XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 5))
     }
@@ -48,18 +48,27 @@ final class ExplorerSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["openRoutePlanner"].isHittable)
         XCTAssertTrue(app.buttons["openFreeDrive"].isHittable)
         XCTAssertFalse(app.buttons["placeCategory.restaurants"].exists)
-        capture("15-compact-explorer", in: app)
+        capture("15-compact-explorer")
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
         XCTAssertTrue(app.buttons["openFreeDrive"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["placeSearch"].isHittable)
-        capture("16-landscape-explorer", in: app)
+        let search = app.textFields["placeSearch"]
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            let frame = app.frame
+            if frame.width > frame.height && search.frame.midY > frame.midY && search.isHittable { break }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        XCTAssertGreaterThan(search.frame.midY, app.frame.midY)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.7))
+        capture("16-landscape-explorer")
     }
 
     @MainActor
     func testDarkExplorer() {
         let app = launchNova(arguments: ["-map.appearance", "dark"])
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 10))
-        capture("14-dark-explorer", in: app)
+        capture("14-dark-explorer")
     }
 }

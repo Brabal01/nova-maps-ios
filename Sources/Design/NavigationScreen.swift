@@ -384,6 +384,14 @@ struct NavigationScreen: View {
 
     private var mapControls: some View {
         VStack(spacing: 0) {
+            if session.mode == .walking, let frame = session.frame {
+                Image(systemName: "location.north.circle")
+                    .rotationEffect(.degrees(-frame.heading))
+                    .foregroundStyle(.secondary)
+                    .novaHitTarget()
+                    .accessibilityLabel("Compass heading")
+                    .accessibilityValue(Text(verbatim: "\(Int(frame.heading.rounded()) % 360)°"))
+            }
             Button(pitch ? "2D" : "3D") { pitch.toggle() }
                 .font(.caption.bold())
                 .novaHitTarget()

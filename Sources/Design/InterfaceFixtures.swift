@@ -1,4 +1,5 @@
 #if DEBUG
+import Contacts
 import MapKit
 
 /// Provider data for UI tests. Release builds exclude this source.
@@ -37,7 +38,11 @@ enum InterfaceFixtures {
         private func place(_ name: String, latitude: Double, longitude: Double,
                            category: MKPointOfInterestCategory) -> PlaceResult? {
             guard let point = GeoPoint(latitude: latitude, longitude: longitude) else { return nil }
-            let item = MKMapItem(placemark: MKPlacemark(coordinate: point.coordinate))
+            let address = CNMutablePostalAddress()
+            address.city = "Olomouc"
+            address.country = "Czechia"
+            address.isoCountryCode = "CZ"
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: point.coordinate, postalAddress: address))
             item.name = name
             item.pointOfInterestCategory = category
             return PlaceResult(item: item, point: point)

@@ -6,15 +6,15 @@ final class InterfaceJourneyTests: XCTestCase {
         let app = launchNova(arguments: ["--nova-uitest-fixtures"])
         let search = app.textFields["placeSearch"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
-        capture("01-explorer", in: app)
+        capture("01-explorer")
         search.tap()
         XCTAssertTrue(app.buttons["cancelPlaceSearch"].waitForExistence(timeout: 5))
-        capture("02-search", in: app)
+        capture("02-search")
         search.typeText("Olomouc\n")
         let results = app.buttons.matching(identifier: "searchResultRow")
         XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
         XCTAssertEqual(results.count, 3)
-        capture("03-search-results", in: app)
+        capture("03-search-results")
 
         app.buttons["showSearchResultsOnMap"].tap()
         let marker = app.descendants(matching: .any).matching(identifier: "searchPlaceMarker").firstMatch
@@ -23,7 +23,7 @@ final class InterfaceJourneyTests: XCTestCase {
         let place = app.staticTexts["placeTitle"]
         XCTAssertTrue(place.waitForExistence(timeout: 5))
         XCTAssertTrue(place.label.hasPrefix("Fixture "))
-        capture("04-place-detail", in: app)
+        capture("04-place-detail")
         app.buttons["closePlaceDetail"].tap()
         XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "Olomouc")
@@ -33,7 +33,7 @@ final class InterfaceJourneyTests: XCTestCase {
         app.buttons["openRoutePlanner"].tap()
         enterWaypoint("49.5903, 17.2460", id: "routeStart", in: app)
         enterWaypoint("49.5983, 17.2591", id: "routeDestination", in: app)
-        capture("05-driving-planner", in: app)
+        capture("05-driving-planner")
         let calculate = app.buttons["calculateRoute"]
         reveal(calculate, in: app)
         calculate.tap()
@@ -44,13 +44,13 @@ final class InterfaceJourneyTests: XCTestCase {
         reveal(second, in: app)
         second.tap()
         XCTAssertTrue(app.buttons["startGuidance"].exists)
-        capture("06-route-alternatives", in: app)
+        capture("06-route-alternatives")
 
         let steps = app.buttons["previewRouteSteps"]
         reveal(steps, in: app)
         steps.tap()
         XCTAssertTrue(app.staticTexts["Maneuvers"].waitForExistence(timeout: 5))
-        capture("08-maneuver-preview", in: app)
+        capture("08-maneuver-preview")
         app.buttons["routeBack"].tap()
         let edit = app.buttons["editRouteDraft"]
         reveal(edit, in: app)
@@ -59,7 +59,7 @@ final class InterfaceJourneyTests: XCTestCase {
         reveal(add, in: app)
         add.tap()
         XCTAssertTrue(app.textFields["routeWaypointSearch"].waitForExistence(timeout: 5))
-        capture("07-waypoint-editor", in: app)
+        capture("07-waypoint-editor")
         app.buttons["routeBack"].tap()
         app.buttons["closeRoutePlanner"].tap()
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -101,8 +101,8 @@ extension XCTestCase {
     }
 
     @MainActor
-    func capture(_ name: String, in app: XCUIApplication) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+    func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "V31-" + name
         attachment.lifetime = .keepAlways
         add(attachment)

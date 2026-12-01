@@ -50,6 +50,7 @@ final class SearchMapMarkers {
         view.isAccessibilityElement = true
         view.accessibilityLabel = annotation.place.title
         view.accessibilityIdentifier = "searchPlaceMarker"
+        view.accessibilityTraits.insert(.button)
         if isSelected { view.accessibilityTraits.insert(.selected) }
         else { view.accessibilityTraits.remove(.selected) }
         return view

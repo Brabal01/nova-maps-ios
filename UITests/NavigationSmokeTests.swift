@@ -8,7 +8,7 @@ final class NavigationSmokeTests: XCTestCase {
 
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
-        capture("09-driving-navigation", in: app)
+        capture("09-driving-navigation")
         let pitch = app.buttons["navigationPitch"]
         XCTAssertTrue(pitch.exists)
         pitch.tap()
@@ -42,7 +42,7 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any)["navigationSpeed"].firstMatch.exists)
-        capture("10-walking-navigation", in: app)
+        capture("10-walking-navigation")
         app.buttons["endNavigation"].tap()
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))
     }
@@ -60,7 +60,8 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["navigationSpeed"].firstMatch.exists)
         XCTAssertFalse(app.buttons["navigationOverview"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
-        capture("11-free-drive", in: app)
+        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        capture("11-free-drive")
         app.buttons["navigationPitch"].tap()
         app.buttons["endNavigation"].tap()
         XCTAssertTrue(free.waitForExistence(timeout: 6))
