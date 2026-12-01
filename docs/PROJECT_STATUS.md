@@ -1,5 +1,13 @@
 # Project status
 
+## V3.1 Map-first interface
+
+Nova Maps 1.2.1 build 4 is on [feature/v3-ui-ux-redesign](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-ui-ux-redesign). [Draft PR #3](https://github.com/Brabal01/nova-maps-ios/pull/3) targets the V3 branch from PR #2. V2 and V3 are both included in the branch ancestry.
+
+The redesign adds the compact map dock, in-place search and details, map-linked results, viewport-aware camera, dedicated route preview, separated measurement, context-specific guidance and Free Drive surfaces, and grouped settings. It retains the existing Apple provider and guidance algorithms. See [UI audit](UI_UX_AUDIT.md), [design system](DESIGN_SYSTEM.md) and [UI flow](UI_NAVIGATION_FLOW.md).
+
+V3.1 CI and screenshot review are in progress. Live search coverage, iOS 18 materials, accessibility settings, device signing and guidance on an actual iPhone remain in the physical test plan. Camera alerts for driving and Free Drive are future V4 work. [Roadmap](../ROADMAP.md)
+
 ## V3 Apple Navigation Engine
 
 Nova Maps 1.2.0 build 3 is on [feature/v3-navigation](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-navigation). [Draft PR #2](https://github.com/Brabal01/nova-maps-ios/pull/2) targets `feature/v2-route-planning`. [Draft PR #1](https://github.com/Brabal01/nova-maps-ios/pull/1) targets `main`, which carries V1.
