@@ -1,0 +1,126 @@
+import CoreLocation
+import Foundation
+
+@MainActor
+final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var running = false
+    private var active = true
+    private var compass: Double?
+    private var mode: RouteMode?
+    private var wantsBackground = false
+
+    var onFix: ((NavigationFix) -> Void)?
+    var onAccessChanged: (() -> Void)?
+
+    var allowed: Bool {
+        [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus)
+    }
+
+    var denied: Bool {
+        [.denied, .restricted].contains(manager.authorizationStatus)
+    }
+
+    var approximate: Bool { allowed && manager.accuracyAuthorization == .reducedAccuracy }
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.headingFilter = 8
+    }
+
+    func start(mode: RouteMode, background: Bool) {
+        self.mode = mode
+        wantsBackground = background
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        }
+        configure()
+    }
+
+    func setForeground(_ active: Bool) {
+        self.active = active
+        configure()
+    }
+
+    func updateBackground(_ background: Bool) {
+        wantsBackground = background
+        configure()
+    }
+
+    func stop() {
+        mode = nil
+        compass = nil
+        stopUpdates()
+    }
+
+    private func stopUpdates() {
+        if running {
+            manager.stopUpdatingLocation()
+            manager.stopUpdatingHeading()
+            manager.allowsBackgroundLocationUpdates = false
+            running = false
+        }
+    }
+
+    private func configure() {
+        guard let mode, allowed, active || (running && wantsBackground) else {
+            stopUpdates()
+            return
+        }
+        let walking = mode == .walking
+        manager.activityType = walking ? .fitness : .automotiveNavigation
+        manager.desiredAccuracy = walking || !active ? kCLLocationAccuracyBest : kCLLocationAccuracyBestForNavigation
+        manager.distanceFilter = walking ? 2 : 3
+        manager.pausesLocationUpdatesAutomatically = false
+        if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
+           modes.contains("location") {
+            manager.allowsBackgroundLocationUpdates = wantsBackground
+            manager.showsBackgroundLocationIndicator = wantsBackground
+        }
+        if !running {
+            manager.startUpdatingLocation()
+            running = true
+        }
+        if active, CLLocationManager.headingAvailable() {
+            manager.startUpdatingHeading()
+        } else {
+            manager.stopUpdatingHeading()
+            compass = nil
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        Task { @MainActor [weak self] in
+            guard let self, self.mode != nil else { return }
+            self.configure()
+            self.onAccessChanged?()
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        let heading = newHeading.trueHeading
+        let accuracy = newHeading.headingAccuracy
+        Task { @MainActor [weak self] in
+            guard let self, self.running, self.active else { return }
+            self.compass = (0...35).contains(accuracy) && (0..<360).contains(heading) ? heading : nil
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        let fixes = locations.suffix(4).compactMap { reading -> NavigationFix? in
+            guard let point = GeoPoint(coordinate: reading.coordinate) else { return nil }
+            return NavigationFix(point: point, time: reading.timestamp, accuracy: reading.horizontalAccuracy,
+                                 speed: reading.speed, speedAccuracy: reading.speedAccuracy,
+                                 course: reading.course, courseAccuracy: reading.courseAccuracy,
+                                 compass: nil, simulated: false)
+        }
+        Task { @MainActor [weak self] in
+            guard let self, self.running else { return }
+            for var fix in fixes {
+                fix.compass = self.compass
+                self.onFix?(fix)
+            }
+        }
+    }
+}

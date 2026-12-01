@@ -9,12 +9,14 @@ extension RouteWaypoint {
         case let .coordinate(point): reference = .coordinate(point)
         case nil: reference = nil
         }
-        self.init(reference: reference, point: selection.point, title: selection.title, customName: selection.name)
+        self.init(reference: reference, point: selection.point, title: selection.title, customName: selection.name,
+                  isParking: selection.item?.pointOfInterestCategory == .parking)
     }
 
     init(place: PlaceResult, customName: String? = nil) {
         self.init(reference: place.item.identifier.map { .applePlace($0.rawValue) },
-                  point: place.point, title: place.title, customName: customName)
+                  point: place.point, title: place.title, customName: customName,
+                  isParking: place.item.pointOfInterestCategory == .parking)
     }
 }
 
@@ -40,6 +42,7 @@ enum WaypointPlaceService {
                 if !Task.isCancelled {
                     result.point = GeoPoint(coordinate: item.placemark.coordinate)
                     result.title = waypoint.customName ?? item.name ?? result.title
+                    result.isParking = item.pointOfInterestCategory == .parking
                 }
             } catch {
                 // Keep the unresolved reference editable and never replace it with a made-up coordinate.
