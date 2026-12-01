@@ -1,0 +1,12 @@
+/.build/
+/build/
+/DerivedData/
+/NovaMaps.xcodeproj/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+*.ipa
+*.xcresult
+.env*
+*.mobileprovision
+*.p12

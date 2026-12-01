@@ -1,0 +1,89 @@
+name: NovaMaps
+options:
+  bundleIdPrefix: cz.novamaps
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: en
+  defaultConfig: Debug
+  minimumXcodeGenVersion: "2.45.0"
+configs:
+  Debug: debug
+  SideStore: release
+  Full: release
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  NovaMaps:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cz.novamaps.ios
+        INFOPLIST_FILE: Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+      configs:
+        Debug:
+          NOVA_BUILD_EDITION: Development
+        SideStore:
+          NOVA_BUILD_EDITION: SideStore
+        Full:
+          NOVA_BUILD_EDITION: Full
+  NovaMapsTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: NovaMaps
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: cz.novamaps.ios.tests
+  NovaMapsUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: NovaMaps
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: cz.novamaps.ios.uitests
+        TEST_TARGET_NAME: NovaMaps
+schemes:
+  NovaMaps:
+    build:
+      targets:
+        NovaMaps: all
+        NovaMapsTests: [test]
+        NovaMapsUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [NovaMapsTests, NovaMapsUITests]
+    profile:
+      config: SideStore
+    archive:
+      config: SideStore
+  NovaMaps-Full:
+    build:
+      targets:
+        NovaMaps: all
+    run:
+      config: Full
+    archive:
+      config: Full

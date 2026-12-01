@@ -1,0 +1,84 @@
+name: iOS build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      verify_full:
+        description: Also compile the unsigned Full configuration
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Select toolchain and generate project
+        shell: bash
+        run: |
+          mkdir -p build/logs
+          {
+            xcodebuild -version
+            xcrun simctl list runtimes available
+            if ! command -v xcodegen >/dev/null; then
+              brew install xcodegen
+            fi
+            xcodegen --version
+            xcodegen generate
+            xcodebuild -list -project NovaMaps.xcodeproj
+          } 2>&1 | tee build/logs/toolchain.log
+
+      - name: Build and test on iPhone simulator
+        shell: bash
+        run: bash scripts/test-ios.sh
+
+      - name: Build arm64 Release (SideStore) and package IPA
+        shell: bash
+        run: bash scripts/build-ipa.sh
+
+      - name: Compile Full configuration
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_full
+        shell: bash
+        run: |
+          xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps-Full -configuration Full \
+            -destination 'generic/platform=iOS' -derivedDataPath build/full \
+            CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build \
+            2>&1 | tee build/logs/full.log
+
+      - name: Upload SideStore IPA
+        if: ${{ !cancelled() && hashFiles('build/artifacts/NovaMaps-SideStore.ipa') != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-SideStore
+          path: build/artifacts/NovaMaps-SideStore.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-diagnostics
+          path: |
+            build/logs
+            build/NovaMapsTests.xcresult
+          if-no-files-found: warn
+          retention-days: 14

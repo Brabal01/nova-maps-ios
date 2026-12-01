@@ -1,0 +1,158 @@
+import MapKit
+import OSLog
+import SwiftUI
+
+enum PlaceCategory: String, CaseIterable, Identifiable {
+    case restaurants, fuel, parking, charging, shops, hospitals, hotels, transit
+
+    var id: String { rawValue }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .restaurants: "Restaurants"
+        case .fuel: "Fuel"
+        case .parking: "Parking"
+        case .charging: "EV charging"
+        case .shops: "Shops"
+        case .hospitals: "Hospitals"
+        case .hotels: "Hotels"
+        case .transit: "Transit stops"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .restaurants: "fork.knife"
+        case .fuel: "fuelpump"
+        case .parking: "parkingsign"
+        case .charging: "bolt.car"
+        case .shops: "bag"
+        case .hospitals: "cross.case"
+        case .hotels: "bed.double"
+        case .transit: "bus"
+        }
+    }
+
+    var mapKitCategories: [MKPointOfInterestCategory] {
+        switch self {
+        case .restaurants: [.restaurant]
+        case .fuel: [.gasStation]
+        case .parking: [.parking]
+        case .charging: [.evCharger]
+        case .shops: [.store, .foodMarket]
+        case .hospitals: [.hospital]
+        case .hotels: [.hotel]
+        case .transit: [.publicTransport]
+        }
+    }
+}
+
+struct PlaceSuggestion: Identifiable {
+    let id = UUID()
+    let title: String
+    let subtitle: String
+    let completion: MKLocalSearchCompletion
+}
+
+struct PlaceResult: Identifiable {
+    let id = UUID()
+    let item: MKMapItem
+    let point: GeoPoint
+
+    var title: String { item.name ?? String(localized: "Place") }
+    var subtitle: String? { item.placemark.title }
+}
+
+enum SearchQuery {
+    case text(String)
+    case category(PlaceCategory)
+    case suggestion(PlaceSuggestion)
+}
+
+@MainActor
+protocol PlaceSearchProvider: AnyObject {
+    func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
+                 onUpdate: @escaping ([PlaceSuggestion]) -> Void)
+    func cancelSuggestions()
+    func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult]
+    func cancelSearch()
+}
+
+@MainActor
+final class ApplePlaceSearchProvider: NSObject, PlaceSearchProvider, MKLocalSearchCompleterDelegate {
+    private var completer: MKLocalSearchCompleter?
+    private var suggestionsHandler: (([PlaceSuggestion]) -> Void)?
+    private var search: MKLocalSearch?
+
+    func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
+                 onUpdate: @escaping ([PlaceSuggestion]) -> Void) {
+        cancelSuggestions()
+        let completer = MKLocalSearchCompleter()
+        completer.region = region
+        completer.regionPriority = inVisibleRegion ? .required : .default
+        completer.resultTypes = [.address, .pointOfInterest]
+        completer.delegate = self
+        self.completer = completer
+        suggestionsHandler = onUpdate
+        completer.queryFragment = query
+    }
+
+    func cancelSuggestions() {
+        completer?.delegate = nil
+        completer?.cancel()
+        completer = nil
+        suggestionsHandler = nil
+    }
+
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        guard self.completer === completer else { return }
+        suggestionsHandler?(completer.results.prefix(8).map {
+            PlaceSuggestion(title: $0.title, subtitle: $0.subtitle, completion: $0)
+        })
+    }
+
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: any Error) {
+        guard self.completer === completer else { return }
+        Diagnostics.search.debug("Autocomplete failed, error code \((error as NSError).code, privacy: .public)")
+        suggestionsHandler?([])
+    }
+
+    func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
+        cancelSearch()
+        let search: MKLocalSearch
+        switch query {
+        case let .category(category):
+            let nearbyRegion = MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(
+                latitudeDelta: min(region.span.latitudeDelta, 0.45),
+                longitudeDelta: min(region.span.longitudeDelta, 0.60)
+            ))
+            let request = MKLocalPointsOfInterestRequest(coordinateRegion: nearbyRegion)
+            request.pointOfInterestFilter = MKPointOfInterestFilter(including: category.mapKitCategories)
+            search = MKLocalSearch(request: request)
+        case let .text(text):
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = text
+            request.region = region
+            request.resultTypes = [.address, .pointOfInterest]
+            request.regionPriority = inVisibleRegion ? .required : .default
+            search = MKLocalSearch(request: request)
+        case let .suggestion(suggestion):
+            let request = MKLocalSearch.Request(completion: suggestion.completion)
+            request.region = region
+            request.regionPriority = inVisibleRegion ? .required : .default
+            search = MKLocalSearch(request: request)
+        }
+
+        self.search = search
+        defer { if self.search === search { self.search = nil } }
+        let response = try await search.start()
+        return response.mapItems.compactMap { item in
+            GeoPoint(coordinate: item.placemark.coordinate).map { PlaceResult(item: item, point: $0) }
+        }
+    }
+
+    func cancelSearch() {
+        search?.cancel()
+        search = nil
+    }
+}

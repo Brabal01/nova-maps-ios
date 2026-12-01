@@ -1,0 +1,80 @@
+import MapKit
+import Observation
+
+enum TrackingMode: Equatable {
+    case off, position, compass, course
+
+    var nativeMode: MKUserTrackingMode {
+        switch self {
+        case .off, .course: .none
+        case .position: .follow
+        case .compass: .followWithHeading
+        }
+    }
+}
+
+struct MapSelection: Identifiable {
+    let id = UUID()
+    let point: GeoPoint
+    var item: MKMapItem?
+    var name: String?
+
+    var title: String {
+        if let name, !name.isEmpty { return name }
+        return item?.name ?? String(localized: "Dropped pin")
+    }
+
+    var reference: SavedPinReference? {
+        if let item { return item.identifier.map { .apple($0.rawValue) } }
+        return .coordinate(point)
+    }
+}
+
+@MainActor @Observable
+final class MapEngine {
+    struct CameraCommand {
+        enum Action {
+            case north, focus(GeoPoint), pitch(Bool)
+        }
+        let id = UUID()
+        let action: Action
+    }
+
+    // Keep frequent viewport events outside observation. Search reads the current value on demand.
+    @ObservationIgnored var region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 49.82, longitude: 15.47),
+        latitudinalMeters: 320_000, longitudinalMeters: 320_000
+    )
+    private(set) var heading: Double = 0
+    var tracking: TrackingMode = .off
+    var hasLocation = false
+    var locationFailed = false
+    private(set) var isPitched = false
+    private(set) var command: CameraCommand?
+    private(set) var selection: MapSelection?
+    var measurementOrigin: GeoPoint?
+
+    func updateHeading(_ newValue: Double) {
+        if abs(newValue - heading) >= 0.5 { heading = newValue }
+    }
+
+    func faceNorth() {
+        tracking = .off
+        command = CameraCommand(action: .north)
+    }
+
+    func togglePitch() {
+        isPitched.toggle()
+        command = CameraCommand(action: .pitch(isPitched))
+    }
+
+    func select(_ selection: MapSelection, focus: Bool) {
+        self.selection = selection
+        tracking = .off
+        if focus { command = CameraCommand(action: .focus(selection.point)) }
+    }
+
+    func clearSelection() {
+        selection = nil
+    }
+}
