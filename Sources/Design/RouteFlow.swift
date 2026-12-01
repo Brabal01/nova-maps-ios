@@ -13,6 +13,7 @@ final class RouteFlow {
 
     private(set) var isOpen = false
     var screen: Screen = .plan
+    var showsDraft = false
     private(set) var target: WaypointTarget?
     private(set) var isPickingOnMap = false
     private(set) var candidate: RouteWaypoint?
@@ -27,9 +28,9 @@ final class RouteFlow {
     @ObservationIgnored private var recordTask: Task<Void, Never>?
     @ObservationIgnored private var partialID = UUID()
 
-    init() {
-        let engine = RoutePlanningEngine(provider: AppleRoutingProvider())
-        session = RoutePlanningSession(engine: engine, library: RouteLibrary())
+    init(provider: (any RoutingProvider)? = nil, defaults: UserDefaults = .standard) {
+        let engine = RoutePlanningEngine(provider: provider ?? AppleRoutingProvider())
+        session = RoutePlanningSession(engine: engine, library: RouteLibrary(defaults: defaults))
     }
 
     var scrollSection: String {
@@ -38,7 +39,7 @@ final class RouteFlow {
         if target != nil { return "waypoint-editor" }
         if let selectedPlace { return selectedPlace.uuidString }
         switch screen {
-        case .plan: return "route"
+        case .plan: return showsDraft || session.selected == nil ? "route-editor" : "route-preview"
         case .steps: return "steps"
         case .library: return "library"
         }
@@ -81,6 +82,7 @@ final class RouteFlow {
         close()
         isOpen = true
         screen = .plan
+        showsDraft = false
         session.open(destination: destination)
     }
 

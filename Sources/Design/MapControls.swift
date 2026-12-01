@@ -1,31 +1,21 @@
 import SwiftUI
-import UIKit
 
-enum NovaPalette {
-    static let accent = Color(uiColor: UIColor { traits in
-        if traits.userInterfaceStyle == .dark {
-            return UIColor(red: 0.41, green: 0.86, blue: 0.77, alpha: 1)
-        }
-        return UIColor(red: 0.02, green: 0.36, blue: 0.33, alpha: 1)
-    })
-}
-
-enum PanelHeight: Int {
+enum PanelHeight: Int, Equatable {
     case compact, middle, expanded
-
-    var fraction: CGFloat {
-        switch self {
-        case .compact: 0
-        case .middle: 0.31
-        case .expanded: 0.59
-        }
-    }
 
     var description: LocalizedStringKey {
         switch self {
         case .compact: "Compact"
         case .middle: "Half height"
         case .expanded: "Expanded"
+        }
+    }
+
+    func contentHeight(in available: CGFloat, editing: Bool) -> CGFloat {
+        switch self {
+        case .compact: 0
+        case .middle: min(available * 0.36, 290)
+        case .expanded: min(available * (editing ? 0.62 : 0.53), 540)
         }
     }
 
@@ -44,7 +34,7 @@ struct PanelHandle: View {
         } label: {
             Capsule()
                 .fill(.secondary.opacity(0.55))
-                .frame(width: 35, height: 5)
+                .frame(width: 34, height: 4)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -72,58 +62,42 @@ struct MapControls: View {
     let pitched: Bool
     let tracking: TrackingMode
     let horizontal: Bool
+    let compassRelevant: Bool
     let onNorth: () -> Void
     let onPitch: () -> Void
     let onLayers: () -> Void
     let onTracking: (TrackingMode) -> Void
 
     var body: some View {
-        let layout = horizontal ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 8))
+        let layout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         layout {
-            control("Orient north", action: onNorth) {
-                Image(systemName: "location.north")
-                    .rotationEffect(.degrees(-heading))
-                    .accessibilityHidden(true)
+            if compassRelevant {
+                Button(action: onNorth) {
+                    Image(systemName: "location.north")
+                        .rotationEffect(.degrees(-heading))
+                        .novaHitTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Orient north")
             }
-
-            control("Map layers", action: onLayers) {
-                Image(systemName: "square.2.layers.3d").accessibilityHidden(true)
-            }
-
-            control(pitched ? "Switch to 2D" : "Switch to 3D", action: onPitch) {
-                Text(pitched ? "2D" : "3D").font(.caption.weight(.bold)).accessibilityHidden(true)
-            }
-
             Menu {
-                Button("Follow my location", systemImage: "location.fill") { onTracking(.position) }
+                Button("Map layers", systemImage: "square.2.layers.3d", action: onLayers)
+                Button(LocalizedStringKey(pitched ? "Switch to 2D" : "Switch to 3D"),
+                       systemImage: pitched ? "map" : "view.3d", action: onPitch)
                 Button("Follow compass heading", systemImage: "location.north.line") { onTracking(.compass) }
                 Button("Follow direction of travel", systemImage: "location.north.line.fill") { onTracking(.course) }
-                if tracking != .off {
-                    Button("Stop following", systemImage: "location.slash") { onTracking(.off) }
-                }
             } label: {
-                Image(systemName: tracking == .off ? "location" : "location.fill")
-                    .foregroundStyle(NovaPalette.accent)
-                    .frame(width: 48, height: 48)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-            } primaryAction: {
+                Image(systemName: "square.2.layers.3d").foregroundStyle(.primary).novaHitTarget()
+            }
+            .accessibilityLabel("Map controls")
+
+            NovaIconButton(title: "Current location", icon: tracking == .off ? "location" : "location.fill",
+                           tint: tracking == .off ? .primary : NovaPalette.accent) {
                 onTracking(tracking == .off ? .position : .off)
             }
-            .accessibilityLabel("Current location")
             .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
         }
         .font(.body.weight(.semibold))
-    }
-
-    private func control<Label: View>(_ title: LocalizedStringKey, action: @escaping () -> Void,
-                                     @ViewBuilder label: () -> Label) -> some View {
-        Button(action: action) {
-            label()
-                .foregroundStyle(NovaPalette.accent)
-                .frame(width: 48, height: 48)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(title))
+        .novaSurface(floatingControl: true, radius: 19)
     }
 }

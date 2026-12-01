@@ -43,14 +43,20 @@ struct RoutePlannerPanel: View {
                     flow.clearPlace()
                     session.addAlongRoute(RouteWaypoint(place: place.place), onLeg: place.proximity.legIndex)
                 }
+            } else if session.selected != nil && !flow.showsDraft {
+                RoutePreviewContents(flow: flow, units: units, showMap: showMap, startNavigation: startNavigation)
             } else {
                 if session.selected != nil {
-                    RoutePreviewContents(flow: flow, units: units, showMap: showMap, startNavigation: startNavigation)
+                    Button("Route preview", systemImage: "map") { flow.showsDraft = false }.novaHitTarget()
                 }
                 modePicker
                 waypoints
-                schedule
-                if session.draft.mode.supportsDrivingPreferences { preferences }
+                DisclosureGroup("Route preferences") {
+                    schedule
+                    if session.draft.mode.supportsDrivingPreferences { preferences }
+                }
+                .padding(NovaLayout.spacing)
+                .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
                 calculationStatus
             }
         }
@@ -147,7 +153,7 @@ struct RoutePlannerPanel: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 48)
-            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -192,7 +198,7 @@ struct RoutePlannerPanel: View {
     }
 
     private var preferences: some View {
-        DisclosureGroup("Driving preferences") {
+        VStack(alignment: .leading, spacing: 8) {
             Toggle("Avoid highways", isOn: preference(\.avoidHighways))
             Toggle("Avoid tolls", isOn: preference(\.avoidTolls))
             Text("Apple can still return routes with tolls or highways.")
@@ -257,6 +263,7 @@ struct RoutePlannerPanel: View {
 
     private func calculate() {
         if session.usesCurrentPosition { requestLocation() }
+        flow.showsDraft = false
         session.start()
     }
 }

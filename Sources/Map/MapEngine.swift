@@ -18,6 +18,7 @@ struct MapSelection: Identifiable {
     let point: GeoPoint
     var item: MKMapItem?
     var name: String?
+    var searchResultID: UUID?
 
     var title: String {
         if let name, !name.isEmpty { return name }
@@ -47,6 +48,7 @@ final class MapEngine {
     )
     private(set) var heading: Double = 0
     @ObservationIgnored var latestFix: CLLocation?
+    @ObservationIgnored private(set) var followsSelection = false
     var tracking: TrackingMode = .off
     var hasLocation = false
     var locationFailed = false
@@ -77,11 +79,20 @@ final class MapEngine {
 
     func select(_ selection: MapSelection, focus: Bool) {
         self.selection = selection
+        followsSelection = focus
         tracking = .off
         if focus { command = CameraCommand(action: .focus(selection.point)) }
     }
 
     func clearSelection() {
         selection = nil
+        followsSelection = false
+    }
+
+    func stopFocusingSelection() { followsSelection = false }
+
+    func reframeSelection() {
+        guard followsSelection, let selection else { return }
+        command = CameraCommand(action: .focus(selection.point))
     }
 }

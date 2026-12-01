@@ -1,0 +1,69 @@
+#if DEBUG
+import MapKit
+
+/// Provider data for UI tests. Release builds exclude this source.
+@MainActor
+enum InterfaceFixtures {
+    static let enabled = ProcessInfo.processInfo.arguments.contains("--nova-uitest-fixtures")
+    static let defaults = UserDefaults(suiteName: "cz.novamaps.ios.ui-fixtures") ?? .standard
+    static let region = MKCoordinateRegion(
+        center: CLLocationCoordinate2D(latitude: 49.594, longitude: 17.251),
+        latitudinalMeters: 1_850, longitudinalMeters: 1_850
+    )
+
+    final class Places: PlaceSearchProvider {
+        func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
+                     onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void) {
+            onUpdate([])
+        }
+
+        func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
+            if case let .text(value) = query {
+                if value == "fixture-error" {
+                    throw NSError(domain: MKError.errorDomain, code: MKError.Code.serverFailure.rawValue)
+                }
+                if value == "fixture-empty" { return [] }
+            }
+            return [
+                place("Fixture Café", latitude: 49.5931, longitude: 17.2488, category: .restaurant),
+                place("Fixture Market", latitude: 49.5962, longitude: 17.2557, category: .foodMarket),
+                place("Fixture Parking", latitude: 49.5918, longitude: 17.2573, category: .parking)
+            ].compactMap { $0 }
+        }
+
+        func cancelSuggestions() {}
+        func cancelSearch() {}
+
+        private func place(_ name: String, latitude: Double, longitude: Double,
+                           category: MKPointOfInterestCategory) -> PlaceResult? {
+            guard let point = GeoPoint(latitude: latitude, longitude: longitude) else { return nil }
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: point.coordinate))
+            item.name = name
+            item.pointOfInterestCategory = category
+            return PlaceResult(item: item, point: point)
+        }
+    }
+
+    final class Routes: RoutingProvider {
+        func options(for request: LegRequest) async throws -> [LegOption] {
+            let midpoint = NavigationMath.interpolate(request.start, request.end, 0.5)
+            let first = NavigationCameraFrame.ahead(of: midpoint, heading: 350, meters: 110)
+            let second = NavigationCameraFrame.ahead(of: midpoint, heading: 165, meters: 320)
+            let main = route(request, through: first, title: "Fixture route A", duration: 430)
+            if !request.wantsAlternatives { return [main] }
+            return [main, route(request, through: second, title: "Fixture route B", duration: 590)]
+        }
+
+        private func route(_ request: LegRequest, through bend: GeoPoint, title: String,
+                           duration: TimeInterval) -> LegOption {
+            let first = RouteManeuver(instruction: "Follow the fixture route.", notice: nil,
+                                      distance: request.start.distance(to: bend), geometry: [request.start, bend])
+            let next = RouteManeuver(instruction: "Continue to the fixture destination.", notice: nil,
+                                     distance: bend.distance(to: request.end), geometry: [bend, request.end])
+            return LegOption(name: title, distance: first.distance + next.distance, duration: duration,
+                             geometry: [request.start, bend, request.end], steps: [first, next],
+                             notices: [], tolls: .unavailable, highways: .unavailable)
+        }
+    }
+}
+#endif

@@ -61,6 +61,25 @@ struct PlaceResult: Identifiable {
 
     var title: String { item.name ?? String(localized: "Place") }
     var subtitle: String? { item.placemark.title }
+    var category: PlaceCategory? {
+        guard let mapKitCategory = item.pointOfInterestCategory else { return nil }
+        return PlaceCategory.allCases.first { $0.mapKitCategories.contains(mapKitCategory) }
+    }
+    var symbol: String { category?.symbol ?? "mappin" }
+
+    private enum Identity: Hashable {
+        case apple(String)
+        case coordinates(GeoPoint, String, String)
+    }
+
+    static func unique(_ places: [PlaceResult]) -> [PlaceResult] {
+        var known = Set<Identity>()
+        return places.filter { place in
+            let key = place.item.identifier.map { Identity.apple($0.rawValue) }
+                ?? .coordinates(place.point, place.title.lowercased(), place.subtitle ?? "")
+            return known.insert(key).inserted
+        }
+    }
 }
 
 enum SearchQuery {
