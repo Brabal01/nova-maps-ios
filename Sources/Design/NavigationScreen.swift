@@ -148,18 +148,18 @@ struct NavigationScreen: View {
 
     private var stateLabel: LocalizedStringKey {
         switch session.state {
-        case .idle, .ended: "Navigation"
-        case .preparing: "Finding your location"
-        case .startMismatch: "Start a route from here"
+        case .idle, .ended: return "Navigation"
+        case .preparing: return "Finding your location"
+        case .startMismatch: return "Start a route from here"
         case .navigating, .simulation:
             if session.needsRefresh { return "Route needs recalculation" }
             return session.progress?.reliable == true ? "Follow the route" : "Checking your position"
-        case .recalculating: "Recalculating route"
-        case .gpsUnavailable: "GPS unavailable"
-        case .paused: "Navigation paused"
-        case .stoppedAtWaypoint: "Stop reached"
-        case .arrived: "Destination reached"
-        case .freeDrive: "Free Drive"
+        case .recalculating: return "Recalculating route"
+        case .gpsUnavailable: return "GPS unavailable"
+        case .paused: return "Navigation paused"
+        case .stoppedAtWaypoint: return "Stop reached"
+        case .arrived: return "Destination reached"
+        case .freeDrive: return "Free Drive"
         }
     }
 
