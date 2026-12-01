@@ -54,7 +54,7 @@ private final class ControlledProvider: PlaceSearchProvider {
     var latestRestriction = false
 
     func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
-                 onUpdate: @escaping ([PlaceSuggestion]) -> Void) {}
+                 onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void) {}
     func cancelSuggestions() {}
     func cancelSearch() {}
 

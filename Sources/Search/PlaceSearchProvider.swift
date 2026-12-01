@@ -72,49 +72,47 @@ enum SearchQuery {
 @MainActor
 protocol PlaceSearchProvider: AnyObject {
     func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
-                 onUpdate: @escaping ([PlaceSuggestion]) -> Void)
+                 onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void)
     func cancelSuggestions()
     func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult]
     func cancelSearch()
 }
 
 @MainActor
-final class ApplePlaceSearchProvider: NSObject, PlaceSearchProvider, MKLocalSearchCompleterDelegate {
-    private var completer: MKLocalSearchCompleter?
-    private var suggestionsHandler: (([PlaceSuggestion]) -> Void)?
+final class ApplePlaceSearchProvider: PlaceSearchProvider {
+    private var activeSuggestions: (id: UUID, completer: MKLocalSearchCompleter, delegate: CompletionDelegate)?
     private var search: MKLocalSearch?
 
     func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
-                 onUpdate: @escaping ([PlaceSuggestion]) -> Void) {
+                 onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void) {
         cancelSuggestions()
+        let id = UUID()
+        let delegate = CompletionDelegate { [weak self] errorCode in
+            Task { @MainActor [weak self] in
+                guard let active = self?.activeSuggestions, active.id == id else { return }
+                if let errorCode {
+                    Diagnostics.search.debug("Autocomplete failed, error code \(errorCode, privacy: .public)")
+                    onUpdate([])
+                    return
+                }
+                onUpdate(active.completer.results.prefix(8).map {
+                    PlaceSuggestion(title: $0.title, subtitle: $0.subtitle, completion: $0)
+                })
+            }
+        }
         let completer = MKLocalSearchCompleter()
         completer.region = region
         completer.regionPriority = inVisibleRegion ? .required : .default
         completer.resultTypes = [.address, .pointOfInterest]
-        completer.delegate = self
-        self.completer = completer
-        suggestionsHandler = onUpdate
+        completer.delegate = delegate
+        activeSuggestions = (id, completer, delegate)
         completer.queryFragment = query
     }
 
     func cancelSuggestions() {
-        completer?.delegate = nil
-        completer?.cancel()
-        completer = nil
-        suggestionsHandler = nil
-    }
-
-    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        guard self.completer === completer else { return }
-        suggestionsHandler?(completer.results.prefix(8).map {
-            PlaceSuggestion(title: $0.title, subtitle: $0.subtitle, completion: $0)
-        })
-    }
-
-    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: any Error) {
-        guard self.completer === completer else { return }
-        Diagnostics.search.debug("Autocomplete failed, error code \((error as NSError).code, privacy: .public)")
-        suggestionsHandler?([])
+        activeSuggestions?.completer.delegate = nil
+        activeSuggestions?.completer.cancel()
+        activeSuggestions = nil
     }
 
     func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
@@ -154,5 +152,21 @@ final class ApplePlaceSearchProvider: NSObject, PlaceSearchProvider, MKLocalSear
     func cancelSearch() {
         search?.cancel()
         search = nil
+    }
+}
+
+private final class CompletionDelegate: NSObject, MKLocalSearchCompleterDelegate {
+    private let report: @Sendable (Int?) -> Void
+
+    init(report: @escaping @Sendable (Int?) -> Void) {
+        self.report = report
+    }
+
+    func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
+        report(nil)
+    }
+
+    func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: any Error) {
+        report((error as NSError).code)
     }
 }
