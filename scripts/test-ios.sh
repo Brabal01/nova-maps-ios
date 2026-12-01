@@ -27,9 +27,13 @@ for profile in compact large; do
     echo "Checking the explorer on the $profile simulator $device_id"
     xcrun simctl bootstatus "$device_id" -b 2>&1 | tee "build/logs/simulator-$profile-boot.log"
     xcrun simctl status_bar "$device_id" override --time '9:41'
+    profile_result="build/NovaMaps-$profile.xcresult"
+    if [[ -e "$profile_result" ]]; then
+      profile_result="build/NovaMaps-$profile-$(date +%Y%m%d-%H%M%S).xcresult"
+    fi
     xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
       -destination "id=$device_id" -destination-timeout 180 \
-      -derivedDataPath build/simulator -resultBundlePath "build/NovaMaps-$profile.xcresult" \
+      -derivedDataPath build/simulator -resultBundlePath "$profile_result" \
       -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
       -only-testing:NovaMapsUITests/ExplorerSmokeTests/testCompactExplorerAtCurrentSize \
       test-without-building 2>&1 | tee "build/logs/simulator-$profile-tests.log"

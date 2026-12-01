@@ -1,6 +1,7 @@
 """Export named Nova Maps simulator captures from Xcode result bundles."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -11,9 +12,9 @@ from tempfile import TemporaryDirectory
 SCREENSHOT = re.compile(r"V31-(\d{2}-[a-z0-9-]+)")
 BUILD = Path("build")
 BUNDLES = {
-    "standard": BUILD / "NovaMapsTests.xcresult",
-    "compact": BUILD / "NovaMaps-compact.xcresult",
-    "large": BUILD / "NovaMaps-large.xcresult",
+    "standard": "NovaMapsTests",
+    "compact": "NovaMaps-compact",
+    "large": "NovaMaps-large",
 }
 
 
@@ -43,10 +44,12 @@ def export(bundle: Path, output: Path) -> int:
 
 if __name__ == "__main__":
     captured = 0
-    for name, result in BUNDLES.items():
-        if result.exists():
+    for name, stem in BUNDLES.items():
+        results = list(BUILD.glob(f"{stem}*.xcresult"))
+        if results:
+            result = max(results, key=lambda path: path.stat().st_mtime)
             count = export(result, BUILD / "screenshots" / name)
             print(f"{name}: {count} named simulator screenshots")
             captured += count
-    if not captured:
+    if not captured and os.getenv("REQUIRE_SCREENSHOTS", "true").lower() == "true":
         raise SystemExit("No named simulator screenshots in the available test results")

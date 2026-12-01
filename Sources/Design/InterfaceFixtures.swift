@@ -20,7 +20,7 @@ enum InterfaceFixtures {
         func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
             if case let .text(value) = query {
                 if value == "fixture-error" {
-                    throw NSError(domain: MKError.errorDomain, code: MKError.Code.serverFailure.rawValue)
+                    throw NSError(domain: MKError.errorDomain, code: Int(MKError.Code.serverFailure.rawValue))
                 }
                 if value == "fixture-empty" { return [] }
             }
