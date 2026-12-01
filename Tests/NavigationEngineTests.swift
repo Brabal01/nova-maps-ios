@@ -218,6 +218,164 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertNil(store.read(now: now))
     }
 
+    @MainActor
+    func testSessionStartsFromGPSAndReplansInTheOriginalStopOrder() async throws {
+        let provider = SessionRoutingDouble()
+        let location = SessionLocationDouble()
+        let (session, suite) = makeSession(provider: provider, location: location)
+        defer { session.end(); session.store.defaults.removePersistentDomain(forName: suite) }
+        let start = point(49, 17)
+        let actual = point(49, 16.996)
+        let stop = point(49, 17.004)
+        let end = point(49, 17.006)
+        let plan = plan([[start, stop], [stop, end]])
+        session.begin(plan)
+        XCTAssertEqual(session.state, .preparing)
+        XCTAssertNil(session.frame)
+        XCTAssertTrue(location.running)
+        session.receive(liveFix(actual, accuracy: 40, time: Date().addingTimeInterval(-1)))
+        XCTAssertEqual(session.state, .preparing)
+        session.receive(liveFix(actual))
+        XCTAssertEqual(session.state, .startMismatch)
+        XCTAssertEqual(session.frame?.raw, actual)
+        XCTAssertTrue(provider.requests.isEmpty)
+
+        session.replanFromHere()
+        try await waitUntil { session.state != .recalculating }
+        XCTAssertEqual(session.state, .navigating)
+        XCTAssertEqual(provider.requests.map(\.start), [actual, stop])
+        XCTAssertEqual(provider.requests.map(\.end), [stop, end])
+        XCTAssertEqual(provider.requests.map(\.mode), [.driving, .driving])
+        XCTAssertEqual(session.remainingTargets.map(\.point), [stop, end])
+        XCTAssertNotNil(session.store.read())
+    }
+
+    @MainActor
+    func testEditingKeepsStopOrderAndFailedSkipKeepsCurrentRoute() async throws {
+        let start = point(49, 17)
+        let stop = point(49, 17.004)
+        let end = point(49, 17.008)
+        let inserted = point(49, 17.002)
+        let itinerary = plan([[start, stop], [stop, end]])
+        let provider = SessionRoutingDouble()
+        let (session, suite) = makeSession(provider: provider)
+        defer { session.end(); session.store.defaults.removePersistentDomain(forName: suite) }
+        session.begin(itinerary)
+        session.receive(liveFix(start))
+        XCTAssertEqual(session.state, .navigating)
+        session.addStop(.coordinate(inserted), before: 0)
+        try await waitUntil { session.state != .recalculating }
+        XCTAssertEqual(session.remainingTargets.map(\.point), [inserted, stop, end])
+        XCTAssertEqual(provider.requests.map(\.end), [inserted, stop, end])
+
+        let failing = SessionRoutingDouble()
+        failing.issue = .offline
+        let (other, otherSuite) = makeSession(provider: failing)
+        defer { other.end(); other.store.defaults.removePersistentDomain(forName: otherSuite) }
+        other.begin(itinerary)
+        other.receive(liveFix(start))
+        let oldRoute = other.routeID
+        other.skipWaypoint()
+        try await waitUntil { other.state != .recalculating }
+        XCTAssertEqual(failing.requests.map(\.end), [end])
+        XCTAssertEqual(other.message, .offline)
+        XCTAssertEqual(other.state, .navigating)
+        XCTAssertEqual(other.routeID, oldRoute)
+        XCTAssertEqual(other.remainingTargets.map(\.point), [stop, end])
+        XCTAssertFalse(other.needsRefresh)
+    }
+
+    @MainActor
+    func testCancelledReplacementCannotReopenAnEndedSession() async throws {
+        let provider = SessionRoutingDouble()
+        provider.waitForResponse = true
+        let location = SessionLocationDouble()
+        let (session, suite) = makeSession(provider: provider, location: location)
+        defer {
+            provider.release()
+            session.end()
+            session.store.defaults.removePersistentDomain(forName: suite)
+        }
+        let start = point(49, 17)
+        let end = point(49, 17.008)
+        session.begin(plan([[start, end]]))
+        session.receive(liveFix(start))
+        session.replanFromHere()
+        try await waitUntil { provider.hasResponse }
+        session.end()
+        provider.release()
+        try await waitUntil { provider.didReturn }
+        XCTAssertEqual(session.state, .ended)
+        XCTAssertNil(session.geometry)
+        XCTAssertNil(session.store.read())
+        XCTAssertFalse(location.running)
+    }
+
+    @MainActor
+    func testRecoveryAndFreeDriveUseFreshLocationInSeparateSessions() async throws {
+        let provider = SessionRoutingDouble()
+        let location = SessionLocationDouble()
+        let suite = "navigation-session.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = point(49, 17)
+        let end = point(49, 17.008)
+        NavigationSessionStore(defaults: defaults).store([.coordinate(end)], mode: .walking,
+                                                        preferences: .init(), stoppedAtWaypoint: false)
+        let session = NavigationSession(provider: provider, location: location, defaults: defaults)
+        session.settings.value.voice = .muted
+        defer { session.end() }
+        XCTAssertNotNil(session.recovery)
+        XCTAssertFalse(location.running)
+        session.restore()
+        XCTAssertTrue(location.running)
+        XCTAssertTrue(provider.requests.isEmpty)
+        session.receive(liveFix(start))
+        try await waitUntil { session.state == .navigating }
+        XCTAssertEqual(provider.requests.map(\.start), [start])
+        XCTAssertEqual(provider.requests.map(\.end), [end])
+        XCTAssertEqual(provider.requests.map(\.mode), [.walking])
+
+        session.end()
+        session.beginFreeDrive()
+        session.receive(liveFix(start, speed: 14))
+        XCTAssertEqual(session.state, .freeDrive)
+        XCTAssertEqual(session.frame?.speed, 14)
+        XCTAssertFalse(location.background)
+        XCTAssertNil(session.progress)
+        XCTAssertEqual(provider.requests.count, 1)
+        session.tick(now: Date().addingTimeInterval(30))
+        XCTAssertEqual(session.state, .gpsUnavailable)
+    }
+
+    @MainActor
+    func testSimulationStopRequiresConfirmationOnlyWhenConfigured() {
+        let start = point(49, 17)
+        let stop = point(49, 17.004)
+        let end = point(49, 17.008)
+        let provider = SessionRoutingDouble()
+        let (session, suite) = makeSession(provider: provider)
+        defer { session.end(); session.store.defaults.removePersistentDomain(forName: suite) }
+
+        for automatic in [false, true] {
+            session.settings.value.continueAtStops = automatic
+            session.beginSimulation(plan([[start, stop], [stop, end]]))
+            session.receive(fix(stop, speed: 0), now: now)
+            XCTAssertNil(session.frame)
+            for seconds in [0.0, 2.0] {
+                session.receive(fix(stop, offset: seconds, speed: 0, simulated: true),
+                                now: now.addingTimeInterval(seconds))
+            }
+            XCTAssertEqual(session.remainingTargets.map(\.point), [end])
+            XCTAssertNotNil(session.waypointReached)
+            XCTAssertEqual(session.state, automatic ? .simulation : .stoppedAtWaypoint)
+            if !automatic { session.continueFromWaypoint() }
+            XCTAssertEqual(session.state, .simulation)
+            XCTAssertNil(session.store.read())
+        }
+        XCTAssertTrue(provider.requests.isEmpty)
+    }
+
     private func point(_ lat: Double, _ lon: Double) -> GeoPoint {
         GeoPoint(latitude: lat, longitude: lon)!
     }
@@ -246,4 +404,79 @@ final class NavigationEngineTests: XCTestCase {
         }
         return RouteAlternative(legs: legs)
     }
+
+    private func plan(_ paths: [[GeoPoint]]) -> NavigationRoute {
+        let waypoints = [paths[0][0]] + paths.compactMap(\.last)
+        return NavigationRoute(alternative: route(paths), waypoints: waypoints.map { .coordinate($0) },
+                               mode: .driving, preferences: .init(), calculatedAt: Date(), schedule: .now)
+    }
+
+    private func liveFix(_ point: GeoPoint, accuracy: Double = 5, speed: Double = 0,
+                         time: Date = Date()) -> NavigationFix {
+        NavigationFix(point: point, time: time, accuracy: accuracy, speed: speed, speedAccuracy: 1,
+                      course: 90, courseAccuracy: 5, compass: 90, simulated: false)
+    }
+
+    @MainActor
+    private func makeSession(provider: SessionRoutingDouble, location: SessionLocationDouble? = nil)
+        -> (NavigationSession, String) {
+        let suite = "navigation-session.\(UUID().uuidString)"
+        let session = NavigationSession(provider: provider, location: location ?? SessionLocationDouble(),
+                                        defaults: UserDefaults(suiteName: suite)!)
+        session.settings.value.voice = .muted
+        return (session, suite)
+    }
+
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        for _ in 0..<200 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTFail("The navigation session did not finish its expected transition")
+    }
+}
+
+@MainActor
+private final class SessionRoutingDouble: RoutingProvider {
+    private(set) var requests: [LegRequest] = []
+    private var response: CheckedContinuation<Void, Never>?
+    private(set) var didReturn = false
+    var issue: RoutingIssue?
+    var waitForResponse = false
+    var hasResponse: Bool { response != nil }
+
+    func options(for request: LegRequest) async throws -> [LegOption] {
+        requests.append(request)
+        if waitForResponse { await withCheckedContinuation { response = $0 } }
+        didReturn = true
+        if let issue { throw issue }
+        return [LegOption(name: "", distance: request.start.distance(to: request.end), duration: 120,
+                          geometry: [request.start, request.end], steps: [], notices: [],
+                          tolls: .unavailable, highways: .unavailable)]
+    }
+
+    func release() {
+        response?.resume()
+        response = nil
+    }
+}
+
+@MainActor
+private final class SessionLocationDouble: NavigationLocationSource {
+    var onFix: ((NavigationFix) -> Void)?
+    var onAccessChanged: (() -> Void)?
+    var denied = false
+    var approximate = false
+    private(set) var running = false
+    private(set) var background = false
+
+    func start(mode: RouteMode, background: Bool) {
+        running = true
+        self.background = background
+    }
+
+    func setForeground(_ active: Bool) {}
+    func updateBackground(_ background: Bool) { self.background = background }
+    func stop() { running = false }
 }

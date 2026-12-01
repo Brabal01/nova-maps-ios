@@ -13,6 +13,7 @@ struct NavigationSettingsView: View {
                 Picker("Voice guidance", selection: $settings.value.voice) {
                     ForEach(NavigationVoiceMode.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
+                .accessibilityIdentifier("navigationVoiceGuidance")
                 Picker("Voice language", selection: $settings.value.language) {
                     ForEach(NavigationSettings.SpeechLanguage.allCases, id: \.self) { Text($0.label).tag($0) }
                 }

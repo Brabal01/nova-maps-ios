@@ -2,7 +2,20 @@ import CoreLocation
 import Foundation
 
 @MainActor
-final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate {
+protocol NavigationLocationSource: AnyObject {
+    var onFix: ((NavigationFix) -> Void)? { get set }
+    var onAccessChanged: (() -> Void)? { get set }
+    var denied: Bool { get }
+    var approximate: Bool { get }
+
+    func start(mode: RouteMode, background: Bool)
+    func setForeground(_ active: Bool)
+    func updateBackground(_ background: Bool)
+    func stop()
+}
+
+@MainActor
+final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, NavigationLocationSource {
     private let manager = CLLocationManager()
     private var running = false
     private var active = true
@@ -71,7 +84,8 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate {
         let walking = mode == .walking
         manager.activityType = walking ? .fitness : .automotiveNavigation
         manager.desiredAccuracy = walking || !active ? kCLLocationAccuracyBest : kCLLocationAccuracyBestForNavigation
-        manager.distanceFilter = walking ? 2 : 3
+        // The watchdog and arrival confirmation need fresh readings while stationary.
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.pausesLocationUpdatesAutomatically = false
         if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
            modes.contains("location") {

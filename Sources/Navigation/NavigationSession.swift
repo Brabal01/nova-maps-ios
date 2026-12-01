@@ -35,10 +35,10 @@ struct NavigationOffer {
 
 @MainActor @Observable
 final class NavigationSession {
-    let settings = NavigationSettings()
+    let settings: NavigationSettings
     let along = AlongRouteSearchEngine(provider: ApplePlaceSearchProvider())
     let search = SearchEngine(provider: ApplePlaceSearchProvider())
-    let store = NavigationSessionStore()
+    let store: NavigationSessionStore
 
     private(set) var state: NavigationState = .idle
     private(set) var message: NavigationMessage?
@@ -60,9 +60,9 @@ final class NavigationSession {
     private(set) var voicePaused = false
 
     @ObservationIgnored var offline: () -> Bool = { false }
-    @ObservationIgnored private let location = NavigationLocationProvider()
+    @ObservationIgnored private let location: any NavigationLocationSource
     @ObservationIgnored private let voice = NavigationVoice()
-    @ObservationIgnored private let router = RoutePlanningEngine(provider: AppleRoutingProvider())
+    @ObservationIgnored private let router: RoutePlanningEngine
     @ObservationIgnored private let parkingProvider = ApplePlaceSearchProvider()
     @ObservationIgnored private var tracker = NavigationTracker(mode: .driving)
     @ObservationIgnored private var startupFilter = NavigationLocationFilter()
@@ -88,10 +88,15 @@ final class NavigationSession {
     @ObservationIgnored private var consecutiveReroutes = 0
     @ObservationIgnored private var recentAutomatic = [Date]()
 
-    init() {
+    init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
+         defaults: UserDefaults = .standard) {
+        self.settings = NavigationSettings(defaults: defaults)
+        self.store = NavigationSessionStore(defaults: defaults)
+        self.location = location ?? NavigationLocationProvider()
+        self.router = RoutePlanningEngine(provider: provider ?? AppleRoutingProvider())
         recovery = store.read()
-        location.onFix = { [weak self] in self?.receive($0) }
-        location.onAccessChanged = { [weak self] in self?.accessChanged() }
+        self.location.onFix = { [weak self] in self?.receive($0) }
+        self.location.onAccessChanged = { [weak self] in self?.accessChanged() }
     }
 
     var visible: Bool { state != .idle && state != .ended }
@@ -317,7 +322,7 @@ final class NavigationSession {
             reach(arrival)
             return
         }
-        if let deviation = update.deviation, guided {
+        if update.deviation != nil, guided {
             deviationActive = true
             needsRefresh = true
             voice.stop()
@@ -358,7 +363,11 @@ final class NavigationSession {
         let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
         if stale && state != .recalculating && state != .startMismatch {
             state = .gpsUnavailable
-            message = !simulated && location.approximate ? .approximate : .stale
+            if !simulated && location.denied {
+                message = .permission
+            } else {
+                message = !simulated && location.approximate ? .approximate : .stale
+            }
             voice.stop(clearLast: false)
         }
         if let offer, !offer.isFresh(at: now, current: latestReliable(now: now)?.raw.point) { self.offer = nil }
