@@ -4,11 +4,14 @@
 | --- | --- | --- |
 | V1 Foundation | Map, location, search, place views, settings, localization and SideStore CI | Simulator tests, unsigned arm64 IPA and physical iPhone smoke test |
 | V2 Route Planning | Modular route requests, alternatives, intermediate stops, ETA, route fitting and search along route | Cover automotive and walking first. Verify provider support per mode and option |
-| V3 Navigation | Maneuvers, spoken prompts, navigation camera, rerouting and foreground/background behavior | Test actual automotive and pedestrian trips with safe supervised device use |
-| V4 Advanced Driving | Free Drive, speed, roadway metadata and traffic-aware ETA | Validate data freshness, source coverage and road-segment matching before showing warnings |
-| V5 Public Transport | TransitEngine, live departures, alternative journeys and Live Trip | Verify feed-level coverage and distinguish schedules, live data and estimates |
-| V6 iOS Integration | Live Activities, widgets, App Intents, shortcuts and other available integrations | Test signing and behavior on SideStore and separately provisioned builds |
-| V7 Production Quality | Performance, battery, UX and real-world regression checks | Measure and document outcomes on physical devices |
+| V3 Navigation | Driving and walking guidance, voice, background location, recovery, rerouting, camera, basic Free Drive and parking | Test real automotive and pedestrian trips with supervised device use |
+| V4 Road data | Verified speed limits and overspeed warnings, lane guidance, signs, signals, stop signs, rail crossings and roundabout exits | Verify data licenses, coverage, freshness and directed segment matching |
+| V5 Driving and parking | Advanced Free Drive and parking assistance | Validate nearby road identity and parking data before making claims |
+| V6 Place search | Google Places search, Apple/Google switch, reviews, photos and hours | Validate EEA rules, Places UI Kit, attribution and costs |
+| V7 Public transport data | Transitous, map layers, colored lines, stops, realtime departures and vehicles | Verify live data and feed-level coverage |
+| V8 Public transport guidance | Transfers, exits, platforms, subway guidance and Live Activities | Validate realtime versus estimated data and Apple signing |
+| V9 Offline maps | Compatible offline data and renderer | Verify redistribution and cache terms, usability and storage |
+| V10 Production quality | Performance, battery, UX, accessibility and field regression checks | Measure and document outcomes on physical devices |
 
 Start each milestone from the last verified build. See [API capabilities](docs/API_CAPABILITIES.md) for provider and signing constraints.
 
@@ -35,3 +38,4 @@ Start each milestone from the last verified build. See [API capabilities](docs/A
 ### Map and privacy
 
 - Maintain Apple Look Around and distance measurement. Explore privacy-preserving visited-place history and offline maps with a compatible provider.
+- Preserve future widgets, App Intents and shortcuts, navigation Live Activities, other signed integrations, and active cycling guidance. Evaluate regional and provisioned behavior before release.

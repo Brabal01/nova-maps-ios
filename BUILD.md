@@ -13,9 +13,9 @@ The standard macOS runner draws from the private repository owner's GitHub Actio
 
 ## Actions
 
-Pushes to `main` start **iOS build**. Use **Actions > iOS build > Run workflow** and select `feature/v2-route-planning` to validate the V2 branch. Enable **verify_full** to compile Full in the same run. The hosted `xcode-27` runner is pinned to stable Xcode 27.2. XcodeGen creates the project from `project.yml`. CI tests on an iPhone simulator, compiles the arm64 device configuration, checks the bundle and uploads the unsigned IPA and diagnostics.
+Pushes to `main` start **iOS build**. Use **Actions > iOS build > Run workflow** and select `feature/v3-navigation` for V3. Enable **verify_full** to compile Full in the same run. The hosted `xcode-27` runner is pinned to stable Xcode 27.2. XcodeGen creates the project from `project.yml`. CI tests on an iPhone simulator, compiles the arm64 device configuration, checks the bundle and uploads the unsigned IPA and diagnostics.
 
-Download **NovaMaps-SideStore** from a successful run and extract its outer ZIP. The same IPA is delivered locally as `NovaMaps-v1.1.0-SideStore.ipa`. Transfer it to Files on the iPhone, then use **SideStore > My Apps > +** to select it. SideStore signs it with your configured Apple account. Version 1.1.0 build 2 retains `cz.novamaps.ios` and the iOS 18 minimum. [SideStore documentation](https://docs.sidestore.io/) · [Apple account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
+Download **NovaMaps-SideStore** from a successful run and extract its outer ZIP. The local V3 filename is `NovaMaps-v1.2.0-SideStore.ipa`. Transfer it to Files on the iPhone, then use **SideStore > My Apps > +** to select it. SideStore signs it with your configured Apple account. Version 1.2.0 build 3 retains `cz.novamaps.ios` and the iOS 18 minimum. [SideStore documentation](https://docs.sidestore.io/) · [Apple account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
 
 | Xcode configuration | Use |
 | --- | --- |
@@ -23,7 +23,7 @@ Download **NovaMaps-SideStore** from a successful run and extract its outer ZIP.
 | SideStore | Optimized, no special entitlements, arm64 IPA packaging |
 | Full | Separate optimized configuration for future entitlement-bearing features |
 
-Full compiles Foundation and Route Planning with the same capabilities and signing requirements as SideStore. The optional `verify_full` input compiles it unsigned after packaging SideStore. A future Full build with protected capabilities requires the corresponding Apple approvals, certificates and provisioning profile. Keep credentials and provisioning files out of this repository.
+Full compiles Foundation, Route Planning and Navigation with the same capabilities and signing requirements as SideStore. The optional `verify_full` input compiles it unsigned after packaging SideStore. Guided navigation uses public When In Use location and the standard `location` and `audio` background modes. Verify locked-screen guidance on a SideStore-signed iPhone. A future Full build with protected capabilities requires Apple approvals, certificates and a provisioning profile. Keep signing credentials out of this repository.
 
 ## Local macOS commands
 

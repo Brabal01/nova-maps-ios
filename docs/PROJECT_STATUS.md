@@ -1,25 +1,51 @@
 # Project status
 
-## V2 Apple Route Planning
+## V3 Apple Navigation Engine
 
-Version 1.1.0 build 2 is developed on `feature/v2-route-planning`. `main` carries the verified V1 Foundation release. [Draft pull request #1](https://github.com/Brabal01/nova-maps-ios/pull/1)
+Nova Maps 1.2.0 build 3 is on [feature/v3-navigation](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-navigation). [Draft PR #2](https://github.com/Brabal01/nova-maps-ios/pull/2) targets `feature/v2-route-planning`. [Draft PR #1](https://github.com/Brabal01/nova-maps-ios/pull/1) targets `main`, which carries V1.
 
-The route planner supports Apple MapKit driving and walking, and cycling on iOS 26+ with regional coverage. It can build up to five intermediate stops, propagate planned times, select and render Apple alternatives, preview steps, find nearby fuel, food and parking, and share or reopen local itineraries. The provider interfaces keep MapKit objects out of the route models. Lane data types and a conditional maneuver presentation are prepared for a verified provider. Active in-app navigation, a lane data feed, Google Places and Transitous remain separate milestones.
+V3 adds active Apple-based driving and walking guidance, Free Drive and an isolated Debug fixture. The app supplies its own route matching, progress, deviation confirmation, camera and speech. See the [engine](NAVIGATION_ENGINE.md), [matching](MAP_MATCHING.md), [simulation](NAVIGATION_SIMULATION.md), and [API capabilities](API_CAPABILITIES.md) for boundaries.
 
-Apple supplies per-leg route choices, durations, geometries and notices. The app combines the legs and computes estimated timetable entries in the device time zone. The alternative search branches on one leg and recomputes dates before requesting affected legs. Long routes have gaps between along-route POI samples. Only distance from the geometry is shown. Apple Maps handoff can carry supported waypoints on iOS 18.4+ and recalculates the itinerary. See [API capabilities](API_CAPABILITIES.md) for all provider boundaries.
+### V3 feature status
 
-The store persists user itinerary inputs, small history and preferences. Current-position references are symbolic. For Apple places, store a documented Place ID or choose a user-selected map pin. Geometry and route outputs stay in memory while the planner is open.
+The following groups cover the approved V3 scope. Implementation status is separate from pending physical validation.
 
-## Verified builds
+| # | Capability | Status |
+| --- | --- | --- |
+| 1 | Guided driving start and end | Implemented from the V2 route selection. Confirms GPS and route freshness, and can explicitly replan from the current fix |
+| 2 | Guided walking | Apple walking routes, walking thresholds, compass, voice and stops. Physical validation pending |
+| 3 | Location quality and GPS loss | Profiles for accuracy and age, outlier filtering, true fix age and loss warning. Hardware validation pending |
+| 4 | Indexed route matching | Route geometry, heading, continuity and a fallback for unreliable results. Parallel and multi-level roads can remain ambiguous |
+| 5 | Marker, stable heading and speed | Presentation-only lead and interpolation, stationary heading hold and km/h or mph. Hardware validation pending |
+| 6 | Progress, maneuvers and road naming | Apple step text, current/next distance and guidance. A generic maneuver symbol is used. Current-road identity is hidden because verified data is unavailable |
+| 7 | Off-route confirmation | Accuracy, heading, speed, distance, duration and hysteresis |
+| 8 | Opposite direction on the planned route | Requires opposing heading and decreasing progress. Legal direction requires road-network data |
+| 9 | Automatic rerouting | Ordered remaining itinerary, cancellation guards, cooldown, backoff and manual retry. Real Apple route replacement still needs a device run |
+| 10 | Navigation panels and scoped overlays | Current/next guidance, time, distance, stops, travel lines, traffic and outcome states |
+| 11 | Navigation camera and overview | 2D/3D, zoom, gesture pause, return delay and route overview |
+| 12 | Day and night | System, light, dark and the existing local schedule |
+| 13 | Time and distance estimates | Geometry-adjusted provider durations and distances, waypoint timing, arrivals and stale estimate indication |
+| 14 | Faster-route offers | Comparable Apple results, speed/distance deltas, toll facts and explicit consent. Qualifying live results depend on coverage |
+| 15 | Waypoints | Confirmed stop, automatic or manual continuation, skip, and preservation of remaining stops |
+| 16 | En-route insertion | Fuel, restaurant, parking, general search and favorites. Route changes after successful calculation |
+| 17 | Parking suggestions | Optional nearby Apple POIs, distance from destination, parking as a stop or driving destination, and follow-on walk. Capacity, price and hours unavailable |
+| 18 | Voice, audio ducking and settings | Czech/English/system voice, modes, repeat, pause and local settings. Physical voices, players, calls and Bluetooth pending |
+| 19 | Background guidance and recovery | Configured location/audio modes with When In Use. Recovery requires consent and a new route. Lock-screen operation and SideStore signing pending |
+| 20 | Free Drive | Foreground position, GPS speed, traffic and camera with no route request. Current-road identity remains hidden |
+| 21 | Isolated simulation and diagnostics | Debug-only fixture, playback controls and source isolation. Release excludes the fixture |
 
-GitHub Actions built commit [`0a169624f5a4a154e07be0544293c5cd060f027e`](https://github.com/Brabal01/nova-maps-ios/commit/0a169624f5a4a154e07be0544293c5cd060f027e) using Xcode 27.2. Nineteen unit tests passed on iOS 27.2 Simulator. Both UI smoke scenarios passed. The V1 explorer smoke test passed on its second attempt after a transient simulator launch failure. The V2 planner smoke test passed on its first attempt. The unsigned SideStore and Full builds both succeeded. [CI run](https://github.com/Brabal01/nova-maps-ios/actions/runs/46720836092) · [Diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/46720836092/artifacts/15526959167)
+## Previous capabilities retained
 
-The downloaded `NovaMaps-v1.1.0-SideStore.ipa` has the expected single app payload, executable permissions, arm64 iPhoneOS Mach-O, minimum iOS 18.0, bundle ID `cz.novamaps.ios`, version 1.1.0 build 2, both localizations and the privacy manifest. It has no embedded signature or profile. SHA-256 matches the CI output `93c7bb596633c6ce95de3373d6a69d053a6f4321624273f0764627c4ed76a827`. [IPA artifact](https://github.com/Brabal01/nova-maps-ios/actions/runs/46720836092/artifacts/15526264252)
+V1 provides map styles, traffic, 2D/3D, location and heading, Apple search and nearby places, native place cards, Look Around, saved places, coordinates, distance measurement, Czech and English, appearance and units. V2 adds Apple driving and walking routes, iOS 26+ cycling planning where covered, up to five intermediate stops, Apple alternatives, planned departure/arrival and avoidance, route and step previews, along-route fuel/food/parking, itinerary library/history, sharing and Apple Maps handoff. Provider route outputs stay in memory and location references remain symbolic.
 
-Under the existing Swift 5 build settings, Xcode 27.2 reports two Sendable conversion warnings for SwiftUI bindings in the mode and schedule pickers. Those views run on the main actor. Review the warnings when migrating the target to Swift 6.
+V2 CI passed nineteen unit tests and two UI scenarios, with a simulator launch retry in the explorer test, and built unsigned SideStore and Full configurations. V1 CI passed eight unit tests and one UI smoke test plus both unsigned device builds. [V2 run](https://github.com/Brabal01/nova-maps-ios/actions/runs/46720836092) · [V1 run](https://github.com/Brabal01/nova-maps-ios/actions/runs/46713588149)
 
-## Device verification
+## V3 verification
 
-Physical installation and GPS, dynamic route selection, Apple live coverage, Share Sheet, native handoff and VoiceOver still need an iPhone. The V1 hardware confirmation is also pending. Use [TESTING.md](../TESTING.md) to record device results and [BUILD.md](../BUILD.md) for the install path.
+Latest end-to-end build verification is in progress. This section will record the tested commit, test counts, artifact links and installed-device status after the workflow finishes.
 
-The automated V1 baseline on `main` used Xcode 27.2 and passed eight unit tests, one UI smoke test and both unsigned device builds. [V1 GitHub Actions run](https://github.com/Brabal01/nova-maps-ios/actions/runs/46713588149)
+## Device verification and future work
+
+Physical installation and coverage remain pending for all three milestones. V3 still requires real GPS and deviation tests, locked-screen and background delivery, Czech voice quality, Spotify and other audio, phone calls, Bluetooth, energy profiling and SideStore refresh. The guided V2 selection, stop edit and recovery flows have deterministic session checks. The new UI smoke uses Debug simulation for the panel, camera, voice settings and teardown. Live UI flows need the hardware checklist. See [TESTING.md](../TESTING.md) and [BUILD.md](../BUILD.md).
+
+Structured maneuver directions, current-road names, speed limits, lanes, signs and legal-direction data require a verified source. Advanced parking, active cycling, transit, offline regions and optional location history remain in the [roadmap](../ROADMAP.md).
