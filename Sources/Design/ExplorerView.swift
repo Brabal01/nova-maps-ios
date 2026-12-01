@@ -16,6 +16,7 @@ struct ExplorerView: View {
     @State private var library = LocalLibrary()
     @State private var detail = PlaceDetailService()
     @State private var connectivity = Connectivity()
+    @State private var routes = RouteFlow()
     @State private var panel = PanelHeight.middle
     @State private var requestedTracking: TrackingMode?
     @State private var sheet: Sheet?
@@ -27,8 +28,24 @@ struct ExplorerView: View {
         GeometryReader { geometry in
             ZStack(alignment: .topTrailing) {
                 MapCanvas(engine: map, settings: settings, showLocation: location.access == .allowed,
-                          onDrop: { pick(MapSelection(point: $0), focus: false) }, onFeature: openFeature)
+                          planningRoute: routes.isOpen, selectingRoutePoint: routes.isPickingOnMap,
+                          routeContent: routes.mapContent, routeCamera: routes.isOpen ? routes.session.camera : nil,
+                          awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
+                          onRoutingFix: routes.session.locationBecameAvailable,
+                          onDrop: handleMapDrop, onFeature: openFeature,
+                          onRouteTap: routes.selectAlternative, onRoutePlaceTap: focusRoutePlace,
+                          onManualMapMove: routes.session.manualMapMove)
                     .ignoresSafeArea(.container, edges: [.top, .horizontal])
+                    .overlay {
+                        if routes.isPickingOnMap {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.title2)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .blue)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
 
                 MapControls(heading: map.heading, pitched: map.isPitched, tracking: map.tracking,
                             horizontal: geometry.size.height < 500,
@@ -58,8 +75,21 @@ struct ExplorerView: View {
                 map.tracking = .off
                 map.hasLocation = false
                 map.locationFailed = false
+                map.latestFix = nil
                 if requestedTracking != nil { showLocationHelp = true }
                 requestedTracking = nil
+            }
+        }
+        .onChange(of: routes.target) { _, target in
+            if routes.isOpen { resize(target == nil ? .middle : .expanded) }
+        }
+        .onChange(of: routes.session.selected?.id) { _, _ in routes.routeChanged() }
+        .onChange(of: routes.session.camera?.id) { _, command in
+            if command != nil { map.tracking = .off }
+        }
+        .onChange(of: panel) { _, _ in
+            if routes.isOpen && routes.session.fitsOverview && routes.target == nil {
+                routes.session.showOverview()
             }
         }
         .sheet(item: $sheet) { sheet in
@@ -107,7 +137,10 @@ struct ExplorerView: View {
                 resize(newHeight)
             }
 
-            searchBar.padding(.horizontal, 15).padding(.bottom, 10)
+            Group {
+                if routes.isOpen { routeHeader } else { searchBar }
+            }
+            .padding(.horizontal, 15).padding(.bottom, 10)
 
             if panel != .compact {
                 ScrollView {
@@ -117,7 +150,8 @@ struct ExplorerView: View {
                 .defaultScrollAnchor(.top)
                 .frame(idealHeight: min(availableHeight * panel.fraction, panel == .middle ? 290 : 560),
                        maxHeight: min(availableHeight * panel.fraction, panel == .middle ? 290 : 560))
-            } else if detail.status == .loading || detail.status == .unavailable {
+                .id(routes.scrollSection)
+            } else if !routes.isOpen && (detail.status == .loading || detail.status == .unavailable) {
                 detailStatus.padding(.horizontal, 16).padding(.bottom, 8)
             }
         }
@@ -175,6 +209,17 @@ struct ExplorerView: View {
             .frame(minHeight: 46)
             .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
 
+            Button { openRoutePlanner() } label: {
+                Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 46, height: 46)
+                    .background(NovaPalette.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(NovaPalette.accent)
+            .accessibilityLabel("Plan a route")
+            .accessibilityIdentifier("openRoutePlanner")
+
             Button {
                 searchFocused = false
                 sheet = .settings
@@ -193,8 +238,18 @@ struct ExplorerView: View {
 
     @ViewBuilder
     private var panelBody: some View {
-        if let selection = map.selection {
+        if routes.isOpen {
+            RoutePlannerPanel(flow: routes, map: map, favorites: library.pins, units: settings.units,
+                              requestLocation: requestRoutingLocation,
+                              selectOnMap: {
+                                  routes.session.manualMapMove()
+                                  routes.startMapSelection()
+                                  resize(.middle)
+                              },
+                              showMap: { resize(.middle) })
+        } else if let selection = map.selection {
             PlaceDetailView(selection: selection, map: map, library: library, units: settings.units,
+                            onRoute: { openRoutePlanner(destination: RouteWaypoint(selection: selection)) },
                             onClose: { map.clearSelection(); resize(.middle) })
                 .id(selection.id)
         } else if detail.status != .idle {
@@ -205,6 +260,99 @@ struct ExplorerView: View {
                            onSuggestion: searchSuggestion, onResult: { pick(MapSelection(point: $0.point, item: $0.item)) },
                            onSavedPin: openSavedPin)
         }
+    }
+
+    private var routeHeader: some View {
+        let isChild = routes.target != nil || routes.screen != .plan || routes.selectedPlace != nil
+        return HStack(spacing: 8) {
+            if isChild {
+                Button("Back to route", systemImage: "chevron.left") {
+                    if routes.target != nil { routes.finishEditing() }
+                    else { routes.clearPlace(); routes.screen = .plan }
+                }
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 40, minHeight: 44)
+                .accessibilityIdentifier("routeBack")
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(routeHeaderTitle).font(.headline).accessibilityAddTraits(.isHeader)
+                if !isChild, panel == .compact, let route = routes.session.selected {
+                    Text(RouteText.duration(route.duration, locale: .current)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !isChild {
+                Button("Route library", systemImage: "bookmark.circle") {
+                    routes.screen = .library
+                    resize(.expanded)
+                }
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 40, minHeight: 44)
+                .accessibilityIdentifier("openRouteLibrary")
+            }
+            Button("Close route planner", systemImage: "xmark.circle.fill") {
+                routes.close()
+                resize(.middle)
+            }
+            .labelStyle(.iconOnly)
+            .frame(minWidth: 44, minHeight: 44)
+            .accessibilityIdentifier("closeRoutePlanner")
+        }
+    }
+
+    private var routeHeaderTitle: LocalizedStringKey {
+        if routes.isPickingOnMap { return "Choose on map" }
+        if let target = routes.target {
+            switch target {
+            case .start: return "Choose start"
+            case .destination: return "Choose destination"
+            case .stop, .newStop: return "Choose stop"
+            }
+        }
+        if routes.selectedPlace != nil { return "Place along route" }
+        switch routes.screen {
+        case .plan: return "Route planner"
+        case .steps: return "Maneuvers"
+        case .library: return "Route library"
+        }
+    }
+
+    private func openRoutePlanner(destination: RouteWaypoint? = nil) {
+        detail.cancel()
+        searchFocused = false
+        map.tracking = .off
+        routes.open(destination: destination)
+        routes.session.currentPosition = { [weak map, weak location] in
+            guard location?.access == .allowed else { return nil }
+            return map?.routingLocation()
+        }
+        routes.session.isOffline = { [weak connectivity] in connectivity?.isOffline ?? false }
+        resize(.middle)
+        if destination != nil {
+            requestRoutingLocation()
+            routes.session.start()
+        }
+    }
+
+    private func requestRoutingLocation() {
+        switch location.access {
+        case .notRequested: location.request()
+        case .restricted, .denied: showLocationHelp = true
+        case .allowed: break
+        }
+    }
+
+    private func handleMapDrop(_ point: GeoPoint) {
+        if routes.isOpen {
+            if routes.isPickingOnMap { routes.pick(point) }
+        } else {
+            pick(MapSelection(point: point), focus: false)
+        }
+    }
+
+    private func focusRoutePlace(_ id: UUID) {
+        routes.focusPlace(id)
+        resize(.middle)
     }
 
     @ViewBuilder
@@ -233,6 +381,7 @@ struct ExplorerView: View {
 
     private func changeTracking(_ mode: TrackingMode) {
         feedback()
+        if routes.isOpen { routes.session.manualMapMove() }
         if mode == .off {
             requestedTracking = nil
             map.tracking = .off
@@ -286,6 +435,10 @@ struct ExplorerView: View {
     }
 
     private func openFeature(_ feature: MKMapFeatureAnnotation) {
+        if routes.isOpen {
+            if routes.isPickingOnMap { routes.resolveMapFeature(feature) }
+            return
+        }
         searchFocused = false
         map.clearSelection()
         resize(.middle)
