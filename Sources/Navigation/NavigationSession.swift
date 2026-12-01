@@ -1,0 +1,719 @@
+import Foundation
+import Observation
+
+enum NavigationState: Equatable {
+    case idle, preparing, startMismatch, navigating, recalculating, gpsUnavailable
+    case paused, stoppedAtWaypoint, arrived, ended, freeDrive, simulation
+}
+
+enum NavigationMessage: Equatable {
+    case permission, approximate, stale, offline, rerouteFailed, throttled, limits, editFailed, expiredOffer, deviation
+}
+
+struct NavigationRoute {
+    let alternative: RouteAlternative
+    let waypoints: [RouteWaypoint]
+    let mode: RouteMode
+    let preferences: RoutePreferences
+    let calculatedAt: Date
+    let schedule: RouteSchedule
+}
+
+struct NavigationOffer {
+    let route: RouteAlternative
+    let targets: [RouteWaypoint]
+    let origin: GeoPoint
+    let secondsSaved: TimeInterval
+    let distanceChange: Double
+    let madeAt: Date
+
+    func isFresh(at time: Date, current: GeoPoint?) -> Bool {
+        guard let current else { return false }
+        return time.timeIntervalSince(madeAt) <= 45 && origin.distance(to: current) <= 150
+    }
+}
+
+@MainActor @Observable
+final class NavigationSession {
+    let settings: NavigationSettings
+    let along = AlongRouteSearchEngine(provider: ApplePlaceSearchProvider())
+    let search = SearchEngine(provider: ApplePlaceSearchProvider())
+    let store: NavigationSessionStore
+
+    private(set) var state: NavigationState = .idle
+    private(set) var message: NavigationMessage?
+    private(set) var mode: RouteMode = .driving
+    private(set) var progress: NavigationProgress?
+    private(set) var frame: NavigationUpdate?
+    private(set) var geometry: RouteGeometryIndex?
+    private(set) var routeID = UUID()
+    private(set) var simulated = false
+    private(set) var guided = false
+    private(set) var offer: NavigationOffer?
+    private(set) var parkingResults: [PlaceResult] = []
+    private(set) var originalDestination: RouteWaypoint?
+    private(set) var recovery: NavigationRecovery?
+    private(set) var waypointReached: String?
+    private(set) var lastFixTime: Date?
+    private(set) var etaSourceTime: Date?
+    private(set) var needsRefresh = false
+    private(set) var voicePaused = false
+
+    @ObservationIgnored var offline: () -> Bool = { false }
+    @ObservationIgnored private let location: any NavigationLocationSource
+    @ObservationIgnored private let voice = NavigationVoice()
+    @ObservationIgnored private let router: RoutePlanningEngine
+    @ObservationIgnored private let parkingProvider = ApplePlaceSearchProvider()
+    @ObservationIgnored private var tracker = NavigationTracker(mode: .driving)
+    @ObservationIgnored private var startupFilter = NavigationLocationFilter()
+    @ObservationIgnored private var cues = NavigationCuePolicy()
+    @ObservationIgnored private var gate = NavigationRequestGate()
+    @ObservationIgnored private var routeTask: Task<Void, Never>?
+    @ObservationIgnored private var clockTask: Task<Void, Never>?
+    @ObservationIgnored private var parkingTask: Task<Void, Never>?
+    @ObservationIgnored private var recoveryTask: Task<Void, Never>?
+    @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var preferences = RoutePreferences()
+    @ObservationIgnored private var targets: [RouteWaypoint] = []
+    @ObservationIgnored private var pendingRoute: NavigationRoute?
+    @ObservationIgnored private var parkingRequested = false
+    @ObservationIgnored private var nextAlternative = Date.distantFuture
+    @ObservationIgnored private var lastPersist = Date.distantPast
+    @ObservationIgnored private var active = true
+    @ObservationIgnored private var startedAt = Date()
+    @ObservationIgnored private var holdsForWaypoint = false
+    @ObservationIgnored private var deviationActive = false
+    @ObservationIgnored private var automaticBlocked = false
+    @ObservationIgnored private var blockOrigin: GeoPoint?
+    @ObservationIgnored private var consecutiveReroutes = 0
+    @ObservationIgnored private var recentAutomatic = [Date]()
+
+    init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
+         defaults: UserDefaults = .standard) {
+        self.settings = NavigationSettings(defaults: defaults)
+        self.store = NavigationSessionStore(defaults: defaults)
+        self.location = location ?? NavigationLocationProvider()
+        self.router = RoutePlanningEngine(provider: provider ?? AppleRoutingProvider())
+        recovery = store.read()
+        self.location.onFix = { [weak self] in self?.receive($0) }
+        self.location.onAccessChanged = { [weak self] in self?.accessChanged() }
+    }
+
+    var visible: Bool { state != .idle && state != .ended }
+    var departure: GeoPoint? { pendingRoute?.waypoints.first?.point }
+    var destination: RouteWaypoint? { targets.last }
+    var canModify: Bool {
+        if simulated { return false }
+        if state == .paused || state == .stoppedAtWaypoint { return true }
+        return mode == .walking || (frame?.speed.map { $0 <= 1.2 } ?? false)
+    }
+    var validInstructions: Bool {
+        !needsRefresh && progress?.reliable == true &&
+            [.navigating, .simulation].contains(state)
+    }
+    var hasLastPrompt: Bool { voice.lastPrompt != nil }
+    var remainingTargets: [RouteWaypoint] {
+        Array(targets.dropFirst(tracker.activeLeg + (holdsForWaypoint ? 1 : 0)))
+    }
+    var nextCheck: Date { gate.earliest }
+    var geometryOffset: Double { progress?.offset ?? 0 }
+
+    func begin(_ route: NavigationRoute) {
+        guard route.mode != .cycling, route.waypoints.count >= 2 else { return }
+        prepare(mode: route.mode, guided: true, simulated: false)
+        pendingRoute = route
+        targets = Array(route.waypoints.dropFirst())
+        preferences = route.preferences
+        location.start(mode: mode, background: settings.value.background)
+        accessChanged()
+    }
+
+    func beginFreeDrive() {
+        prepare(mode: .driving, guided: false, simulated: false)
+        location.start(mode: mode, background: false)
+        accessChanged()
+    }
+
+    func restore() {
+        guard let record = recovery else { return }
+        prepare(mode: record.mode, guided: true, simulated: false)
+        preferences = record.preferences
+        location.start(mode: mode, background: settings.value.background)
+        accessChanged()
+        recoveryTask = Task { [weak self] in
+            var recovered: [RouteWaypoint] = []
+            for waypoint in record.waypoints {
+                guard !Task.isCancelled else { return }
+                recovered.append(await WaypointPlaceService.resolve(waypoint))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.targets = recovered
+            if recovered.contains(where: { $0.point == nil }) {
+                self.message = .rerouteFailed
+                self.state = .startMismatch
+                return
+            }
+            if self.startupFilter.last != nil {
+                self.replanFromHere()
+            }
+        }
+    }
+
+    func dismissRecovery() {
+        recovery = nil
+        store.clear()
+    }
+
+    func setForeground(_ active: Bool) {
+        self.active = active
+        location.setForeground(active)
+        if active && visible { tick() }
+    }
+
+    func settingsChanged() {
+        if !simulated { location.updateBackground(guided && settings.value.background) }
+        if settings.value.voice == .muted { voice.stop(clearLast: false) }
+    }
+
+    func pauseVoice() {
+        voicePaused.toggle()
+        if voicePaused { voice.stop(clearLast: false) }
+    }
+
+    func repeatInstruction() {
+        guard validInstructions || state == .stoppedAtWaypoint else { return }
+        voice.repeatPrompt(settings: settings.value, paused: voicePaused)
+    }
+
+    func pause() {
+        guard visible, state != .arrived, state != .stoppedAtWaypoint else { return }
+        cancelRouteTask()
+        location.stop()
+        voice.stop()
+        state = .paused
+        persist(force: true)
+    }
+
+    func resume() {
+        guard state == .paused else { return }
+        if simulated { state = .simulation; return }
+        state = geometry == nil && guided ? .preparing : .gpsUnavailable
+        location.start(mode: mode, background: guided && settings.value.background)
+        accessChanged()
+    }
+
+    func end() {
+        stopServices()
+        store.clear()
+        recovery = nil
+        state = .ended
+        targets = []
+        geometry = nil
+        progress = nil
+        frame = nil
+        pendingRoute = nil
+        originalDestination = nil
+        simulated = false
+        guided = false
+        parkingResults = []
+        along.reset()
+        search.clear()
+    }
+
+    func replanFromHere() {
+        guard guided, !simulated, !remainingTargets.isEmpty else { return }
+        requestRoute(to: remainingTargets, purpose: .replace, manual: true)
+    }
+
+    func skipWaypoint() {
+        let remaining = remainingTargets
+        guard guided, !simulated, remaining.count > 1 else { return }
+        requestRoute(to: Array(remaining.dropFirst()), purpose: .edit, manual: true)
+    }
+
+    func continueFromWaypoint() {
+        guard state == .stoppedAtWaypoint else { return }
+        stepToNextLeg()
+    }
+
+    func addStop(_ waypoint: RouteWaypoint, before index: Int) {
+        let remaining = remainingTargets
+        guard canModify, guided, !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else {
+            message = .limits
+            return
+        }
+        var modified = remaining
+        modified.insert(waypoint, at: max(0, min(index, modified.count - 1)))
+        requestRoute(to: modified, purpose: .edit, manual: true)
+    }
+
+    func chooseParking(_ place: PlaceResult, finishThere: Bool) {
+        guard canModify, let destination, !remainingTargets.isEmpty else { return }
+        let parking = RouteWaypoint(place: place)
+        if finishThere {
+            let modified = Array(remainingTargets.dropLast()) + [parking]
+            requestRoute(to: modified, purpose: .park(destination), manual: true)
+        } else {
+            addStop(parking, before: remainingTargets.count - 1)
+        }
+    }
+
+    func alternativePreview() {
+        guard state == .navigating, mode == .driving, !needsRefresh else { return }
+        requestRoute(to: remainingTargets, purpose: .alternative, manual: true)
+    }
+
+    func acceptOffer() {
+        guard let offer, offer.isFresh(at: Date(), current: latestReliable()?.raw.point),
+              targetIdentity(offer.targets) == targetIdentity(remainingTargets) else {
+            self.offer = nil
+            message = .expiredOffer
+            return
+        }
+        cancelRouteTask()
+        install(offer.route, targets: offer.targets, with: latestReliable()?.raw)
+        message = nil
+    }
+
+    func rejectOffer() {
+        offer = nil
+        nextAlternative = Date().addingTimeInterval(max(settings.value.alternativeInterval, 180))
+    }
+
+    func corridorSearch(_ category: PlaceCategory) {
+        guard canModify, !simulated, let geometry else { return }
+        let offset = geometryOffset
+        let paths = geometry.paths(from: offset, through: geometry.length)
+        let remaining = geometry.legs.filter { $0.to > offset }
+        let legs = zip(remaining, paths).enumerated().map { index, pair in
+            let original = pair.0.route
+            let option = LegOption(name: original.option.name, distance: original.option.distance,
+                                   duration: original.option.duration, geometry: pair.1, steps: [],
+                                   notices: [], tolls: .unavailable, highways: .unavailable)
+            return RouteLeg(index: index, option: option, departure: original.departure, arrival: original.arrival)
+        }
+        along.find(category, along: RouteAlternative(legs: legs))
+    }
+
+    func beginSimulation(_ route: NavigationRoute) {
+        prepare(mode: route.mode, guided: true, simulated: true)
+        preferences = route.preferences
+        install(route.alternative, targets: Array(route.waypoints.dropFirst()), with: nil)
+    }
+
+    func receive(_ input: NavigationFix, now: Date = Date()) {
+        guard visible, input.simulated == simulated, state != .arrived, state != .paused else { return }
+        if geometry == nil && guided {
+            startup(input, now: now)
+            return
+        }
+
+        guard let update = tracker.receive(input, now: now, allowArrival: !needsRefresh && state != .recalculating)
+        else { return }
+        frame = update
+        lastFixTime = input.time
+        if let updatedProgress = update.progress { progress = updatedProgress }
+        if state == .gpsUnavailable || state == .preparing {
+            state = simulated ? .simulation : guided ? .navigating : .freeDrive
+            if !needsRefresh { message = nil }
+        }
+        if holdsForWaypoint { return }
+        if let arrival = update.arrival, !needsRefresh, state != .recalculating {
+            reach(arrival)
+            return
+        }
+        if update.deviation != nil, guided {
+            deviationActive = true
+            needsRefresh = true
+            voice.stop()
+            if simulated {
+                message = .deviation
+            } else if routeTask == nil, !automaticBlocked {
+                message = .deviation
+                requestRoute(to: remainingTargets, purpose: .replace, manual: false)
+            }
+        } else if update.progress?.reliable == true, deviationActive, routeTask == nil {
+            deviationActive = false
+            needsRefresh = false
+            message = nil
+        }
+
+        if let progress, validInstructions, !simulated {
+            if let prompt = cues.cue(route: routeID, progress: progress, speed: update.speed,
+                                     walking: mode == .walking, mode: settings.value.voice) {
+                speak(prompt)
+            }
+            checkParking(progress)
+            if mode == .driving, settings.value.fasterRoutes, offer == nil,
+               now >= nextAlternative, progress.remainingTime >= 420, routeTask == nil {
+                requestRoute(to: remainingTargets, purpose: .alternative, manual: false)
+            }
+        }
+        if let origin = blockOrigin, origin.distance(to: update.raw) > 400 {
+            automaticBlocked = false
+            consecutiveReroutes = 0
+            blockOrigin = nil
+        }
+        if !simulated, guided { persist(force: false, now: now) }
+    }
+
+    func tick(now: Date = Date()) {
+        guard visible, state != .paused, state != .arrived, !holdsForWaypoint else { return }
+        let profile = NavigationProfile(mode: mode)
+        let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
+        if stale && state != .recalculating && state != .startMismatch {
+            state = .gpsUnavailable
+            if !simulated && location.denied {
+                message = .permission
+            } else {
+                message = !simulated && location.approximate ? .approximate : .stale
+            }
+            voice.stop(clearLast: false)
+        }
+        if let offer, !offer.isFresh(at: now, current: latestReliable(now: now)?.raw.point) { self.offer = nil }
+    }
+
+    private func prepare(mode: RouteMode, guided: Bool, simulated: Bool) {
+        stopServices()
+        self.mode = mode
+        self.guided = guided
+        self.simulated = simulated
+        self.state = .preparing
+        message = nil
+        progress = nil
+        frame = nil
+        geometry = nil
+        pendingRoute = nil
+        targets = []
+        offer = nil
+        startedAt = Date()
+        lastFixTime = nil
+        etaSourceTime = nil
+        originalDestination = nil
+        waypointReached = nil
+        parkingResults = []
+        parkingRequested = false
+        needsRefresh = false
+        holdsForWaypoint = false
+        deviationActive = false
+        automaticBlocked = false
+        blockOrigin = nil
+        consecutiveReroutes = 0
+        recentAutomatic = []
+        voicePaused = false
+        startupFilter = NavigationLocationFilter()
+        tracker = NavigationTracker(mode: mode, simulated: simulated)
+        gate = NavigationRequestGate()
+        cues = NavigationCuePolicy()
+        nextAlternative = Date().addingTimeInterval(max(90, settings.value.alternativeInterval))
+        clockTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                self?.tick()
+            }
+        }
+    }
+
+    private func startup(_ input: NavigationFix, now: Date) {
+        guard let reading = startupFilter.accept(input, now: now, profile: NavigationProfile(mode: mode),
+                                                 simulation: false),
+              reading.raw.accuracy <= NavigationProfile(mode: mode).eventAccuracy else { return }
+        lastFixTime = input.time
+        frame = NavigationUpdate(position: reading.point, raw: input.point, filtered: reading.point, heading: input.course ?? 0,
+                                 speed: reading.speed, progress: nil, deviation: nil, arrival: nil)
+        guard routeTask == nil, state != .startMismatch else { return }
+        guard let pendingRoute else {
+            if !targets.isEmpty { replanFromHere() }
+            return
+        }
+        let close = pendingRoute.waypoints.first?.point.map { $0.distance(to: input.point) <= (mode == .walking ? 45 : 85) }
+        let timely = now.timeIntervalSince(pendingRoute.calculatedAt) < 900 &&
+            (pendingRoute.schedule.date.map { abs(now.timeIntervalSince($0)) < 180 } ?? true)
+        if close == true && timely {
+            install(pendingRoute.alternative, targets: targets, with: input)
+        } else {
+            state = .startMismatch
+            needsRefresh = true
+        }
+    }
+
+    private func install(_ route: RouteAlternative, targets: [RouteWaypoint], with seed: NavigationFix?) {
+        guard let index = RouteGeometryIndex(route), index.legs.count == targets.count else {
+            message = .rerouteFailed
+            if geometry == nil { state = .startMismatch }
+            return
+        }
+        geometry = index
+        self.targets = targets
+        tracker = NavigationTracker(mode: mode, index: index, targets: targets, simulated: simulated)
+        routeID = route.id
+        progress = nil
+        pendingRoute = nil
+        etaSourceTime = Date()
+        offer = nil
+        needsRefresh = false
+        holdsForWaypoint = false
+        deviationActive = false
+        waypointReached = nil
+        message = nil
+        cues = NavigationCuePolicy()
+        along.reset()
+        voice.stop()
+        state = simulated ? .simulation : .navigating
+        if let seed, let update = tracker.receive(seed, now: Date()) {
+            progress = update.progress
+            frame = update
+        }
+        if let seed { lastFixTime = seed.time }
+        persist(force: true)
+    }
+
+    private func accessChanged() {
+        guard visible, !simulated else { return }
+        if location.denied {
+            state = .gpsUnavailable
+            message = .permission
+        } else if location.approximate {
+            message = .approximate
+        }
+    }
+
+    private func latestReliable(now: Date = Date()) -> FilteredNavigationFix? {
+        guard let fix = geometry == nil && guided ? startupFilter.last : tracker.lastFix,
+              !fix.raw.simulated,
+              fix.raw.accuracy <= NavigationProfile(mode: mode).eventAccuracy,
+              abs(now.timeIntervalSince(fix.raw.time)) <= 9 else { return nil }
+        return fix
+    }
+
+    private func reach(_ arrival: NavigationUpdate.Arrival) {
+        switch arrival {
+        case .destination:
+            state = .arrived
+            waypointReached = destination?.title
+            location.stop()
+            cancelRouteTask()
+            parkingTask?.cancel()
+            clockTask?.cancel()
+            store.clear()
+            recovery = nil
+            speak(String(localized: "You have arrived."))
+        case let .stop(index):
+            holdsForWaypoint = true
+            state = .stoppedAtWaypoint
+            waypointReached = targets.indices.contains(index) ? targets[index].title : nil
+            cancelRouteTask()
+            persist(force: true)
+            speak(String(localized: "You reached a stop."))
+            if settings.value.continueAtStops { stepToNextLeg(automatic: true) }
+        }
+    }
+
+    private func stepToNextLeg(automatic: Bool = false) {
+        guard tracker.advance() else { return }
+        holdsForWaypoint = false
+        progress = nil
+        offer = nil
+        state = simulated ? .simulation : .navigating
+        if !automatic { waypointReached = nil }
+        persist(force: true)
+    }
+
+    private func persist(force: Bool, now: Date = Date()) {
+        guard guided, !simulated, geometry != nil, state != .arrived,
+              force || now.timeIntervalSince(lastPersist) >= 60 else { return }
+        lastPersist = now
+        store.store(remainingTargets, mode: mode, preferences: preferences, stoppedAtWaypoint: holdsForWaypoint, now: now)
+        recovery = store.read(now: now)
+    }
+
+    private func speak(_ text: String) {
+        if !simulated { voice.speak(text, settings: settings.value, paused: voicePaused) }
+    }
+
+    private func targetIdentity(_ targets: [RouteWaypoint]) -> [UUID] {
+        targets.map(\.id)
+    }
+
+    private func cancelRouteTask() {
+        generation = UUID()
+        routeTask?.cancel()
+        routeTask = nil
+    }
+
+    private func stopServices() {
+        cancelRouteTask()
+        clockTask?.cancel()
+        parkingTask?.cancel()
+        recoveryTask?.cancel()
+        clockTask = nil
+        parkingTask = nil
+        recoveryTask = nil
+        location.stop()
+        voice.stop()
+    }
+}
+
+private extension NavigationSession {
+    enum Purpose {
+        case replace, edit, alternative, park(RouteWaypoint)
+
+        var isAlternative: Bool {
+            if case .alternative = self { return true }
+            return false
+        }
+
+        var retainsCurrentRouteOnFailure: Bool {
+            switch self {
+            case .edit, .park, .alternative: true
+            case .replace: false
+            }
+        }
+    }
+
+    func requestRoute(to newTargets: [RouteWaypoint], purpose: Purpose, manual: Bool) {
+        guard guided, !simulated, !newTargets.isEmpty, state != .arrived else { return }
+        let now = Date()
+        if !manual && !purpose.isAlternative {
+            recentAutomatic.removeAll { now.timeIntervalSince($0) > 180 }
+            if recentAutomatic.count >= 3 {
+                automaticBlocked = true
+                blockOrigin = latestReliable(now: now)?.raw.point
+                message = .throttled
+                return
+            }
+        }
+        if offline() {
+            if manual || !purpose.isAlternative { message = .offline }
+            if geometry == nil { state = .startMismatch }
+            return
+        }
+        guard let origin = latestReliable(now: now)?.raw.point else {
+            if manual { message = .stale }
+            return
+        }
+        if routeTask != nil {
+            if !manual { return }
+            if now < gate.earliest { message = .throttled; return }
+            cancelRouteTask()
+        }
+        guard gate.begin(at: now) else {
+            if manual { message = .throttled }
+            return
+        }
+        if !manual && !purpose.isAlternative { recentAutomatic.append(now) }
+
+        if purpose.isAlternative {
+            nextAlternative = now.addingTimeInterval(max(90, settings.value.alternativeInterval))
+        } else {
+            state = .recalculating
+            message = nil
+            if !purpose.retainsCurrentRouteOnFailure {
+                needsRefresh = true
+                speak(String(localized: "Recalculating route."))
+                consecutiveReroutes += 1
+            }
+        }
+
+        guard let final = newTargets.last else { return }
+        let draft = RouteDraft(start: .coordinate(origin), destination: final,
+                               stops: Array(newTargets.dropLast()), mode: mode, preferences: preferences)
+        let token = generation
+        let previousIdentity = targetIdentity(remainingTargets)
+        let activeGeometry = geometry
+        let activeOffset = geometryOffset
+        routeTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let plan = try await self.router.calculate(draft, now: now)
+                guard self.generation == token, !Task.isCancelled,
+                      self.targetIdentity(self.remainingTargets) == previousIdentity else { return }
+                self.routeTask = nil
+                self.gate.completed(at: Date(), failure: false)
+                guard let fix = self.latestReliable()?.raw,
+                      fix.point.distance(to: origin) <= (purpose.isAlternative ? 110 : 210) else {
+                    if !purpose.isAlternative { self.routeFailed(.stale, purpose: purpose) }
+                    return
+                }
+                if purpose.isAlternative, let activeGeometry {
+                    self.offer = NavigationAlternativeComparator.offer(
+                        plan.alternatives, activeGeometry: activeGeometry, offset: activeOffset, targets: newTargets,
+                        origin: origin, at: Date(), minimumSeconds: self.settings.value.fasterMinutes * 60
+                    )
+                } else if let selected = plan.selected {
+                    if case let .park(original) = purpose {
+                        self.originalDestination = original
+                        self.parkingResults = []
+                        self.parkingRequested = true
+                    }
+                    self.consecutiveReroutes = 0
+                    self.automaticBlocked = false
+                    self.install(selected, targets: newTargets, with: fix)
+                }
+            } catch {
+                guard self.generation == token, !Task.isCancelled else { return }
+                self.routeTask = nil
+                let issue = (error as? RoutingIssue) ?? (error as? RouteFailure)?.issue
+                self.gate.completed(at: Date(), failure: true, throttled: issue == .throttled)
+                if self.consecutiveReroutes >= 3 && !purpose.retainsCurrentRouteOnFailure {
+                    self.automaticBlocked = true
+                    self.blockOrigin = origin
+                }
+                let problem: NavigationMessage = issue == .throttled ? .throttled
+                    : issue == .offline ? .offline
+                    : purpose.retainsCurrentRouteOnFailure ? .editFailed : .rerouteFailed
+                if !purpose.isAlternative || manual { self.routeFailed(problem, purpose: purpose) }
+            }
+        }
+    }
+
+    func routeFailed(_ problem: NavigationMessage, purpose: Purpose) {
+        message = problem
+        if geometry == nil {
+            state = .startMismatch
+        } else if purpose.isAlternative {
+            return
+        } else {
+            state = holdsForWaypoint ? .stoppedAtWaypoint : .navigating
+        }
+    }
+
+    func checkParking(_ progress: NavigationProgress) {
+        guard mode == .driving, active, settings.value.parking, !parkingRequested,
+              progress.remainingStops == 0, progress.remainingDistance <= 2_000, !offline(),
+              let destination = targets.last, !destination.isParking, let point = destination.point
+        else { return }
+        parkingRequested = true
+        parkingTask = Task { [weak self] in
+            guard let self else { return }
+            let results = try? await self.parkingProvider.nearby(.parking, center: point, radius: 1_500)
+            guard !Task.isCancelled, self.targets.last?.id == destination.id, self.state != .arrived else { return }
+            self.parkingResults = Array((results ?? []).sorted {
+                $0.point.distance(to: point) < $1.point.distance(to: point)
+            }.prefix(5))
+        }
+    }
+}
+
+enum NavigationAlternativeComparator {
+    static func offer(_ routes: [RouteAlternative], activeGeometry: RouteGeometryIndex, offset: Double,
+                      targets: [RouteWaypoint], origin: GeoPoint, at date: Date,
+                      minimumSeconds: Double) -> NavigationOffer? {
+        let span = activeGeometry.length - offset
+        guard span > 330 else { return nil }
+        let samples = [0.19, 0.39, 0.61, 0.81].compactMap { activeGeometry.position(at: offset + $0 * span) }
+        guard samples.count == 4 else { return nil }
+        let ranked = routes.compactMap { route -> (route: RouteAlternative, score: Double)? in
+            guard route.legs.count == targets.count else { return nil }
+            let distances = samples.compactMap { RouteSpatial.nearest(to: $0, on: route)?.distance }
+            guard distances.count == 4, distances.max() ?? .infinity <= 85 else { return nil }
+            return (route, distances.reduce(0, +))
+        }
+        guard let reference = ranked.min(by: { $0.score < $1.score })?.route,
+              let faster = routes.filter({ $0.id != reference.id && $0.legs.count == targets.count })
+                .min(by: { $0.duration < $1.duration }),
+              reference.duration - faster.duration >= max(120, minimumSeconds) else { return nil }
+        return NavigationOffer(route: faster, targets: targets, origin: origin, secondsSaved: reference.duration - faster.duration,
+                               distanceChange: faster.distance - reference.distance, madeAt: date)
+    }
+}

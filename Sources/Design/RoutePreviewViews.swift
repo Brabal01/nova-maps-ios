@@ -11,6 +11,7 @@ struct RoutePreviewContents: View {
     let flow: RouteFlow
     let units: DistanceUnits
     let showMap: () -> Void
+    let startNavigation: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
     @State private var sharePayload: SharePayload?
@@ -24,6 +25,12 @@ struct RoutePreviewContents: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             if let selected = session.selected {
+                if session.draft.mode != .cycling {
+                    Button("Start navigation", systemImage: "location.fill", action: startNavigation)
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("startGuidance")
+                }
                 Text("Route options").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 ForEach(session.alternatives) { route in
                     alternative(route, selected: selected)

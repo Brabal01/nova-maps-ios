@@ -13,7 +13,7 @@ struct RouteMapMarker: Equatable {
 
 struct RouteMapContent: Equatable {
     struct Path: Equatable {
-        enum Style { case selected, alternative, partial }
+        enum Style { case selected, alternative, partial, traveled }
 
         let id: UUID
         let geometry: [[GeoPoint]]
@@ -84,6 +84,9 @@ final class RouteOverlayManager {
             renderer.strokeColor = .systemBlue
             renderer.lineWidth = 5
             renderer.lineDashPattern = [8, 6]
+        case .traveled:
+            renderer.strokeColor = UIColor(red: 0.40, green: 0.44, blue: 0.50, alpha: 0.86)
+            renderer.lineWidth = 5
         }
         return renderer
     }
@@ -121,14 +124,14 @@ final class RouteOverlayManager {
     func alternate(at tap: CGPoint, in map: MKMapView) -> UUID? {
         var selectedDistance = CGFloat.infinity
         var alternatives: [UUID: CGFloat] = [:]
-        for entry in lines where entry.path.style != .partial {
+        for entry in lines {
             let distance = distanceToLine(at: tap, line: entry.line, map: map)
             switch entry.path.style {
             case .selected:
                 selectedDistance = min(selectedDistance, distance)
             case .alternative:
                 alternatives[entry.path.id] = min(alternatives[entry.path.id] ?? .infinity, distance)
-            case .partial: break
+            case .partial, .traveled: break
             }
         }
         let nearby = alternatives.sorted { $0.value < $1.value }

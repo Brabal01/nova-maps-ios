@@ -1,1 +1,1 @@
-"NSLocationWhenInUseUsageDescription" = "Nova Maps používá vaši polohu, aby ji zobrazila na mapě a mohla vás sledovat při pohybu.";
+"NSLocationWhenInUseUsageDescription" = "Nova Maps používá vaši polohu na mapě a při spuštěné navigaci, i když je obrazovka zamčená.";

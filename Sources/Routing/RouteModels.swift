@@ -52,6 +52,7 @@ struct RouteWaypoint: Identifiable, Equatable, Sendable {
     var point: GeoPoint?
     var title: String
     var customName: String?
+    var isParking = false
 
     static func coordinate(_ point: GeoPoint, title: String? = nil, customName: String? = nil) -> Self {
         Self(reference: .coordinate(point), point: point, title: title ?? point.copyText, customName: customName)

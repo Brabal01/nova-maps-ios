@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 Apple Navigation Engine
+
+- Added active driving and walking guidance using V2 Apple routes, with bounded map matching, maneuver progress, GPS quality, measured speed and waypoint arrival.
+- Added guided camera, rerouting, comparable faster-route offers, in-trip waypoint editing, a basic parking flow and foreground Free Drive.
+- Added system voice controls, background Core Location setup, explicit session recovery and a Debug-only GPS fixture player.
+- Preserved the iOS 18 minimum and existing SideStore bundle identifier. Hardware and live service behavior remain in the physical test plan.
+
 ## 1.1.0 Apple Route Planning
 
 - Added Apple route planning with waypoints, time controls, alternatives, maneuver previews and Apple-reported toll and highway flags.

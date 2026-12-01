@@ -17,6 +17,9 @@ struct MapCanvas: UIViewRepresentable {
     var onRouteTap: (UUID) -> Void
     var onRoutePlaceTap: (UUID) -> Void
     var onManualMapMove: () -> Void
+    var navigationActive = false
+    var navigationFrame: NavigationCameraFrame?
+    var onNavigationGesture: ((Bool) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -58,11 +61,12 @@ struct MapCanvas: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
-        let features: MKMapFeatureOptions = planningRoute && !selectingRoutePoint ? [] : [.pointsOfInterest]
+        let features: MKMapFeatureOptions = navigationActive || (planningRoute && !selectingRoutePoint) ? [] : [.pointsOfInterest]
         if map.selectableMapFeatures != features { map.selectableMapFeatures = features }
         coordinator.routeTap?.isEnabled = planningRoute && !selectingRoutePoint
 
-        let terrain = settings.terrain || engine.isPitched
+        let pitched = navigationFrame?.pitch ?? engine.isPitched
+        let terrain = settings.terrain || pitched
         if coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain {
             coordinator.lastStyle = settings.style
             coordinator.lastTerrain = terrain
@@ -73,14 +77,15 @@ struct MapCanvas: UIViewRepresentable {
             case .hybrid: map.preferredConfiguration = MKHybridMapConfiguration(elevationStyle: elevation)
             }
         }
-        if map.showsTraffic != settings.traffic { map.showsTraffic = settings.traffic }
+        let traffic = navigationActive || settings.traffic
+        if map.showsTraffic != traffic { map.showsTraffic = traffic }
         if map.showsUserLocation != showLocation { map.showsUserLocation = showLocation }
-        if map.isPitchEnabled != engine.isPitched { map.isPitchEnabled = engine.isPitched }
+        if map.isPitchEnabled != pitched { map.isPitchEnabled = pitched }
 
         let nativeMode = showLocation ? engine.tracking.nativeMode : .none
         if map.userTrackingMode != nativeMode { map.setUserTrackingMode(nativeMode, animated: true) }
 
-        if let command = engine.command, coordinator.lastCommand != command.id {
+        if !navigationActive, let command = engine.command, coordinator.lastCommand != command.id {
             coordinator.lastCommand = command.id
             let camera = map.camera
             switch command.action {
@@ -96,9 +101,11 @@ struct MapCanvas: UIViewRepresentable {
             map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
         }
 
-        coordinator.updateSelection(on: map, selection: engine.selection, origin: engine.measurementOrigin)
+        coordinator.updateSelection(on: map, selection: navigationActive ? nil : engine.selection,
+                                    origin: navigationActive ? nil : engine.measurementOrigin)
         coordinator.routeOverlays.update(on: map, content: routeContent)
         coordinator.updateRouteCamera(on: map, request: routeCamera)
+        coordinator.navigationCamera.update(on: map, frame: navigationFrame)
     }
 
     @MainActor
@@ -109,6 +116,8 @@ struct MapCanvas: UIViewRepresentable {
         var lastCommand: UUID?
         var routeTap: UITapGestureRecognizer?
         let routeOverlays = RouteOverlayManager()
+        let navigationCamera = NavigationCameraController()
+        private var navigationGestures = Set<ObjectIdentifier>()
         private var lastRouteCamera: UUID?
         private var selectionID: UUID?
         private var selectionPin: MKPointAnnotation?
@@ -127,13 +136,32 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         @objc func manualPan(_ gesture: UIPanGestureRecognizer) {
+            if parent.navigationActive {
+                handleNavigationGesture(gesture)
+                return
+            }
             guard gesture.state == .began else { return }
             if parent.engine.tracking != .off { parent.engine.tracking = .off }
             if parent.planningRoute { parent.onManualMapMove() }
         }
 
         @objc func changeRouteViewport(_ gesture: UIGestureRecognizer) {
+            if parent.navigationActive {
+                handleNavigationGesture(gesture)
+                return
+            }
             if gesture.state == .began && parent.planningRoute { parent.onManualMapMove() }
+        }
+
+        private func handleNavigationGesture(_ gesture: UIGestureRecognizer) {
+            let id = ObjectIdentifier(gesture)
+            switch gesture.state {
+            case .began, .changed:
+                if navigationGestures.insert(id).inserted { parent.onNavigationGesture?(true) }
+            case .ended, .cancelled, .failed:
+                if navigationGestures.remove(id) != nil && navigationGestures.isEmpty { parent.onNavigationGesture?(false) }
+            default: break
+            }
         }
 
         @objc func tapRoute(_ gesture: UITapGestureRecognizer) {
@@ -160,6 +188,10 @@ struct MapCanvas: UIViewRepresentable {
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             parent.engine.region = mapView.region
+            if parent.navigationActive {
+                navigationCamera.rotate(on: mapView)
+                return
+            }
             guard !pendingCameraUpdate else { return }
             pendingCameraUpdate = true
             Task { @MainActor [weak self, weak mapView] in
@@ -183,6 +215,9 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+            if annotation is NavigationMapPin {
+                return NavigationMapPinView(annotation: annotation, reuseIdentifier: nil)
+            }
             if let marker = annotation as? RouteMarkerAnnotation { return routeOverlays.view(for: marker, in: mapView) }
             guard annotation is MKPointAnnotation else { return nil }
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: "NovaPin", for: annotation)

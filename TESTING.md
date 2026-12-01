@@ -11,6 +11,8 @@
 | RoutePlanningTests | Request flags, forward and backward schedules, totals, alternative selection, partial failure, cancellation, offline state, waypoint order and toll facts |
 | RouteLibraryAndSpatialTests | Preferences, persistence, route-history deduplication, GPS privacy, corridor filtering, date-line geometry and handoff URLs |
 | RoutePlannerSmokeTests | Open the planner, replace current location with typed coordinates, open route history and return to the explorer |
+| NavigationEngineTests | Geometry, crossing and parallel candidates, route progress, GPS quality, heading, deviation and reverse travel, arrival, request backoff, faster alternatives, speech stages, stored itinerary and source isolation. Session tests cover precise startup, stop edits, failed replacement, cancellation, recovery, Free Drive and manual or automatic waypoint continuation |
+| NavigationSmokeTests | Start the isolated Debug simulation, check the panel and permanent simulation label, switch 2D/3D, open remaining-route overview, resume follow, change voice mode and return to the explorer |
 
 Run `bash scripts/test-ios.sh` after XcodeGen generation. The script waits for simulator boot and lets Xcode retry a failed test once. Review both attempts in the log if a retry occurs. Automated search tests use a controlled response fixture and make no live requests. The coordinate UI smoke test can run without a place service response. Consult [project status](docs/PROJECT_STATUS.md) for executed results.
 
@@ -54,3 +56,32 @@ The following checks use MapKit's live data or physical hardware. Use the iOS 18
 | Share and open in Apple Maps | Verify the Share Sheet, optional current GPS sharing, stop order on iOS 18.4+ and endpoint fallback on older iOS releases |
 | GPS, offline and cancellation | Deny location, plan from a different start, enable airplane mode and retry after reconnection. Make rapid changes and verify that stale results cannot reappear |
 | Return to the explorer | Close the planner, verify route layers disappear and repeat the Foundation checks on all map styles. Exercise VoiceOver, Dynamic Type and the keyboard |
+
+## V3 manual simulation
+
+Use the Debug fixture in [Navigation simulation](docs/NAVIGATION_SIMULATION.md). Check progression past the intermediate stop and arrival at normal speed. Then check low accuracy and signal loss, stationary heading, reverse travel, sideways deviation and signal recovery. The point sequence and controls are synthetic and use no Apple routing service. Hardware, audio routing and true GPS authorization are outside this exercise.
+
+## V3 physical iPhone checks
+
+These are pending hardware scenarios. Start as a passenger with a conventional navigation app available. Have the passenger operate Nova Maps during road tests and stop safely to edit a route. Record iOS version, app build, expected behavior, observed timestamps and whether location was precise. Keep raw coordinates and personal destinations out of GitHub.
+
+| Route or condition | Acceptance check |
+| --- | --- |
+| Short city drive in Olomouc | Launch from the chosen V2 option. Check the first cue, remaining route, traffic, ETA and the end action. Start away from the plan origin and confirm that the explicit replan keeps all stops |
+| Olomouc to Brno motorway | Check speed units, highway camera distance, zoom before an exit and stable guidance at speed |
+| Olomouc to Prague | Check long-route progress, usability and positioning. Observe temperature, energy use and memory over time |
+| Route to Valašské Meziříčí | Compare the GPS marker, step advances and estimate freshness across urban and rural sections |
+| Olomouc via Brno to Vienna | Verify stop order, arrival confirmation, pause at a waypoint, automatic continuation, skip, and overall ETA |
+| Central Olomouc walk | Check compass stability, walking zoom and cues. Verify recalculation and arrivals with an intermediate stop |
+| Roundabout and a red traffic light | Follow the planned exit. While stopped, verify that the map heading holds and no deviation or arrival is spoken falsely |
+| Parallel frontage road and multi-level crossing | Observe raw-versus-matched behavior and the uncertainty state. Record any false trigger or jump to the wrong part of the route |
+| Legal detour and legal turnaround | Check that the app waits for credible movement, updates to a replacement when connected and preserves stops. In airplane mode observe the failure, reconnect, and retry |
+| Tunnel or shielded GPS | Verify the warning and fix age. Check that displayed motion stops and no arrival or stale cue fires. Verify recovery after a fresh fix |
+| Locked screen and app backgrounding | Check spoken turns, location indicator, return to the right state, privacy settings, background toggle and stopping updates on End |
+| Spotify or another media app | Compare ducking enabled and disabled. Verify that media volume restores after speech and that repeat and the three voice modes work |
+| Phone call and Bluetooth | Start or receive a call safely as a passenger. Verify stale instructions clear, routing continues where supported and media or hands-free routing restores cleanly |
+| Add a fuel, food or favorite stop | While stopped, preview insertion position and remaining order. Check that a successful route replaces the old one and that a failed edit preserves it |
+| Parking at destination | Enable suggestions, test one search per approach, then target parking directly and check that suggestions remain suppressed. Select parking, arrive and reopen a walking plan toward the original destination |
+| Faster-route card | Use a long drive with a qualifying Apple alternative, compare the displayed deltas, reject once and accept a fresh offer. A qualifying result depends on Apple coverage and current conditions |
+| End and recovery | End explicitly, reopen, and check that recovery is cleared. For an unfinished session, relaunch and decline or accept a fresh route from a verified location |
+| Free Drive | Start directly from the explorer, check current speed and orientation when stationary and moving, switch 2D/3D, pan, resume follow and end |

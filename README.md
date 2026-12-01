@@ -8,6 +8,8 @@ V2 adds route planning for driving and walking, and for cycling on iOS 26+ where
 
 The route library reopens saved and recent itineraries with a fresh calculation. Share the itinerary or open it in Apple Maps, which calculates its own route. See [API capabilities](docs/API_CAPABILITIES.md) for availability and handoff limits.
 
+V3 adds in-app driving and walking guidance. Calculate a route and choose **Start navigation**. The app checks live location before guiding or offers a recalculation from your position. The main map also offers **Free Drive**. Live road, audio and locked-screen behavior have a dedicated device checklist. [Navigation engine](docs/NAVIGATION_ENGINE.md) · [Device checks](TESTING.md)
+
 [Build and SideStore](BUILD.md) · [Testing](TESTING.md) · [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md)
 
 The home-screen name comes from `CFBundleDisplayName` in `Resources/Info.plist`. The app icon is in `Resources/Assets.xcassets`. Change app/test bundle identifiers in `project.yml` before production signing if your Apple team requires them.

@@ -3,11 +3,15 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var settings: MapSettings
     let library: LocalLibrary
+    let navigation: NavigationSettings
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
+                NavigationLink("Navigation settings") {
+                    NavigationSettingsView(settings: navigation, appearance: settings)
+                }
                 Section("Display") {
                     Picker("Appearance", selection: $settings.appearance) {
                         ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }

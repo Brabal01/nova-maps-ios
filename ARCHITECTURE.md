@@ -12,6 +12,7 @@ Nova Maps uses one iPhone application target and two test targets. Source folder
 | Persistence | Local saved references and history for submitted text |
 | Settings | Map display, haptics, appearance schedule and distance units |
 | Routing | Provider-independent itinerary, leg and maneuver data, MapKit requests, planning state, route library, corridor search and sharing |
+| Navigation | Active session state, Core Location and voice adapters, deterministic progress and map matching, camera input, route replacement and opt-in recovery |
 
 `ExplorerView` connects the engines and presents their observable state. `MapEngine` keeps frequent viewport changes out of SwiftUI observation. A UUID makes each camera command a one-shot transition. The bridge owns and replaces its annotations and measurement overlay. The app declines stale or inaccurate GPS updates for course following and keeps the last heading when course is unavailable.
 
@@ -26,3 +27,11 @@ The app persists user-defined names, saved references and submitted text. Droppe
 `RoutePlanningSession` owns the draft and result generations, route selection and camera commands. A new calculation cancels the last one and waits 450 ms after editing an already calculated draft. Its current-location dependency accepts a recent, sufficiently accurate foreground fix. `RouteFlow` coordinates the planner, search and map picker inside the existing explorer panel. `RouteOverlayManager` owns its lines and markers and keeps V1 measurement and place annotations separate. Manual map gestures release automatic framing. Shared line segments and ambiguous taps preserve the active alternative.
 
 `RouteLibrary` stores editable itineraries, dates, preferences, user-entered names and references in app-local defaults. A current-location waypoint is a symbolic reference. Unsaved MapKit places without a Place ID can be used transiently and can be saved as user-selected map pins. `AlongRouteSearchEngine` samples up to six circles, filters against the selected route geometry and deduplicates results. Its provider is separate from route calculation and from the viewport search state.
+
+## Active navigation
+
+`NavigationSession` owns the lifecycle on the main actor. It consumes a `NavigationRoute` from the V2 selection and keeps a distinct location subscription while the explorer and its location dot are hidden. The same tracker accepts either live input or an explicitly marked DEBUG source. The raw fix, filtered fix and map presentation position remain separate. `RouteGeometryIndex` builds an index and anchors Apple maneuver geometries before guidance begins. `NavigationTracker` limits progress to the active leg and uses repeated reliable fixes for arrival and deviation.
+
+The session is the single owner of route mutations. A generation token, request gate, and preserved waypoint IDs protect replacement and edits against stale completions. A faster-route offer requires a fresh Apple recalculation covering the current corridor, matching stops and preferences, and explicit acceptance. The map uses scoped overlays and an animated navigation annotation. Presentation prediction remains inside the camera frame.
+
+See [Navigation Engine](docs/NAVIGATION_ENGINE.md), [Map Matching](docs/MAP_MATCHING.md), and [Navigation Simulation](docs/NAVIGATION_SIMULATION.md).

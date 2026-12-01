@@ -15,6 +15,14 @@ def package(app: Path, destination: Path) -> None:
         raise ValueError("Expected the SideStore application bundle")
     if info.get("DTPlatformName") != "iphoneos" or not executable.is_file():
         raise ValueError("Expected a complete iPhone device build")
+    if info.get("CFBundleIdentifier") != "cz.novamaps.ios" or info.get("MinimumOSVersion") != "18.0":
+        raise ValueError("Unexpected device bundle identifier or minimum iOS")
+    if sorted(info.get("UIBackgroundModes", [])) != ["audio", "location"]:
+        raise ValueError("Expected navigation background location and audio")
+    if not info.get("NSLocationWhenInUseUsageDescription") or any(
+        key.startswith("NSLocationAlways") for key in info
+    ):
+        raise ValueError("Expected When In Use location without Always authorization")
     for item in app.rglob("*"):
         if item.is_symlink() or item.name in {"_CodeSignature", "embedded.mobileprovision"}:
             raise ValueError(f"Unexpected link or signing resource in bundle: {item}")
@@ -39,6 +47,8 @@ def package(app: Path, destination: Path) -> None:
     finally:
         temporary.unlink(missing_ok=True)
     print(f"Verified IPA structure: {destination}")
+    print(f"Verified {info['CFBundleIdentifier']} {info['CFBundleShortVersionString']} ({info['CFBundleVersion']})")
+    print("Verified iOS 18.0, background location and audio, and When In Use authorization description")
 
 
 if __name__ == "__main__":

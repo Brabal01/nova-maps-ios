@@ -34,6 +34,18 @@ The app requests location in the foreground and relies on Apple for all online d
 
 [MKDirections request](https://developer.apple.com/documentation/mapkit/mkdirections/request) · [MKRoute](https://developer.apple.com/documentation/mapkit/mkroute) · [Cycling APIs](https://developer.apple.com/videos/play/wwdc2025/204/) · [Cycling coverage](https://www.apple.com/ios/feature-availability/#maps-cycling) · [Unified Maps URLs](https://developer.apple.com/documentation/mapkit/unified-map-urls) · [Legacy Maps links](https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/MapLinks/MapLinks.html)
 
+## Active navigation
+
+| Capability | Source and behavior |
+| --- | --- |
+| Step guidance | Public `MKRoute.Step` provides geometry, text, distance and notices. Nova Maps owns progress, matching, camera, rerouting and speech. Public step data does not supply structured turn types, the current road identity, lanes, legal direction or speed limits |
+| Ongoing location | Core Location provides timestamp, accuracy, speed, course, and heading where available. Precise location is required for guided startup. When In Use location can continue during an already-running navigation session with the location background mode and system indicator. The OS manages process suspension and termination |
+| Voice and media | AVSpeechSynthesizer speaks original Apple text and app-localized cues using installed voices. Czech voice availability and the selected audio route depend on the device. AVAudioSession can duck or mix other audio while speaking. Physical validation covers playback, calls, and Bluetooth |
+| Faster-route suggestions | MKDirections provides comparable alternatives when available. The traffic overlay only renders map data. Nova Maps cannot read incident or segment-speed telemetry from that overlay |
+| Parking | MKLocalPointsOfInterestRequest can return parking POIs. The app displays their distance from the destination. Live capacity, fees and opening hours have no verified feed here |
+
+[MKRoute.Step](https://developer.apple.com/documentation/mapkit/mkroute/step) · [Core Location background deliveries](https://developer.apple.com/documentation/corelocation/cllocationmanager/allowsbackgroundlocationupdates) · [AVAudioSession ducking](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions-swift.struct/duckothers)
+
 ## Future milestones
 
 | Capability | Boundary |
@@ -42,7 +54,7 @@ The app requests location in the foreground and relies on Apple for all online d
 | Speed limits, lanes, signs, exit numbers, signals and crossings | Need licensed attributes tied to directed route segments and matched positions. The V2 lane presentation consumes lane directions, recommendations, applicability and source metadata when supplied. OSM `turn:lanes`, access, direction and connectivity primitives require validation and ODbL review. V2 supplies no lane feed |
 | Transit departures and journey planning | Evaluate Transitous/MOTIS, local operator GTFS and GTFS-Realtime terms, availability and attribution per region. Real-time positions, platforms, exits, consist data and transfer confidence require explicit source fields or separately identified models |
 | Native Apple Maps internal datasets or offline regions | Import of proprietary offline regions, private maneuver databases and Apple Maps internal APIs is outside public MapKit access |
-| Background navigation and Live Activities | Validate platform limits, background modes and app lifecycle on a signed app. A widget extension requires its own bundle identifier and provisioning |
+| Live Activities | V3 includes configured background guidance. Live Activities remain a later milestone and require a widget extension with its own bundle identifier and provisioning |
 | CarPlay and default navigation | CarPlay navigation requires Apple-granted entitlements. Default navigation needs the default navigation entitlement and OS and regional support. Apple's documentation lists iOS 18.4+ in the EU and iOS 26.2+ in Japan. Validate SideStore separately |
 | Other place providers | Evaluate Google Places and iOS Places UI Kit with an Apple/Google switch. EEA Places rules generally require Places UI Kit for showing Google venue content with maps. Preserve attribution, verify allowed storage and obtain cost approval before integration |
 
