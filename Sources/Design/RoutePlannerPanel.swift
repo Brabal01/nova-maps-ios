@@ -2,7 +2,7 @@ import SwiftUI
 
 @MainActor
 struct RoutePlannerPanel: View {
-    private enum ScheduleChoice: String, CaseIterable {
+    private enum ScheduleChoice: String, CaseIterable, Sendable {
         case now, depart, arrive
 
         var title: LocalizedStringKey {
@@ -21,6 +21,7 @@ struct RoutePlannerPanel: View {
     let requestLocation: () -> Void
     let selectOnMap: () -> Void
     let showMap: () -> Void
+    let startNavigation: () -> Void
     @Environment(\.timeZone) private var timeZone
 
     private var session: RoutePlanningSession { flow.session }
@@ -44,7 +45,7 @@ struct RoutePlannerPanel: View {
                 }
             } else {
                 if session.selected != nil {
-                    RoutePreviewContents(flow: flow, units: units, showMap: showMap)
+                    RoutePreviewContents(flow: flow, units: units, showMap: showMap, startNavigation: startNavigation)
                 }
                 modePicker
                 waypoints
@@ -57,7 +58,7 @@ struct RoutePlannerPanel: View {
     }
 
     private var modePicker: some View {
-        Picker("Travel mode", selection: Binding(get: { session.draft.mode }, set: session.setMode)) {
+        Picker("Travel mode", selection: Binding(get: { session.draft.mode }, set: { mode in session.setMode(mode) })) {
             ForEach(RouteMode.supported, id: \.self) { mode in
                 Text(mode.title).tag(mode)
             }
@@ -155,7 +156,7 @@ struct RoutePlannerPanel: View {
 
     private var schedule: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Picker("Route time", selection: Binding(get: { scheduleChoice }, set: selectSchedule)) {
+            Picker("Route time", selection: Binding(get: { scheduleChoice }, set: { choice in selectSchedule(choice) })) {
                 ForEach(ScheduleChoice.allCases, id: \.self) { choice in
                     Text(choice.title).tag(choice)
                 }

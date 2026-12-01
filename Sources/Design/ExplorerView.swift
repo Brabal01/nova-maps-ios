@@ -17,14 +17,30 @@ struct ExplorerView: View {
     @State private var detail = PlaceDetailService()
     @State private var connectivity = Connectivity()
     @State private var routes = RouteFlow()
+    @State private var navigation = NavigationSession()
     @State private var panel = PanelHeight.middle
     @State private var requestedTracking: TrackingMode?
     @State private var sheet: Sheet?
     @State private var showLocationHelp = false
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        Group {
+            if navigation.visible {
+                NavigationScreen(session: navigation, mapSettings: settings, favorites: library.pins,
+                                 offline: connectivity.isOffline,
+                                 planWalk: { openRoutePlanner(destination: $0, mode: .walking) })
+            } else {
+                explorer
+            }
+        }
+        .tint(NovaPalette.accent)
+        .onChange(of: scenePhase) { _, value in navigation.setForeground(value != .background) }
+    }
+
+    private var explorer: some View {
         GeometryReader { geometry in
             ZStack(alignment: .topTrailing) {
                 MapCanvas(engine: map, settings: settings, showLocation: location.access == .allowed,
@@ -94,7 +110,7 @@ struct ExplorerView: View {
         }
         .sheet(item: $sheet) { sheet in
             switch sheet {
-            case .settings: SettingsView(settings: settings, library: library)
+            case .settings: SettingsView(settings: settings, library: library, navigation: navigation.settings)
             case .layers: LayersView(settings: settings)
             }
         }
@@ -118,6 +134,37 @@ struct ExplorerView: View {
             if map.tracking != .off && !map.hasLocation {
                 status(map.locationFailed ? "Location unavailable" : "Finding your location",
                        systemImage: map.locationFailed ? "location.slash" : "location")
+            }
+            if !routes.isOpen {
+                Button {
+                    prepareNavigation()
+                    navigation.beginFreeDrive()
+                } label: {
+                    status("Free Drive", systemImage: "car.fill")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("openFreeDrive")
+                if navigation.recovery != nil {
+                    Button {
+                        prepareNavigation()
+                        navigation.restore()
+                    } label: {
+                        status("Restore navigation", systemImage: "clock.arrow.circlepath")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("restoreNavigation")
+                    .contextMenu { Button("Discard saved trip", role: .destructive, action: navigation.dismissRecovery) }
+                }
+                #if DEBUG
+                Button {
+                    prepareNavigation()
+                    navigation.beginSimulation(NavigationSimulation.fixture())
+                } label: {
+                    status("Navigation simulation", systemImage: "testtube.2")
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("openNavigationSimulation")
+                #endif
             }
         }
     }
@@ -246,7 +293,7 @@ struct ExplorerView: View {
                                   routes.startMapSelection()
                                   resize(.middle)
                               },
-                              showMap: { resize(.middle) })
+                              showMap: { resize(.middle) }, startNavigation: startGuidance)
         } else if let selection = map.selection {
             PlaceDetailView(selection: selection, map: map, library: library, units: settings.units,
                             onRoute: { openRoutePlanner(destination: RouteWaypoint(selection: selection)) },
@@ -317,11 +364,12 @@ struct ExplorerView: View {
         }
     }
 
-    private func openRoutePlanner(destination: RouteWaypoint? = nil) {
+    private func openRoutePlanner(destination: RouteWaypoint? = nil, mode: RouteMode? = nil) {
         detail.cancel()
         searchFocused = false
         map.tracking = .off
         routes.open(destination: destination)
+        if let mode { routes.session.setMode(mode) }
         routes.session.currentPosition = { [weak map, weak location] in
             guard location?.access == .allowed else { return nil }
             return map?.routingLocation()
@@ -332,6 +380,25 @@ struct ExplorerView: View {
             requestRoutingLocation()
             routes.session.start()
         }
+    }
+
+    private func prepareNavigation() {
+        searchFocused = false
+        detail.cancel()
+        routes.along.reset()
+        map.tracking = .off
+        navigation.offline = { [weak connectivity] in connectivity?.isOffline ?? false }
+        navigation.setForeground(scenePhase == .active)
+    }
+
+    private func startGuidance() {
+        let session = routes.session
+        guard case let .ready(plan) = session.state, let alternative = plan.selected else { return }
+        let draft = session.draft
+        prepareNavigation()
+        navigation.begin(NavigationRoute(alternative: alternative, waypoints: plan.waypoints,
+                                         mode: draft.mode, preferences: draft.preferences,
+                                         calculatedAt: plan.calculatedAt, schedule: draft.schedule))
     }
 
     private func requestRoutingLocation() {
