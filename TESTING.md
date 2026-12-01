@@ -9,7 +9,7 @@
 | SearchEngineTests | Late or cancelled results cannot replace a newer query. Region scope travels with the active request |
 | ExplorerSmokeTests | Launch, enter coordinates, render a dropped pin, open Settings |
 
-Run `bash scripts/test-ios.sh` after XcodeGen generation. Automated search tests use a controlled response fixture and make no live requests. The coordinate UI smoke test can run without a place service response. Consult [project status](docs/PROJECT_STATUS.md) for executed results.
+Run `bash scripts/test-ios.sh` after XcodeGen generation. The script waits for simulator boot and lets Xcode retry a failed test once. Review both attempts in the log if a retry occurs. Automated search tests use a controlled response fixture and make no live requests. The coordinate UI smoke test can run without a place service response. Consult [project status](docs/PROJECT_STATUS.md) for executed results.
 
 ## Simulated location
 
