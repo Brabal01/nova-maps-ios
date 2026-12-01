@@ -11,8 +11,8 @@
 | RoutePlanningTests | Request flags, forward and backward schedules, totals, alternative selection, partial failure, cancellation, offline state, waypoint order and toll facts |
 | RouteLibraryAndSpatialTests | Preferences, persistence, route-history deduplication, GPS privacy, corridor filtering, date-line geometry and handoff URLs |
 | RoutePlannerSmokeTests | Open the planner, replace current location with typed coordinates, open route history and return to the explorer |
-| NavigationEngineTests | Geometry, crossing and parallel candidates, route progress, GPS quality, heading, deviation and reverse travel, arrival, request backoff, faster alternatives, speech stages, stored itinerary and source isolation |
-| NavigationSmokeTests | Start the isolated Debug simulation, check the panel and permanent simulation label, switch 2D/3D, open remaining-route overview, resume follow and return to the explorer |
+| NavigationEngineTests | Geometry, crossing and parallel candidates, route progress, GPS quality, heading, deviation and reverse travel, arrival, request backoff, faster alternatives, speech stages, stored itinerary and source isolation. Session tests cover precise startup, stop edits, failed replacement, cancellation, recovery, Free Drive and manual or automatic waypoint continuation |
+| NavigationSmokeTests | Start the isolated Debug simulation, check the panel and permanent simulation label, switch 2D/3D, open remaining-route overview, resume follow, change voice mode and return to the explorer |
 
 Run `bash scripts/test-ios.sh` after XcodeGen generation. The script waits for simulator boot and lets Xcode retry a failed test once. Review both attempts in the log if a retry occurs. Automated search tests use a controlled response fixture and make no live requests. The coordinate UI smoke test can run without a place service response. Consult [project status](docs/PROJECT_STATUS.md) for executed results.
 

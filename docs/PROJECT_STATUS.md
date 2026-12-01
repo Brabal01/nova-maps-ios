@@ -8,7 +8,7 @@ V3 adds active Apple-based driving and walking guidance, Free Drive and an isola
 
 ### V3 feature status
 
-The following groups cover the approved V3 scope. Implementation status is separate from pending physical validation.
+The following 21 groups map the V3 brief to implementation and device verification status.
 
 | # | Capability | Status |
 | --- | --- | --- |
@@ -25,12 +25,12 @@ The following groups cover the approved V3 scope. Implementation status is separ
 | 11 | Navigation camera and overview | 2D/3D, zoom, gesture pause, return delay and route overview |
 | 12 | Day and night | System, light, dark and the existing local schedule |
 | 13 | Time and distance estimates | Geometry-adjusted provider durations and distances, waypoint timing, arrivals and stale estimate indication |
-| 14 | Faster-route offers | Comparable Apple results, speed/distance deltas, toll facts and explicit consent. Qualifying live results depend on coverage |
+| 14 | Faster-route offers | Comparable Apple results, time/distance deltas, toll facts and explicit consent. Qualifying live results depend on coverage |
 | 15 | Waypoints | Confirmed stop, automatic or manual continuation, skip, and preservation of remaining stops |
 | 16 | En-route insertion | Fuel, restaurant, parking, general search and favorites. Route changes after successful calculation |
 | 17 | Parking suggestions | Optional nearby Apple POIs, distance from destination, parking as a stop or driving destination, and follow-on walk. Capacity, price and hours unavailable |
 | 18 | Voice, audio ducking and settings | Czech/English/system voice, modes, repeat, pause and local settings. Physical voices, players, calls and Bluetooth pending |
-| 19 | Background guidance and recovery | Configured location/audio modes with When In Use. Recovery requires consent and a new route. Lock-screen operation and SideStore signing pending |
+| 19 | Background guidance and recovery | Configured location/audio modes with When In Use. Recovery requires consent and a new route. Lock-screen operation and the V3 SideStore installation pending |
 | 20 | Free Drive | Foreground position, GPS speed, traffic and camera with no route request. Current-road identity remains hidden |
 | 21 | Isolated simulation and diagnostics | Debug-only fixture, playback controls and source isolation. Release excludes the fixture |
 
@@ -42,7 +42,9 @@ V2 CI passed nineteen unit tests and two UI scenarios, with a simulator launch r
 
 ## V3 verification
 
-Latest end-to-end build verification is in progress. This section will record the tested commit, test counts, artifact links and installed-device status after the workflow finishes.
+GitHub Actions built commit [`7be93b027a6030b0469e5980c14e7027b47900aa`](https://github.com/Brabal01/nova-maps-ios/commit/7be93b027a6030b0469e5980c14e7027b47900aa) with Xcode 27.2. All 37 unit tests (19 existing and 18 V3) and three UI smoke scenarios passed on the iPhone simulator. The SideStore and Full unsigned device configurations built successfully. The V2 SwiftUI binding warnings did not recur. Xcode still reports an App Intents metadata skip because the app has no App Intents dependency. [CI run](https://github.com/Brabal01/nova-maps-ios/actions/runs/46764610622) · [Diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/46764610622/artifacts/15550161035)
+
+The downloaded `NovaMaps-v1.2.0-SideStore.ipa` has one app payload, an executable iPhoneOS arm64 Mach-O, minimum iOS 18.0, bundle ID `cz.novamaps.ios`, version 1.2.0 build 3, English and Czech resources and a privacy manifest. It has no embedded signature or profile. Background modes are `location` and `audio`. The app has localized When In Use location prompts and no Always authorization request. This Release build excludes the Debug simulation entry. The delivered SHA-256 matches CI and is `7742095fdcde28a0669182e50f68e0f45efcdf6b017e6dc8b3a1ec2a1b6719b4`. [IPA artifact](https://github.com/Brabal01/nova-maps-ios/actions/runs/46764610622/artifacts/15549976170)
 
 ## Device verification and future work
 
