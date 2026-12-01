@@ -376,6 +376,24 @@ final class NavigationEngineTests: XCTestCase {
         XCTAssertTrue(provider.requests.isEmpty)
     }
 
+    @MainActor
+    func testEndingFreeDriveOrSimulationKeepsAnUnfinishedGuidedTrip() {
+        let suite = "navigation-session.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let destination = point(49, 17.008)
+        NavigationSessionStore(defaults: defaults).store([.coordinate(destination)], mode: .walking,
+                                                        preferences: .init(), stoppedAtWaypoint: false)
+        let session = NavigationSession(provider: SessionRoutingDouble(), location: SessionLocationDouble(),
+                                        defaults: defaults)
+        session.beginFreeDrive()
+        session.end()
+        XCTAssertEqual(session.store.read()?.mode, .walking)
+        session.beginSimulation(plan([[point(49, 17), destination]]))
+        session.end()
+        XCTAssertEqual(session.recovery?.mode, .walking)
+    }
+
     private func point(_ lat: Double, _ lon: Double) -> GeoPoint {
         GeoPoint(latitude: lat, longitude: lon)!
     }
