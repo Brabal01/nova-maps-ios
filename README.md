@@ -4,6 +4,10 @@ Nova Maps is an iPhone map explorer built in SwiftUI and Apple MapKit. It target
 
 Foundation includes standard, satellite and hybrid maps, traffic, elevation, 2D and 3D, place autocomplete, text and coordinate search, nearby categories, place details, Look Around, saved places, search history and point-to-point measurement. The interface follows the device language in English and Czech. Use a semicolon to separate coordinates with Czech decimal commas, for example `49,5938; 17,2509`.
 
+V2 adds route planning for driving and walking, and for cycling on iOS 26+ where Apple has coverage. Open the planner from the route control beside search or use **Directions** in a place card. Choose endpoints and up to five intermediate stops, compare Apple alternatives, preview maneuvers and find fuel, food or parking in sampled areas along the route.
+
+The route library reopens saved and recent itineraries with a fresh calculation. Share the itinerary or open it in Apple Maps, which calculates its own route. See [API capabilities](docs/API_CAPABILITIES.md) for availability and handoff limits.
+
 [Build and SideStore](BUILD.md) · [Testing](TESTING.md) · [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Project status](docs/PROJECT_STATUS.md)
 
 The home-screen name comes from `CFBundleDisplayName` in `Resources/Info.plist`. The app icon is in `Resources/Assets.xcassets`. Change app/test bundle identifiers in `project.yml` before production signing if your Apple team requires them.

@@ -1,30 +1,21 @@
 # Build and install
 
-## Publish the local Git repository from Windows
+## Work with the repository from Windows
 
-Use a new private repository named `nova-maps-ios`. Install [GitHub CLI](https://cli.github.com/) locally if needed. Run the following in the project directory. Approve the GitHub login in your browser and grant workflow access for the initial push.
+Use the existing private repository. Install [GitHub CLI](https://cli.github.com/) locally if needed and authenticate in the browser. Workflow access is required if you change files under `.github/workflows`.
 
 ```powershell
 gh auth login --hostname github.com --git-protocol https --web
-gh auth refresh --hostname github.com --scopes workflow
-gh auth setup-git
-gh repo create nova-maps-ios --private --source . --remote origin --push
-```
-
-Alternatively, create the private repository on GitHub without initializing its contents. Replace `YOUR_LOGIN` below with the owner, then push with an authenticated Git credential that may create workflow files.
-
-```powershell
-git remote add origin https://github.com/YOUR_LOGIN/nova-maps-ios.git
-git push -u origin main
+gh repo clone Brabal01/nova-maps-ios
 ```
 
 The standard macOS runner draws from the private repository owner's GitHub Actions allowance. Keep paid overage disabled if you want to use the included allowance only. Check Actions usage and billing before triggering additional runs.
 
 ## Actions
 
-The first push to `main` starts **iOS build**. To start it again, use **Actions > iOS build > Run workflow** on `main`. The hosted `xcode-27` runner is pinned to stable Xcode 27.2. XcodeGen creates the project from `project.yml`. CI tests on an available iPhone simulator, compiles the arm64 device configuration, verifies the bundle structure and uploads the unsigned IPA and diagnostic artifacts.
+Pushes to `main` start **iOS build**. Use **Actions > iOS build > Run workflow** and select `feature/v2-route-planning` to validate the V2 branch. Enable **verify_full** to compile Full in the same run. The hosted `xcode-27` runner is pinned to stable Xcode 27.2. XcodeGen creates the project from `project.yml`. CI tests on an iPhone simulator, compiles the arm64 device configuration, checks the bundle and uploads the unsigned IPA and diagnostics.
 
-Download **NovaMaps-SideStore** from a successful run. Extract its outer ZIP and transfer the contained `NovaMaps-SideStore.ipa` to Files on the iPhone. Use the import control in SideStore to select the IPA. SideStore signs the app using your configured Apple account. Confirm that your iOS version, Developer Mode and free-account limits meet the current instructions. [SideStore documentation](https://docs.sidestore.io/) · [Apple account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
+Download **NovaMaps-SideStore** from a successful run and extract its outer ZIP. The same IPA is delivered locally as `NovaMaps-v1.1.0-SideStore.ipa`. Transfer it to Files on the iPhone, then use **SideStore > My Apps > +** to select it. SideStore signs it with your configured Apple account. Version 1.1.0 build 2 retains `cz.novamaps.ios` and the iOS 18 minimum. [SideStore documentation](https://docs.sidestore.io/) · [Apple account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
 
 | Xcode configuration | Use |
 | --- | --- |
@@ -32,7 +23,7 @@ Download **NovaMaps-SideStore** from a successful run. Extract its outer ZIP and
 | SideStore | Optimized, no special entitlements, arm64 IPA packaging |
 | Full | Separate optimized configuration for future entitlement-bearing features |
 
-Full currently compiles Foundation with the same capabilities and signing requirements as SideStore. The optional `verify_full` input compiles it unsigned after packaging SideStore. To install a future build that uses protected capabilities, obtain the corresponding Apple approvals, certificates and provisioning profile and configure those for Full. Keep credentials and provisioning files out of this repository.
+Full compiles Foundation and Route Planning with the same capabilities and signing requirements as SideStore. The optional `verify_full` input compiles it unsigned after packaging SideStore. A future Full build with protected capabilities requires the corresponding Apple approvals, certificates and provisioning profile. Keep credentials and provisioning files out of this repository.
 
 ## Local macOS commands
 
