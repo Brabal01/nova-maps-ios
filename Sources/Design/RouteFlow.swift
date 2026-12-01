@@ -20,6 +20,7 @@ final class RouteFlow {
     private(set) var loadingReference = false
     private(set) var placeUnavailable = false
     private(set) var loadingRecord = false
+    private(set) var openedSavedID: UUID?
 
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var referenceTask: Task<Void, Never>?
@@ -86,12 +87,13 @@ final class RouteFlow {
     func close() {
         isOpen = false
         finishEditing()
-        session.cancel()
+        session.close()
         along.reset()
         selectedPlace = nil
         recordTask?.cancel()
         recordTask = nil
         loadingRecord = false
+        openedSavedID = nil
     }
 
     func edit(_ target: WaypointTarget) {
@@ -182,10 +184,11 @@ final class RouteFlow {
 
     func openRecord(_ record: RouteRecord) {
         recordTask?.cancel()
-        session.cancel()
+        session.close()
         along.reset()
         selectedPlace = nil
         loadingRecord = true
+        openedSavedID = session.library.saved.contains(where: { $0.id == record.id }) ? record.id : nil
         screen = .plan
         let itinerary = record.itinerary
         recordTask = Task { [weak self] in
@@ -204,5 +207,16 @@ final class RouteFlow {
             self.session.library.markOpened(record.id)
             self.session.replaceDraft(draft)
         }
+    }
+
+    var suggestedItineraryName: String {
+        session.library.saved.first { $0.id == openedSavedID }?.name ?? session.draft.destination?.customName ?? ""
+    }
+
+    func saveItinerary(name: String) -> Bool {
+        guard let itinerary = RouteItinerary(draft: session.draft),
+              let id = session.library.save(itinerary, name: name, replacing: openedSavedID) else { return false }
+        openedSavedID = id
+        return true
     }
 }

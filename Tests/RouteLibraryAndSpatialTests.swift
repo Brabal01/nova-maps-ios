@@ -25,12 +25,18 @@ final class RouteLibraryAndSpatialTests: XCTestCase {
         library.save(itinerary, name: "  Commute  ", now: now)
         let id = try XCTUnwrap(library.saved.first?.id)
         library.rename(id, to: "Morning commute")
+        let alternate = try XCTUnwrap(GeoPoint(latitude: 49.2, longitude: 17))
+        let updatedTrip = try XCTUnwrap(RouteItinerary(draft: RouteDraft(
+            start: live, destination: .coordinate(point), stops: [.coordinate(alternate)], preferences: preferences
+        )))
+        XCTAssertEqual(library.save(updatedTrip, name: "Morning commute", replacing: id, now: now), id)
         library.markOpened(id, at: now.addingTimeInterval(100))
         let restored = RouteLibrary(defaults: defaults)
         XCTAssertEqual(restored.preferences, preferences)
         XCTAssertEqual(restored.recent.count, 1)
         XCTAssertEqual(restored.recent.first?.lastUsedAt, now.addingTimeInterval(60))
         XCTAssertEqual(restored.saved.first?.name, "Morning commute")
+        XCTAssertEqual(restored.saved.first?.itinerary.waypoints.count, 3)
         XCTAssertEqual(restored.saved.first?.lastUsedAt, now.addingTimeInterval(100))
         restored.historyEnabled = false
         restored.removeRecent(try XCTUnwrap(restored.recent.first?.id))

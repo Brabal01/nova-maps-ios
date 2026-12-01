@@ -56,10 +56,7 @@ struct RoutePreviewContents: View {
             TextField("Route name", text: $routeName)
             Button("Cancel", role: .cancel) {}
             Button("Save") {
-                if let itinerary = RouteItinerary(draft: session.draft) {
-                    session.library.save(itinerary, name: routeName)
-                    showSaved = true
-                }
+                showSaved = flow.saveItinerary(name: routeName)
             }
             .disabled(routeName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
@@ -210,7 +207,7 @@ struct RoutePreviewContents: View {
     private var transferActions: some View {
         VStack(alignment: .leading, spacing: 4) {
             Button("Save itinerary", systemImage: "bookmark") {
-                routeName = session.draft.destination?.customName ?? ""
+                routeName = flow.suggestedItineraryName
                 saving = true
             }
             .frame(minHeight: 44)

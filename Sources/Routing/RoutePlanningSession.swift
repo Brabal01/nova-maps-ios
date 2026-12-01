@@ -157,6 +157,12 @@ final class RoutePlanningSession {
         state = .cancelled
     }
 
+    func close() {
+        cancel()
+        draft = RouteDraft()
+        resolvedWaypoints = []
+    }
+
     func select(_ id: RouteAlternative.ID) {
         guard case var .ready(plan) = state, plan.selectedID != id else { return }
         plan.select(id)

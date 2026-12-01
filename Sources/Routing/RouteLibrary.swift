@@ -29,14 +29,17 @@ final class RouteLibrary {
         historyEnabled = defaults.object(forKey: "routing.historyEnabled") as? Bool ?? true
     }
 
-    func save(_ itinerary: RouteItinerary, name: String, now: Date = Date()) {
+    @discardableResult
+    func save(_ itinerary: RouteItinerary, name: String, replacing id: UUID? = nil, now: Date = Date()) -> UUID? {
         let name = Self.cleanName(name)
-        guard !name.isEmpty else { return }
-        let existing = saved.first { $0.itinerary.matchesTrip(itinerary) && $0.name == name }
+        guard !name.isEmpty else { return nil }
+        let existing = id.flatMap { id in saved.first { $0.id == id } }
+            ?? saved.first { $0.itinerary.matchesTrip(itinerary) && $0.name == name }
         let record = RouteRecord(id: existing?.id ?? UUID(), itinerary: itinerary, name: name,
                                  createdAt: existing?.createdAt ?? now, lastUsedAt: now)
         saved = [record] + saved.filter { $0.id != record.id }
         store(saved, key: "routing.saved.v1")
+        return record.id
     }
 
     func rename(_ id: UUID, to value: String) {

@@ -190,7 +190,7 @@ struct RouteAlternative: Identifiable, Equatable, Sendable {
 struct RoutePlan: Equatable, Sendable {
     let calculatedAt: Date
     let waypoints: [RouteWaypoint]
-    let alternatives: [RouteAlternative]
+    var alternatives: [RouteAlternative]
     var selectedID: RouteAlternative.ID
 
     var selected: RouteAlternative? { alternatives.first { $0.id == selectedID } }
