@@ -3,7 +3,8 @@
 import argparse
 import collections
 import json
-from urllib.parse import urlencode
+from urllib.error import URLError
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 HIGHWAYS = ("motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|track|road|"
@@ -22,7 +23,7 @@ def verify(place: str) -> None:
     bounds = ",".join(f"{coordinate:.5f}" for coordinate in TILES[place])
     query = (f'[out:json][timeout:12][maxsize:33554432];way[highway~"^({HIGHWAYS})$"]({bounds})->.roads;'
              '.roads out body geom;rel(bw.roads)[type=restriction];out body;')
-    request = Request("https://overpass-api.de/api/interpreter?" + urlencode({"data": query}),
+    request = Request("https://overpass-api.de/api/interpreter?" + urlencode({"data": query}, quote_via=quote),
                       headers={"User-Agent": "NovaMaps/1.3 public coverage smoke test"})
     with urlopen(request, timeout=30) as reply:
         body = reply.read(LIMIT + 1)
@@ -55,4 +56,7 @@ def report(place: str, body: bytes) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("place", nargs="?", choices=TILES, default="Olomouc")
-    verify(parser.parse_args().place)
+    try:
+        verify(parser.parse_args().place)
+    except (URLError, TimeoutError, ValueError) as error:
+        raise SystemExit(f"Live OSM check unavailable: {error}") from error

@@ -270,9 +270,11 @@ enum DebugRoadFixture {
             {
               "osm3s": {"timestamp_osm_base": "\(timestamp)"},
               "elements": [
-                {"type":"way", "id":-1, "nodes":[-1,-2,-3,-4,-5,-6,-7], "tags":{"highway":"residential","name":"Simulation road","maxspeed":"50"},
-                 "geometry":[{"lat":49.591,"lon":17.247},{"lat":49.59122,"lon":17.24744},{"lat":49.59147,"lon":17.24794},
-                    {"lat":49.59155,"lon":17.24810},{"lat":49.59191,"lon":17.24882},{"lat":49.592,"lon":17.249},{"lat":49.594,"lon":17.249}]},
+                {"type":"way", "id":-1, "nodes":[-1,-2,-3,-4,-5,-6], "tags":{"highway":"residential","name":"Simulation road","maxspeed":"50"},
+                 "geometry":[{"lat":49.591,"lon":17.247},{"lat":49.5911,"lon":17.2472},{"lat":49.59147,"lon":17.24794},
+                    {"lat":49.59155,"lon":17.24810},{"lat":49.59191,"lon":17.24882},{"lat":49.592,"lon":17.249}]},
+                {"type":"way", "id":-8, "nodes":[-6,-7], "tags":{"highway":"residential","name":"Simulation road","maxspeed":"30"},
+                 "geometry":[{"lat":49.592,"lon":17.249},{"lat":49.594,"lon":17.249}]},
                 {"type":"relation", "id":-2, "tags":{"type":"enforcement","enforcement":"maxspeed","maxspeed":"50"},
                  "members":[{"role":"from","type":"node","ref":-2},{"role":"device","type":"node","ref":-3}]},
                 {"type":"relation", "id":-3, "tags":{"type":"enforcement","enforcement":"average_speed","maxspeed":"50"},

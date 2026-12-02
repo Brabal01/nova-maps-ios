@@ -346,7 +346,7 @@ final class NavigationSession {
         lastFixTime = input.time
         if let updatedProgress = update.progress { progress = updatedProgress }
         if state == .gpsUnavailable || state == .preparing {
-            state = simulated ? .simulation : guided ? .navigating : .freeDrive
+            state = guided ? (simulated ? .simulation : .navigating) : .freeDrive
             if !needsRefresh { message = nil }
         }
         if holdsForWaypoint { return }

@@ -123,10 +123,16 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.exists)
         let camera = app.descendants(matching: .any)["roadCameraWarning"].firstMatch
         XCTAssertTrue(camera.waitForExistence(timeout: 12))
+        let fixed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS[c] %@", "Mapped speed camera"), object: camera)
+        XCTAssertEqual(XCTWaiter.wait(for: [fixed], timeout: 7), .completed)
         capture("32-v4-fixed-camera-free-drive")
+        if app.descendants(matching: .any)["roadUpcomingLimit"].firstMatch.exists { capture("34-v4-upcoming-speed-limit") }
         let average = app.descendants(matching: .any)["roadAverageSpeed"].firstMatch
         XCTAssertTrue(average.waitForExistence(timeout: 15))
         capture("33-v4-average-speed-free-drive")
+        let limit = app.descendants(matching: .any)["roadSpeedLimit"].firstMatch
+        let changedLimit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "30 km/h"), object: limit)
+        XCTAssertEqual(XCTWaiter.wait(for: [changedLimit], timeout: 13), .completed)
         XCTAssertFalse(app.buttons["navigationOverview"].exists)
     }
 
