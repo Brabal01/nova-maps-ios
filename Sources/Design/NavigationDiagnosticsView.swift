@@ -24,10 +24,29 @@ struct NavigationDiagnosticsView: View {
                         exporting = true
                     } catch { exportFailed = true }
                 }
-                .disabled(log.entries.isEmpty)
+                .disabled(log.entries.isEmpty && log.renderDiagnostics.activeOverlayCount == 0)
                 Button("Clear recorded events", role: .destructive) { log.clear() }
                     .disabled(log.entries.isEmpty)
             }
+
+            Section("Route rendering diagnostics") {
+                let rd = log.renderDiagnostics
+                LabeledContent("Render state", value: rd.renderState)
+                LabeledContent("Active provider", value: rd.activeProvider)
+                LabeledContent("Geometry points", value: "\(rd.geometryPointCount)")
+                LabeledContent("Active overlays", value: "\(rd.activeOverlayCount) / \(rd.registeredOverlayCount)")
+                LabeledContent("Renderers created", value: "\(rd.renderersCreated)")
+                LabeledContent("Missing renderer hits", value: "\(rd.missingRendererHits)")
+                LabeledContent("Invalid geometry segments", value: "\(rd.invalidGeometrySegments)")
+                LabeledContent("Overlay desync repairs", value: "\(rd.desyncRepairs)")
+                if let removal = rd.lastRemovalReason {
+                    LabeledContent("Last removal reason", value: removal)
+                }
+                if let replacement = rd.lastReplacementReason {
+                    LabeledContent("Last replacement reason", value: replacement)
+                }
+            }
+
             #if DEBUG
             Section("Navigation simulation") {
                 Button("Simulate driving") { onSimulation(.driving) }

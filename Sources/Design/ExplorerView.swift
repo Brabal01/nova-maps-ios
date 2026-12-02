@@ -21,6 +21,8 @@ struct ExplorerView: View {
     @State private var movedWhileSearching = false
     @State private var requestedTracking: TrackingMode?
     @State private var showLocationHelp = false
+    @State private var showLayersOverlay = false
+    @State private var bottomPanelHeight: CGFloat = 152
     #if DEBUG
     @State private var pendingSimulation: RouteMode?
     #endif
@@ -57,6 +59,10 @@ struct ExplorerView: View {
         !routes.isOpen && presentation.showsSearchMarkers ? search.places : []
     }
 
+    private var showsHomeCategories: Bool {
+        !routes.isOpen && presentation.context == .browse && !searchFocused && !showLayersOverlay
+    }
+
     var body: some View {
         Group {
             if navigation.visible {
@@ -72,21 +78,133 @@ struct ExplorerView: View {
         .onChange(of: scenePhase) { _, value in navigation.setForeground(value != .background) }
     }
 
-    private var uiState: AppUIState {
-        presentation.resolvedState(searchFocused: searchFocused, routeOpen: routes.isOpen,
-                                   hasSelectedRoute: routes.session.selected != nil && !routes.showsDraft,
-                                   transit: routes.session.draft.mode == .transit)
-    }
-
     private var explorer: some View {
         GeometryReader { geometry in
-            let landscape = geometry.size.width > geometry.size.height && geometry.size.width >= 580
-            let layout = landscape ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 0))
-                                   : AnyLayout(VStackLayout(spacing: 0))
-            layout {
-                mapViewport(landscape: landscape)
-                panelContent(availableHeight: geometry.size.height, landscape: landscape)
-                    .frame(width: landscape ? min(geometry.size.width * 0.43, 400) : nil)
+            let safeBottom = geometry.safeAreaInsets.bottom
+            let effectiveBottomInset = max(0, bottomPanelHeight - safeBottom)
+            let effectiveTopInset: CGFloat = showsHomeCategories ? 54 : 12
+
+            ZStack(alignment: .bottom) {
+                MapCanvas(engine: map, settings: settings, showLocation: location.access == .allowed,
+                          planningRoute: routes.isOpen, selectingRoutePoint: routes.isPickingOnMap,
+                          routeContent: routes.mapContent, routeCamera: routes.isOpen ? routes.session.camera : searchCamera,
+                          awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
+                          searchPlaces: searchPlaces, onSearchPlace: selectSearchPlace,
+                          pickingMeasurement: presentation.context == .measurement,
+                          onRoutingFix: routes.session.locationBecameAvailable,
+                          onDrop: handleMapDrop, onFeature: openFeature,
+                          onRouteTap: { id in
+                              feedback()
+                              withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                                  routes.selectAlternative(id)
+                              }
+                          },
+                          onRoutePlaceTap: focusRoutePlace,
+                          onManualMapMove: mapWillMoveManually, onViewportSettled: mapViewportSettled,
+                          topOverlayInset: effectiveTopInset,
+                          bottomOverlayInset: effectiveBottomInset,
+                          activeProvider: routes.session.selected?.providerMetadata.provider,
+                          onRenderDiagnostics: { navigation.log.recordRenderDiagnostics($0) })
+                    .ignoresSafeArea()
+                    .overlay {
+                        if routes.isPickingOnMap {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.title)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, NovaPalette.accent)
+                                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
+
+                // Top dynamic safe-area chrome (categories + status banners + right-side map controls)
+                VStack(spacing: 8) {
+                    if showsHomeCategories {
+                        homeCategoryStrip
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+
+                    HStack(alignment: .top, spacing: 10) {
+                        statusBanners
+                            .frame(maxWidth: 280, alignment: .leading)
+                        Spacer(minLength: 8)
+                        if !searchFocused && !routes.isPickingOnMap {
+                            MapControls(heading: map.heading, pitched: map.isPitched, tracking: map.tracking,
+                                        horizontal: geometry.size.height < 460,
+                                        compassRelevant: min(abs(map.heading), abs(360 - map.heading)) > 8,
+                                        onNorth: { feedback(); map.faceNorth() },
+                                        onPitch: { feedback(); map.togglePitch() },
+                                        onLayers: {
+                                            feedback()
+                                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
+                                                showLayersOverlay.toggle()
+                                            }
+                                        },
+                                        onTracking: changeTracking)
+                        }
+                    }
+                    .padding(.horizontal, NovaLayout.gutter)
+                    .padding(.top, showsHomeCategories ? 2 : 6)
+
+                    Spacer(minLength: 0)
+                }
+
+                // Floating "Search this area" pill directly above the bottom sheet
+                if offersAreaSearch && !routes.isOpen && presentation.context == .search &&
+                    !searchFocused && search.canSearchArea {
+                    Button(action: searchVisibleArea) {
+                        Label("Search this area", systemImage: "viewfinder")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(NovaPalette.accent)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 42)
+                            .novaGlassPill()
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(connectivity.isOffline)
+                    .padding(.bottom, effectiveBottomInset + 14)
+                    .accessibilityIdentifier("mapAreaSearch")
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                }
+
+                // Floating Liquid Glass Map Layers overlay (no full-screen interruption!)
+                if showLayersOverlay {
+                    Color.black.opacity(0.18)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                                showLayersOverlay = false
+                            }
+                        }
+                        .transition(.opacity)
+
+                    VStack {
+                        HStack {
+                            Spacer()
+                            FloatingLayersPanel(settings: settings, navigation: navigation.settings) {
+                                withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                                    showLayersOverlay = false
+                                }
+                            }
+                            .padding(.top, 10)
+                            .padding(.trailing, NovaLayout.gutter)
+                        }
+                        Spacer()
+                    }
+                    .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+                    .zIndex(5)
+                }
+
+                // Bottom Liquid Glass Dock / Sheet
+                panelContent(availableHeight: geometry.size.height, availableWidth: geometry.size.width)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { newHeight in
+                        if abs(bottomPanelHeight - newHeight) > 2 {
+                            bottomPanelHeight = newHeight
+                        }
+                    }
             }
         }
         .tint(NovaPalette.accent)
@@ -129,11 +247,20 @@ struct ExplorerView: View {
             case .settings:
                 SettingsView(settings: settings, library: library, routes: routes.session.library,
                              navigation: navigation.settings, road: navigation.road, log: navigation.log, onSimulation: prepareSimulation)
-            case .layers: LayersView(settings: settings, navigation: navigation.settings)
-            case .savedPlaces: SavedPlacesSheet(library: library, onSelect: { pin in
-                presentation.sheet = nil
-                openSavedPin(pin)
-            })
+            case .layers:
+                LayersView(settings: settings, navigation: navigation.settings)
+            case .savedPlaces:
+                SavedPlacesSheet(
+                    library: library,
+                    onSelect: { pin in
+                        presentation.sheet = nil
+                        openSavedPin(pin)
+                    },
+                    onNavigate: { pin in
+                        presentation.sheet = nil
+                        navigateToSavedPin(pin)
+                    }
+                )
             }
         }
         .alert("Location access", isPresented: $showLocationHelp) {
@@ -148,63 +275,40 @@ struct ExplorerView: View {
         }
     }
 
+    // MARK: - Top Floating Category Strip (Google Maps + Liquid Glass)
 
-    private func mapViewport(landscape: Bool) -> some View {
-        MapCanvas(engine: map, settings: settings, showLocation: location.access == .allowed,
-                          planningRoute: routes.isOpen, selectingRoutePoint: routes.isPickingOnMap,
-                          routeContent: routes.mapContent, routeCamera: routes.isOpen ? routes.session.camera : searchCamera,
-                          awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
-                          searchPlaces: searchPlaces, onSearchPlace: selectSearchPlace,
-                          pickingMeasurement: presentation.context == .measurement,
-                          onRoutingFix: routes.session.locationBecameAvailable,
-                          onDrop: handleMapDrop, onFeature: openFeature,
-                          onRouteTap: routes.selectAlternative, onRoutePlaceTap: focusRoutePlace,
-                          onManualMapMove: mapWillMoveManually, onViewportSettled: mapViewportSettled)
-                    .ignoresSafeArea(.container, edges: [.top, .horizontal])
-                    .overlay {
-                        if routes.isPickingOnMap {
-                            Image(systemName: "plus.circle.fill")
-                                .font(.title2)
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .blue)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
+    private var homeCategoryStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(PlaceCategory.allCases) { category in
+                    Button {
+                        feedback()
+                        searchCategory(category)
+                    } label: {
+                        HStack(spacing: 7) {
+                            Image(systemName: category.symbol)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 24, height: 24)
+                                .background(Color(uiColor: category.markerTint), in: Circle())
+                            Text(category.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
                         }
+                        .padding(.leading, 6)
+                        .padding(.trailing, 13)
+                        .frame(minHeight: 38)
+                        .novaGlassPill()
                     }
-                    .overlay(alignment: .bottom) {
-                        if offersAreaSearch && !routes.isOpen && presentation.context == .search &&
-                            !searchFocused && search.canSearchArea {
-                            Button(action: searchVisibleArea) {
-                                Label("Search this area", systemImage: "viewfinder")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 15)
-                                    .novaHitTarget()
-                                    .novaSurface(floatingControl: true, radius: 25)
-                            }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(NovaPalette.accent)
-                            .disabled(connectivity.isOffline)
-                            .padding(.bottom, 14)
-                            .accessibilityIdentifier("mapAreaSearch")
-                        }
-                    }
-            .overlay(alignment: .top) {
-                HStack(alignment: .top, spacing: NovaLayout.spacing) {
-                    statusBanners
-                    Spacer(minLength: 0)
-                    if uiState.showsExplorerMapControls && !routes.isPickingOnMap && panel != .expanded {
-                        MapControls(heading: map.heading, pitched: map.isPitched, tracking: map.tracking,
-                                horizontal: landscape,
-                                compassRelevant: min(abs(map.heading), abs(360 - map.heading)) > 8,
-                                onNorth: { feedback(); map.faceNorth() },
-                                onPitch: { feedback(); map.togglePitch() },
-                                onLayers: { presentation.sheet = .layers }, onTracking: changeTracking)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("homeCategory.\(category.id)")
                 }
-                .padding(.horizontal, NovaLayout.gutter)
-                .padding(.top, 8)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, NovaLayout.gutter)
+            .padding(.vertical, 4)
+        }
+        .padding(.top, 2)
     }
 
     private var statusBanners: some View {
@@ -236,72 +340,75 @@ struct ExplorerView: View {
         }
     }
 
-    private func panelContent(availableHeight: CGFloat, landscape: Bool) -> some View {
+    // MARK: - Bottom Liquid Glass Dock / Sheet
+
+    private func panelContent(availableHeight: CGFloat, availableWidth: CGFloat) -> some View {
         let compactPicking = routes.isPickingOnMap || presentation.context == .measurement && !routes.isOpen
-        let showsHandle = !compactPicking && uiState != .browse
+        let showsHandle = !compactPicking && (routes.isOpen || presentation.context != .browse || panel != .compact)
         return VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                if showsHandle {
-                    PanelHandle(height: panel) { newHeight in
-                        if newHeight == .compact { searchFocused = false }
-                        resize(newHeight)
-                    }
+            if showsHandle {
+                PanelHandle(height: panel) { newHeight in
+                    feedback()
+                    if newHeight == .compact { searchFocused = false }
+                    resize(newHeight)
                 }
+            }
+
+            Group {
                 if routes.isOpen { routeHeader }
                 else if presentation.context == .measurement { measurementBar }
                 else if presentation.context == .place { placeBar }
                 else { searchBar }
             }
-            .padding(.horizontal, NovaLayout.spacing)
-            .padding(.top, 4)
-            .padding(.bottom, 8)
+            .padding(.horizontal, NovaLayout.gutter)
+            .padding(.top, showsHandle ? 0 : 12)
+            .padding(.bottom, 10)
 
             if !routes.isOpen, presentation.context == .browse, !searchFocused {
                 quickActions
-                    .padding(.horizontal, NovaLayout.spacing)
-                    .padding(.bottom, 7)
-            }
-
-            if routes.isOpen && routes.screen == .plan && routes.target == nil && routes.selectedPlace == nil {
-                RouteTravelModes(session: routes.session)
                     .padding(.horizontal, NovaLayout.gutter)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 10)
             }
 
             if routes.isPickingOnMap {
-                panelBody.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 8)
+                panelBody.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 10)
             } else if panel != .compact {
                 ScrollView {
-                    panelBody.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 14)
+                    panelBody.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 16)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .defaultScrollAnchor(.top)
+                .frame(maxHeight: panel.contentHeight(in: availableHeight, editing: searchFocused || routes.target != nil,
+                                                     results: !routes.isOpen && presentation.context == .search && !searchFocused))
                 .id(routes.isOpen ? AnyHashable(routes.scrollSection) : AnyHashable(presentation.context))
                 .accessibilityIdentifier("explorerPanelScroll")
             } else if !routes.isOpen, presentation.context == .place, map.selection == nil {
-                detailStatus.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 8)
+                detailStatus.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 10)
             }
         }
-        .frame(maxHeight: panel == .compact || compactPicking ? nil :
-                availableHeight * (landscape ? 0.98 : panel == .middle ? 0.44 : searchFocused ? 0.90 : 0.78))
-        .padding(.vertical, 4)
-        .novaSurface(radius: NovaLayout.panelRadius)
-        .padding(.horizontal, landscape ? 4 : 8)
-        .padding(.bottom, 4)
+        .frame(maxWidth: 620)
+        .novaGlassSheet(topCornersOnly: true, radius: NovaLayout.panelRadius)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .padding(.horizontal, availableWidth < 620 ? 0 : 12)
+        .frame(maxWidth: .infinity)
     }
 
     private var searchBar: some View {
         @Bindable var search = search
-        return HStack(spacing: 4) {
-            HStack(spacing: 9) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        return HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(NovaPalette.accent)
                     .accessibilityHidden(true)
                 TextField("Search Maps", text: $search.query)
+                    .font(.body.weight(.medium))
                     .submitLabel(.search)
                     .focused($searchFocused)
                     .onSubmit { submit(search.query) }
                     .onChange(of: searchFocused) { _, focused in
                         if focused {
+                            showLayersOverlay = false
                             detail.cancel()
                             map.clearSelection()
                             offersAreaSearch = false
@@ -320,16 +427,24 @@ struct ExplorerView: View {
                     }
                 }
             }
-            .padding(.leading, 12)
-            .padding(.trailing, search.query.isEmpty ? 8 : 0)
-            .frame(minHeight: 46)
-            .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
+            .padding(.leading, 14)
+            .padding(.trailing, search.query.isEmpty ? 12 : 4)
+            .frame(minHeight: 48)
+            .background(NovaPalette.card, in: Capsule())
+            .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
 
             if presentation.context == .search {
-                NovaIconButton(title: "Close search", icon: "xmark", action: cancelSearch)
-                    .background(NovaPalette.inset, in: Circle())
-                    .padding(.leading, 3)
-                    .accessibilityIdentifier("cancelPlaceSearch")
+                Button(action: cancelSearch) {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .background(NovaPalette.card, in: Circle())
+                        .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close search")
+                .accessibilityIdentifier("cancelPlaceSearch")
             } else {
                 settingsControl
             }
@@ -337,38 +452,74 @@ struct ExplorerView: View {
     }
 
     private var settingsControl: some View {
-        NovaIconButton(title: "Settings", icon: "gearshape") {
+        Button {
+            feedback()
             searchFocused = false
+            showLayersOverlay = false
             presentation.sheet = .settings
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .background(NovaPalette.card, in: Circle())
+                .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Settings")
         .accessibilityIdentifier("openSettings")
     }
 
     private var quickActions: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 10) {
             quickAction("Routes", icon: "point.topleft.down.to.point.bottomright.curvepath",
-                        id: "openRoutePlanner") { openRoutePlanner() }
-            quickAction("Saved places", icon: "bookmark", id: "openSavedPlaces") {
+                        tint: NovaPalette.accent, id: "openRoutePlanner") {
+                feedback()
+                openRoutePlanner()
+            }
+            quickAction("Saved places", icon: "bookmark.fill",
+                        tint: .orange, id: "openSavedPlaces") {
+                feedback()
                 presentation.sheet = .savedPlaces
             }
-            quickAction("Free Drive", icon: "steeringwheel", id: "openFreeDrive") {
+            quickAction("Free Drive", icon: "steeringwheel",
+                        tint: NovaPalette.startFill, id: "openFreeDrive") {
+                feedback()
                 prepareNavigation()
                 navigation.beginFreeDrive()
             }
         }
     }
 
-    private func quickAction(_ title: LocalizedStringKey, icon: String, id: String,
+    private func quickAction(_ title: LocalizedStringKey, icon: String, tint: Color, id: String,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            HStack(spacing: 8) {
                 Image(systemName: icon)
-                Text(title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(tint.gradient, in: Circle())
+                    .accessibilityHidden(true)
+                ViewThatFits(in: .horizontal) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(NovaPalette.accent)
             .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 10)
+            .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75)
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
@@ -376,14 +527,24 @@ struct ExplorerView: View {
     }
 
     private var placeBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button(action: closePlace) {
-                Label(LocalizedStringKey(presentation.placeReturn == .search ? "Back to results" : "Close place"),
-                      systemImage: presentation.placeReturn == .search ? "chevron.left" : "xmark")
-                    .font(.subheadline.weight(.semibold))
-                    .novaHitTarget()
+                HStack(spacing: 5) {
+                    Image(systemName: presentation.placeReturn == .search ? "chevron.left" : "xmark")
+                        .font(.subheadline.weight(.bold))
+                    if presentation.placeReturn == .search {
+                        Text("Back to results")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, presentation.placeReturn == .search ? 12 : 0)
+                .frame(minWidth: 38, minHeight: 38)
+                .background(NovaPalette.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(LocalizedStringKey(presentation.placeReturn == .search ? "Back to results" : "Close place"))
             .accessibilityIdentifier("closePlaceDetail")
             Spacer()
             settingsControl
@@ -391,13 +552,19 @@ struct ExplorerView: View {
     }
 
     private var measurementBar: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "ruler").foregroundStyle(NovaPalette.accent).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 12) {
+            Image(systemName: "ruler")
+                .font(.body.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(NovaPalette.accentGradient, in: Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
                 Text("Measure distance").font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
                 if let origin = map.measurementOrigin, let point = map.selection?.point, point != origin {
                     Text("Straight-line distance: \(settings.units.format(meters: origin.distance(to: point), locale: .current))")
-                        .font(.subheadline.monospacedDigit())
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(NovaPalette.accent)
                         .accessibilityIdentifier("measurementDistance")
                 } else {
                     Text("Tap the map to choose a second point.").font(.footnote).foregroundStyle(.secondary)
@@ -405,8 +572,11 @@ struct ExplorerView: View {
             }
             Spacer(minLength: 0)
             Button("Done") { stopMeasurement() }
-                .font(.subheadline.weight(.semibold))
-                .novaHitTarget()
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 36)
+                .background(NovaPalette.accent, in: Capsule())
                 .accessibilityIdentifier("endMeasurement")
         }
     }
@@ -440,38 +610,68 @@ struct ExplorerView: View {
 
     private var routeHeader: some View {
         let isChild = routes.target != nil || routes.screen != .plan || routes.selectedPlace != nil
-        return HStack(spacing: 8) {
+        return HStack(spacing: 10) {
             if isChild {
-                Button("Back to route", systemImage: "chevron.left") {
+                Button {
+                    feedback()
                     if routes.target != nil { routes.finishEditing() }
                     else { routes.clearPlace(); routes.screen = .plan }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 38, height: 38)
+                        .background(NovaPalette.card, in: Circle())
+                        .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75))
                 }
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 40, minHeight: 44)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back to route")
                 .accessibilityIdentifier("routeBack")
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(routeHeaderTitle).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(routeHeaderTitle)
+                    .font(.title3.weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
                 if !isChild, panel == .compact, let route = routes.session.selected {
-                    Text(RouteText.duration(route.duration, locale: .current)).font(.caption).foregroundStyle(.secondary)
+                    Text("\(RouteText.duration(route.duration, locale: .current)) · \(settings.units.navigationDistance(meters: route.distance, locale: .current))")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(NovaPalette.accent)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
             if !isChild {
-                Button("Route library", systemImage: "bookmark.circle") {
+                Button {
+                    feedback()
                     routes.screen = .library
                     resize(.expanded)
+                } label: {
+                    Image(systemName: "bookmark.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(NovaPalette.accent)
+                        .frame(width: 38, height: 38)
+                        .background(NovaPalette.card, in: Circle())
+                        .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75))
                 }
-                .labelStyle(.iconOnly)
-                .frame(minWidth: 40, minHeight: 44)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Route library")
                 .accessibilityIdentifier("openRouteLibrary")
             }
-            Button("Close route planner", systemImage: "xmark.circle.fill") {
+
+            Button {
+                feedback()
                 routes.close()
                 restoreExplorerPanel()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 38, height: 38)
+                    .background(NovaPalette.card, in: Circle())
+                    .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75))
             }
-            .labelStyle(.iconOnly)
-            .frame(minWidth: 44, minHeight: 44)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close route planner")
             .accessibilityIdentifier("closeRoutePlanner")
         }
     }
@@ -487,7 +687,7 @@ struct ExplorerView: View {
         }
         if routes.selectedPlace != nil { return "Place along route" }
         switch routes.screen {
-        case .plan: return !routes.showsDraft && routes.session.selected != nil ? "Route preview" : "Route planner"
+        case .plan: return !routes.showsDraft && routes.session.selected != nil ? "Route preview" : "Directions"
         case .steps: return "Maneuvers"
         case .library: return "Route library"
         }
@@ -495,6 +695,7 @@ struct ExplorerView: View {
 
     private func openRoutePlanner(destination: RouteWaypoint? = nil, mode: RouteMode? = nil) {
         if presentation.context == .measurement { stopMeasurement() }
+        showLayersOverlay = false
         detail.cancel()
         searchFocused = false
         searchCamera = nil
@@ -534,6 +735,7 @@ struct ExplorerView: View {
 
     private func prepareNavigation() {
         if presentation.context == .measurement { stopMeasurement() }
+        showLayersOverlay = false
         searchFocused = false
         detail.cancel()
         routes.along.reset()
@@ -546,6 +748,7 @@ struct ExplorerView: View {
         let session = routes.session
         guard case let .ready(plan) = session.state, let alternative = plan.selected else { return }
         let draft = session.draft
+        NovaHaptics.impact(.medium, enabled: settings.haptics)
         prepareNavigation()
         let route = NavigationRoute(alternative: alternative, waypoints: plan.waypoints,
                                     mode: draft.mode, preferences: draft.preferences,
@@ -595,14 +798,13 @@ struct ExplorerView: View {
         }
     }
 
-
     private func resize(_ height: PanelHeight) {
         guard panel != height else { return }
         transition { $0.height = height }
     }
 
     private func transition(_ change: (inout ExplorerPresentation) -> Void) {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) { change(&presentation) }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { change(&presentation) }
     }
 
     private func restoreExplorerPanel() {
@@ -646,7 +848,7 @@ struct ExplorerView: View {
     }
 
     private func feedback() {
-        if settings.haptics { UISelectionFeedbackGenerator().selectionChanged() }
+        NovaHaptics.selection(enabled: settings.haptics)
     }
 
     private func changeTracking(_ mode: TrackingMode) {
@@ -668,7 +870,6 @@ struct ExplorerView: View {
             showLocationHelp = true
         }
     }
-
 
     private func submit(_ query: String) {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -761,6 +962,7 @@ struct ExplorerView: View {
     private func pick(_ place: MapSelection, focus: Bool = true) {
         detail.cancel()
         searchFocused = false
+        showLayersOverlay = false
         if presentation.context == .search { returnSearchViewport = map.region }
         searchCamera = nil
         feedback()
@@ -778,6 +980,7 @@ struct ExplorerView: View {
             return
         }
         searchFocused = false
+        showLayersOverlay = false
         if presentation.context == .search { returnSearchViewport = map.region }
         searchCamera = nil
         map.clearSelection()
@@ -795,6 +998,21 @@ struct ExplorerView: View {
                 var selection = selection
                 selection.name = pin.name
                 pick(selection)
+            }
+        }
+    }
+
+    private func navigateToSavedPin(_ pin: SavedPin) {
+        switch pin.reference {
+        case let .coordinate(point):
+            let title = pin.name.isEmpty ? nil : pin.name
+            openRoutePlanner(destination: .coordinate(point, title: title))
+        case let .apple(rawID):
+            guard let identifier = MKMapItem.Identifier(rawValue: rawID) else { return }
+            detail.resolve(MKMapItemRequest(mapItemIdentifier: identifier)) { selection in
+                var selection = selection
+                selection.name = pin.name
+                openRoutePlanner(destination: RouteWaypoint(selection: selection))
             }
         }
     }

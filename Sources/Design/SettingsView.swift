@@ -1,5 +1,6 @@
 import SwiftUI
 
+@MainActor
 struct SettingsView: View {
     @Bindable var settings: MapSettings
     let library: LocalLibrary
@@ -9,115 +10,316 @@ struct SettingsView: View {
     let log: NavigationEventLog
     let onSimulation: (RouteMode) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var preferredProvider: RoutingProviderKind = RoutingSettingsStore.preferredProvider()
+
+    private var versionText: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.0"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "9"
+        return "\(version) (\(build))"
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Map and appearance") {
-                    NavigationLink {
-                        LayersView(settings: settings, embedded: true, navigation: navigation)
-                    } label: {
-                        settingsRow("Map layers", icon: "square.3.layers.3d", tint: .blue)
-                    }
-                    NavigationLink {
-                        Form {
-                            Picker("Appearance", selection: $settings.appearance) {
-                                ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    heroHeader
+                    appearanceCard
+
+                    sectionGroup("Map and layers") {
+                        NavigationLink {
+                            LayersView(settings: settings, embedded: true, navigation: navigation)
+                        } label: {
+                            dashboardRow("Map layers", icon: "square.3.layers.3d", tint: .blue,
+                                         value: Text(settings.style.title))
+                        }
+                        Divider().padding(.leading, 56)
+                        NavigationLink {
+                            Form {
+                                Picker("Distance units", selection: $settings.units) {
+                                    ForEach(DistanceUnits.allCases, id: \.self) { Text($0.title).tag($0) }
+                                }
                             }
-                            .accessibilityIdentifier("appearancePicker")
-                            if settings.appearance == .scheduled {
-                                Text("Dark mode runs from 19:00 until 07:00 local time.").font(.footnote)
-                            }
+                            .navigationTitle("Distance units")
+                        } label: {
+                            dashboardRow("Distance units", icon: "ruler", tint: .orange,
+                                         value: Text(settings.units.title))
+                        }
+                        Divider().padding(.leading, 56)
+                        HStack(spacing: 12) {
+                            iconBadge("iphone.radiowaves.left.and.right", tint: .teal)
                             Toggle("Haptic feedback", isOn: $settings.haptics)
+                                .font(.subheadline.weight(.semibold))
                         }
-                        .navigationTitle("Appearance")
-                    } label: {
-                        settingsRow("Appearance", icon: "circle.lefthalf.filled", tint: .indigo)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 52)
                     }
-                }
-                Section("Routes and navigation") {
-                    NavigationLink {
-                        NavigationSettingsView(settings: navigation, appearance: settings, road: road)
-                    } label: {
-                        settingsRow("Navigation settings", icon: "location.north.circle", tint: .blue)
-                    }
-                    NavigationLink {
-                        RoadIntelligenceSettingsView(settings: navigation, road: road)
-                    } label: {
-                        settingsRow("Road intelligence", icon: "road.lanes", tint: .blue)
-                    }
-                    .accessibilityIdentifier("roadIntelligenceSettings")
-                    NavigationLink {
-                        Form {
-                            Toggle("Avoid highways", isOn: $routes.preferences.avoidHighways)
-                            Toggle("Avoid tolls", isOn: $routes.preferences.avoidTolls)
+
+                    sectionGroup("Routes and navigation") {
+                        NavigationLink {
+                            NavigationSettingsView(settings: navigation, appearance: settings, road: road)
+                        } label: {
+                            dashboardRow("Navigation settings", icon: "location.north.circle.fill", tint: .blue,
+                                         value: Text(navigation.value.startsIn3D ? "3D" : "2D"))
                         }
-                        .navigationTitle("Default route preferences")
-                    } label: {
-                        settingsRow("Default route preferences", icon: "point.topleft.down.to.point.bottomright.curvepath", tint: .teal)
-                    }
-                    NavigationLink {
-                        NavigationSettingsView(settings: navigation, appearance: settings, voiceOnly: true)
-                    } label: {
-                        settingsRow("Voice and audio", icon: "speaker.wave.2", tint: .purple)
-                    }
-                    NavigationLink {
-                        Form {
-                            Picker("Distance units", selection: $settings.units) {
-                                ForEach(DistanceUnits.allCases, id: \.self) { Text($0.title).tag($0) }
+                        Divider().padding(.leading, 56)
+                        NavigationLink {
+                            NavigationSettingsView(settings: navigation, appearance: settings, voiceOnly: true)
+                        } label: {
+                            dashboardRow("Voice and audio", icon: "speaker.wave.2.fill", tint: .purple,
+                                         value: Text(navigation.value.voice.label))
+                        }
+                        Divider().padding(.leading, 56)
+                        NavigationLink {
+                            RoadIntelligenceSettingsView(settings: navigation, road: road)
+                        } label: {
+                            dashboardRow("Road intelligence", icon: "road.lanes", tint: .cyan,
+                                         value: Text(LocalizedStringKey(navigation.road.enabled ? "On" : "Off")))
+                        }
+                        .accessibilityIdentifier("roadIntelligenceSettings")
+                        Divider().padding(.leading, 56)
+                        NavigationLink {
+                            Form {
+                                Toggle("Avoid highways", isOn: $routes.preferences.avoidHighways)
+                                Toggle("Avoid tolls", isOn: $routes.preferences.avoidTolls)
+                                Toggle("Avoid ferries", isOn: $routes.preferences.avoidFerries)
                             }
+                            .navigationTitle("Default route preferences")
+                        } label: {
+                            dashboardRow("Default route preferences", icon: "point.topleft.down.to.point.bottomright.curvepath",
+                                         tint: .teal, value: Text(avoidSummaryText))
                         }
-                        .navigationTitle("Distance units")
-                    } label: {
-                        settingsRow("Distance units", icon: "ruler", tint: .orange)
                     }
-                }
-                Section("Privacy") {
-                    Toggle("Keep route history", isOn: $routes.historyEnabled)
-                    Button("Clear search history", role: .destructive) { library.clearHistory() }
+
+                    sectionGroup("Routing and transit") {
+                        NavigationLink {
+                            AdvancedRoutingSettingsView()
+                        } label: {
+                            dashboardRow("Routing provider", icon: "network", tint: .indigo,
+                                         value: Text(preferredProvider.shortName))
+                        }
+                        Divider().padding(.leading, 56)
+                        HStack(spacing: 12) {
+                            iconBadge("tram.fill", tint: .green)
+                            Text("Public transit")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text("Transitous")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(NovaPalette.positive)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(NovaPalette.positive.opacity(0.14), in: Capsule())
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 52)
+                    }
+
+                    sectionGroup("Privacy") {
+                        HStack(spacing: 12) {
+                            iconBadge("clock.arrow.circlepath", tint: .blue)
+                            Toggle("Keep route history", isOn: $routes.historyEnabled)
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 52)
+                        Divider().padding(.leading, 56)
+                        Button(role: .destructive) {
+                            library.clearHistory()
+                        } label: {
+                            HStack(spacing: 12) {
+                                iconBadge("trash.fill", tint: .red)
+                                Text("Clear search history")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(library.history.isEmpty ? Color.secondary : NovaPalette.critical)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         .disabled(library.history.isEmpty)
+                    }
+
+                    sectionGroup("Advanced") {
+                        NavigationLink {
+                            NavigationDiagnosticsView(log: log, onSimulation: onSimulation)
+                        } label: {
+                            dashboardRow("Diagnostics", icon: "testtube.2", tint: .secondary, value: nil)
+                        }
+                        .accessibilityIdentifier("openDiagnostics")
+                    }
+
                     Text("Saved places and search history stay in this app’s local storage.")
                         .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
                 }
-                Section("Advanced") {
-                    NavigationLink {
-                        AdvancedRoutingSettingsView()
-                    } label: {
-                        settingsRow("Routing provider", icon: "network", tint: .indigo)
-                    }
-                    NavigationLink {
-                        NavigationDiagnosticsView(log: log, onSimulation: onSimulation)
-                    } label: {
-                        settingsRow("Diagnostics", icon: "testtube.2", tint: .secondary)
-                    }
-                    .accessibilityIdentifier("openDiagnostics")
-                }
-                Section("About Nova Maps") {
-                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                       let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-                        LabeledContent("Version", value: "\(version) (\(build))")
-                    }
+                .padding(.horizontal, NovaLayout.gutter)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+            }
+            .accessibilityIdentifier("settingsScroll")
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .fontWeight(.semibold)
                 }
             }
-            .listSectionSpacing(.compact)
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear {
+                preferredProvider = RoutingSettingsStore.preferredProvider()
+            }
         }
         .tint(NovaPalette.accent)
     }
 
-    private func settingsRow(_ title: LocalizedStringKey, icon: String, tint: Color) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            Image(systemName: icon)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 30, height: 30)
-                .background(tint.opacity(0.13), in: Circle())
+    private var avoidSummaryText: LocalizedStringKey {
+        if routes.preferences.avoidHighways || routes.preferences.avoidTolls || routes.preferences.avoidFerries {
+            return "Avoid (active)"
         }
-        .frame(minHeight: 34)
+        return "Off"
+    }
+
+    private var heroHeader: some View {
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(NovaPalette.accentGradient)
+                    .frame(width: 56, height: 56)
+                    .shadow(color: NovaPalette.accent.opacity(0.32), radius: 10, y: 4)
+                Image(systemName: "location.north.fill")
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.white)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text("Nova Maps")
+                        .font(.title3.weight(.bold))
+                    Text("v\(versionText)")
+                        .font(.caption2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(NovaPalette.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(NovaPalette.accent.opacity(0.14), in: Capsule())
+                }
+                Text("MapKit · \(preferredProvider.shortName) · Transitous")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(16)
+        .novaGlassCard(radius: 22)
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Appearance")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+                .padding(.horizontal, 4)
+
+            HStack(spacing: 8) {
+                ForEach(Appearance.allCases, id: \.self) { mode in
+                    let selected = settings.appearance == mode
+                    Button {
+                        NovaHaptics.selection(enabled: settings.haptics)
+                        withAnimation(.snappy(duration: 0.22)) {
+                            settings.appearance = mode
+                        }
+                    } label: {
+                        VStack(spacing: 6) {
+                            appearanceGlyph(mode, selected: selected)
+                            Text(mode.title)
+                                .font(.caption2.weight(selected ? .bold : .semibold))
+                                .foregroundStyle(selected ? NovaPalette.accent : Color.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 4)
+                        .frame(maxWidth: .infinity)
+                        .novaGlassCard(radius: 16, highlighted: selected)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("appearancePicker")
+
+            if settings.appearance == .scheduled {
+                Text("Dark mode runs from 19:00 until 07:00 local time.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private func appearanceGlyph(_ mode: Appearance, selected: Bool) -> some View {
+        let icon: String
+        let tint: Color
+        switch mode {
+        case .system: icon = "circle.lefthalf.filled"; tint = .indigo
+        case .light: icon = "sun.max.fill"; tint = .orange
+        case .dark: icon = "moon.stars.fill"; tint = .purple
+        case .scheduled: icon = "clock.fill"; tint = .blue
+        }
+        return Image(systemName: icon)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(selected ? Color.white : tint)
+            .frame(width: 32, height: 32)
+            .background(selected ? tint : tint.opacity(0.14), in: Circle())
+    }
+
+    private func sectionGroup<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+                .textCase(.uppercase)
+                .padding(.horizontal, 4)
+            VStack(spacing: 0) {
+                content()
+            }
+            .novaGlassCard(radius: 20)
+        }
+    }
+
+    private func dashboardRow(_ title: LocalizedStringKey, icon: String, tint: Color, value: Text?) -> some View {
+        HStack(spacing: 12) {
+            iconBadge(icon, tint: tint)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+            Spacer(minLength: 6)
+            if let value {
+                value
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+    }
+
+    private func iconBadge(_ icon: String, tint: Color) -> some View {
+        Image(systemName: icon)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(tint.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
 
@@ -142,46 +344,68 @@ struct LayersView: View {
     }
 
     private var content: some View {
-        Form {
-            Section("Map style") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 8)], spacing: 8) {
-                    ForEach(MapStyle.allCases, id: \.self) { style in
-                        let selected = settings.style == style
-                        Button {
-                            settings.style = style
-                        } label: {
-                            VStack(spacing: 8) {
-                                Image(systemName: style.symbol).font(.title2)
-                                Text(style.title).font(.caption.weight(.semibold))
-                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                    .font(.caption)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Map style")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                    HStack(spacing: 10) {
+                        ForEach(MapStyle.allCases, id: \.self) { style in
+                            MapStylePreviewCard(style: style, selected: settings.style == style) {
+                                NovaHaptics.selection(enabled: settings.haptics)
+                                withAnimation(.snappy(duration: 0.24)) {
+                                    settings.style = style
+                                }
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(selected ? NovaPalette.accent.opacity(0.12) : NovaPalette.inset,
-                                        in: RoundedRectangle(cornerRadius: NovaLayout.radius))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(style.title))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                        .accessibilityIdentifier("mapStyle.\(style.rawValue)")
                     }
+                    .padding(12)
+                    .novaGlassCard(radius: 20)
                 }
-                .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
-            }
-            Section("Overlays and elevation") {
-                if showsTrafficControl { Toggle("Traffic", isOn: $settings.traffic) }
-                Toggle("Terrain relief", isOn: $settings.terrain)
-                Text("Traffic, relief and 3D imagery depend on Apple Maps coverage.")
-                    .font(.footnote)
-            }
-            if let navigation, navigation.road.camerasEnabled {
-                Section("Road intelligence") {
-                    @Bindable var navigation = navigation
-                    Toggle("Show mapped camera markers", isOn: $navigation.road.showCameraMarkers)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Overlays and elevation")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+                    VStack(spacing: 0) {
+                        if showsTrafficControl {
+                            Toggle("Traffic", isOn: $settings.traffic)
+                                .padding(.horizontal, 14).frame(minHeight: 50)
+                            Divider().padding(.leading, 14)
+                        }
+                        Toggle("Terrain relief", isOn: $settings.terrain)
+                            .padding(.horizontal, 14).frame(minHeight: 50)
+                        if settings.style != .satellite {
+                            Divider().padding(.leading, 14)
+                            Toggle("Points of Interest", isOn: $settings.showPOIs)
+                                .padding(.horizontal, 14).frame(minHeight: 50)
+                        }
+                        if settings.style == .standard {
+                            Divider().padding(.leading, 14)
+                            Toggle("Muted map", isOn: $settings.mutedMap)
+                                .padding(.horizontal, 14).frame(minHeight: 50)
+                        }
+                        if let navigation, navigation.road.camerasEnabled {
+                            @Bindable var navigation = navigation
+                            Divider().padding(.leading, 14)
+                            Toggle("Show mapped camera markers", isOn: $navigation.road.showCameraMarkers)
+                                .padding(.horizontal, 14).frame(minHeight: 50)
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .novaGlassCard(radius: 20)
+
+                    Text("Traffic, relief and 3D imagery depend on Apple Maps coverage.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .padding(NovaLayout.gutter)
         }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
     }
 }
 

@@ -23,64 +23,47 @@ struct RoutePreviewContents: View {
     private var session: RoutePlanningSession { flow.session }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 14) {
             if let selected = session.selected {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(RouteText.duration(selected.duration, locale: locale))
-                            .font(.title2.bold().monospacedDigit())
-                        HStack(spacing: 6) {
-                            if let arrival = selected.arrival {
-                                Text("\(RouteText.clock(arrival, locale: locale)) ETA")
-                            }
-                            if selected.arrival != nil { Text("·") }
-                            Text(units.navigationDistance(meters: selected.distance, locale: locale))
-                        }
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        if selected.isTransit {
-                            transitBadges(selected.transitLegs)
-                        } else if let fallback = selected.providerMetadata.fallbackFrom {
-                            Text("Fallback: \(selected.providerMetadata.provider.shortName) (after \(fallback.shortName))")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer(minLength: 4)
-                    Button(action: startNavigation) {
-                        Text("GO")
-                            .font(.headline.bold())
-                            .padding(.horizontal, 20)
-                            .frame(minHeight: 46)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
-                    .background(NovaPalette.startFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .accessibilityLabel(Text("Start navigation"))
-                    .accessibilityIdentifier("startGuidance")
-                }
-                .padding(.vertical, 4)
-                if selected.isTransit { TransitTimeline(legs: selected.transitLegs) }
-                Divider()
+                // Synchronized horizontal Liquid Glass route cards + persistent green GO button
+                routeCarousel(selected: selected)
 
-                Text("Route options").font(.caption.weight(.bold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-                ForEach(session.alternatives) { route in
-                    alternative(route, selected: selected)
-                }
                 if session.showsLimitedAlternatives {
                     Text("Some alternative sections could not be calculated.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if session.draft.mode == .driving { warnings(selected) }
 
-                ViewThatFits(in: .horizontal) {
-                    HStack { previewActions }
-                    VStack(alignment: .leading, spacing: 0) { previewActions }
+                // Quick action pill bar
+                HStack(spacing: 8) {
+                    previewPill("Preview steps", icon: "list.number", id: "previewRouteSteps") {
+                        flow.screen = .steps
+                    }
+                    previewPill("Edit route", icon: "slider.horizontal.3", id: "editRouteDraft") {
+                        flow.showsDraft = true
+                    }
+                    previewPill("Overview", icon: "arrow.up.left.and.arrow.down.right", id: "fitRouteOnMap") {
+                        session.showOverview()
+                        showMap()
+                    }
                 }
 
                 DisclosureGroup("Route details") { legs(selected) }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .novaGlassCard(radius: 16)
+
                 alongRoute
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .novaGlassCard(radius: 16)
+
                 DisclosureGroup("Save and share itinerary") { transferActions }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .novaGlassCard(radius: 16)
             }
         }
         .sheet(item: $sharePayload) { ActivitySheet(text: $0.text) }
@@ -101,60 +84,181 @@ struct RoutePreviewContents: View {
         }
     }
 
-    private func alternative(_ route: RouteAlternative, selected: RouteAlternative) -> some View {
-        let isSelected = route.id == selected.id
-        return Button {
-            flow.selectAlternative(route.id)
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(RouteText.duration(route.duration, locale: locale)).font(.title2.bold())
-                    Spacer()
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
-                            .accessibilityHidden(true)
+    private func routeCarousel(selected: RouteAlternative) -> some View {
+        let fastest = session.alternatives.map(\.duration).min() ?? selected.duration
+        return VStack(spacing: 10) {
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(session.alternatives) { route in
+                            routeCard(route, selected: selected, fastest: fastest)
+                                .id(route.id)
+                                .frame(width: session.alternatives.count > 1 ? 236 : nil)
+                                .frame(minWidth: 236)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .accessibilityIdentifier("routeCarouselScroll")
+                .onChange(of: selected.id) { _, newID in
+                    withAnimation(.snappy(duration: 0.28)) {
+                        proxy.scrollTo(newID, anchor: .center)
                     }
                 }
+            }
+
+            // Primary full-width vivid green GO / Start navigation button (always immediately hittable)
+            Button(action: startNavigation) {
+                HStack(spacing: 8) {
+                    Image(systemName: "location.north.fill")
+                        .font(.subheadline.weight(.bold))
+                    Text("GO")
+                        .font(.headline.weight(.heavy))
+                    Text("·")
+                        .opacity(0.75)
+                    Text(RouteText.duration(selected.duration, locale: locale))
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                    if let arrival = selected.arrival {
+                        Text("(\(RouteText.clock(arrival, locale: locale)))")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .opacity(0.92)
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(NovaPalette.startGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: NovaPalette.startFill.opacity(0.32), radius: 10, y: 4)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Start navigation"))
+            .accessibilityIdentifier("startGuidance")
+        }
+    }
+
+    private func routeCard(_ route: RouteAlternative, selected: RouteAlternative, fastest: TimeInterval) -> some View {
+        let isSelected = route.id == selected.id
+        let isFastest = route.duration <= fastest + 30
+        return Button {
+            NovaHaptics.selection()
+            withAnimation(.snappy(duration: 0.24)) {
+                flow.selectAlternative(route.id)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 6) {
+                    Text(RouteText.duration(route.duration, locale: locale))
+                        .font(.title2.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.primary)
+
+                    if isFastest && session.alternatives.count > 1 {
+                        Text("Fastest")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(NovaPalette.startFill, in: Capsule())
+                    } else if !isSelected {
+                        let delta = route.duration - selected.duration
+                        if abs(delta) >= 60 {
+                            let diff = RouteText.duration(abs(delta), locale: locale)
+                            Text(delta > 0 ? "+\(diff)" : "-\(diff)")
+                                .font(.caption2.weight(.bold).monospacedDigit())
+                                .foregroundStyle(delta > 0 ? Color.secondary : NovaPalette.positive)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(NovaPalette.inset, in: Capsule())
+                        }
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(isSelected ? NovaPalette.accent : Color.secondary.opacity(0.35))
+                        .accessibilityHidden(true)
+                }
+
+                HStack(spacing: 6) {
+                    if let arrival = route.arrival {
+                        let time = Calendar.current.isDateInToday(arrival)
+                            ? RouteText.clock(arrival, locale: locale)
+                            : RouteText.date(arrival, locale: locale)
+                        Text("\(time) ETA")
+                    }
+                    Text("·")
+                    Text(units.navigationDistance(meters: route.distance, locale: locale))
+                }
+                .font(.subheadline.weight(.medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+
                 if route.isTransit {
                     transitBadges(route.transitLegs)
                 } else if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
-                    Text(title).font(.subheadline.weight(.semibold))
+                    Text(title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .lineLimit(1)
                 }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 9) { distanceAndArrival(route) }
-                    VStack(alignment: .leading, spacing: 2) { distanceAndArrival(route) }
-                }
-                if !isSelected {
-                    let delta = route.duration - selected.duration
-                    let difference = RouteText.duration(abs(delta), locale: locale)
-                    if abs(delta) < 60 {
-                        Text("Within one minute of the selected route").font(.caption)
-                    } else if delta > 0 {
-                        Text("\(difference) slower").font(.caption)
-                    } else {
-                        Text("\(difference) faster").font(.caption)
+
+                // Real route metadata chips (tolls, highways, fallback)
+                HStack(spacing: 6) {
+                    if session.draft.mode == .driving {
+                        if route.tolls == .present {
+                            metaBadge("Tolls", icon: "banknote", tint: .orange)
+                        } else if route.tolls == .absent {
+                            metaBadge("No tolls", icon: "checkmark.shield", tint: .green)
+                        }
+                        if route.highways == .present {
+                            metaBadge("Highways", icon: "road.lanes", tint: NovaPalette.accent)
+                        }
+                    }
+                    if route.providerMetadata.fallbackFrom != nil {
+                        metaBadge(LocalizedStringKey(route.providerMetadata.provider.shortName),
+                                  icon: "arrow.triangle.branch", tint: .secondary)
                     }
                 }
-                if session.draft.mode == .driving {
-                    Text(route.tolls.label).font(.caption)
-                }
-                ForEach(route.notices, id: \.self) { notice in
-                    Label(notice, systemImage: "exclamationmark.triangle").font(.caption)
-                        .foregroundStyle(.primary)
-                }
             }
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 12)
-            .padding(.vertical, 6)
-            .overlay(alignment: .leading) {
-                Capsule().fill(isSelected ? NovaPalette.accent : NovaPalette.inset).frame(width: 3)
-            }
-            .foregroundStyle(.primary)
+            .novaGlassCard(radius: 20, highlighted: isSelected)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("routeAlternative")
+    }
+
+    private func metaBadge(_ title: LocalizedStringKey, icon: String, tint: Color) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: icon).font(.caption2.weight(.bold))
+            Text(title).font(.caption2.weight(.semibold))
+        }
+        .foregroundStyle(tint)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .background(tint.opacity(0.12), in: Capsule())
+    }
+
+    private func previewPill(_ title: LocalizedStringKey, icon: String, id: String,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(NovaPalette.accent)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, minHeight: 40)
+            .padding(.horizontal, 8)
+            .novaGlassCard(radius: 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 
     @ViewBuilder
@@ -184,18 +288,6 @@ struct RoutePreviewContents: View {
     }
 
     @ViewBuilder
-    private func distanceAndArrival(_ route: RouteAlternative) -> some View {
-        Text(units.navigationDistance(meters: route.distance, locale: locale))
-            .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-        if let arrival = route.arrival {
-            let time = Calendar.current.isDateInToday(arrival)
-                ? RouteText.clock(arrival, locale: locale) : RouteText.date(arrival, locale: locale)
-            Label("Estimated arrival \(time)", systemImage: "clock")
-                .font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
     private func warnings(_ route: RouteAlternative) -> some View {
         if session.draft.preferences.avoidHighways && route.highways == .present {
             NovaNotice(title: "This route still uses highways.", icon: "exclamationmark.triangle", tone: .warning)
@@ -203,21 +295,6 @@ struct RoutePreviewContents: View {
         if session.draft.preferences.avoidTolls && route.tolls == .present {
             NovaNotice(title: "This route still has tolls.", icon: "exclamationmark.triangle", tone: .warning)
         }
-    }
-
-    @ViewBuilder
-    private var previewActions: some View {
-        Button("Fit route on map", systemImage: "arrow.up.left.and.arrow.down.right") {
-            session.showOverview()
-            showMap()
-        }
-        .frame(minHeight: 44)
-        Button("Preview steps", systemImage: "list.number") { flow.screen = .steps }
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("previewRouteSteps")
-        Button("Edit route", systemImage: "slider.horizontal.3") { flow.showsDraft = true }
-            .frame(minHeight: 44)
-            .accessibilityIdentifier("editRouteDraft")
     }
 
     private func legs(_ route: RouteAlternative) -> some View {
@@ -238,8 +315,9 @@ struct RoutePreviewContents: View {
                     }
                 }
             }
-            Text("Travel times are estimates.").font(.footnote).foregroundStyle(.secondary)
+            Text("Times are estimates based on Apple’s travel durations.").font(.footnote).foregroundStyle(.secondary)
         }
+        .padding(.top, 6)
     }
 
     private var alongRoute: some View {
@@ -256,17 +334,25 @@ struct RoutePreviewContents: View {
                     }
                 }
             } label: {
-                Label("Find along route", systemImage: "magnifyingglass").frame(minHeight: 44)
+                HStack {
+                    Label("Find along route", systemImage: "magnifyingglass")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(minHeight: 36)
             }
 
             if flow.along.status == .loading { ProgressView("Searching along the route") }
-            if flow.along.status == .unavailable { Text("Search along the route is unavailable.") }
-            if flow.along.status == .partial { Text("Some search areas were unavailable.") }
+            if flow.along.status == .unavailable { Text("Search along the route is unavailable.").font(.footnote) }
+            if flow.along.status == .partial { Text("Some search areas were unavailable.").font(.footnote) }
             if flow.along.status != .idle && flow.along.status != .loading {
                 Text("Search covers sampled areas. Distance is measured from the route line.")
                     .font(.footnote).foregroundStyle(.secondary)
                 if flow.along.results.isEmpty && flow.along.status == .found {
-                    Text("No matching places in the sampled areas.")
+                    Text("No matching places in the sampled areas.").font(.footnote)
                 }
             }
             ForEach(flow.along.results) { result in
@@ -317,6 +403,7 @@ struct RoutePreviewContents: View {
                 }
             }
         }
+        .padding(.top, 6)
     }
 
     private func appleLink(includeCurrent: Bool) -> AppleMapsHandoff.Link? {
@@ -345,37 +432,53 @@ struct RouteManeuversView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             ForEach(route.legs) { leg in
-                Text(RouteText.legTitle(leg.index, in: waypoints)).font(.headline).accessibilityAddTraits(.isHeader)
+                Text(RouteText.legTitle(leg.index, in: waypoints))
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
                 ForEach(leg.option.notices, id: \.self) { notice in
                     Label(notice, systemImage: "exclamationmark.triangle").font(.footnote)
                 }
                 if !leg.option.steps.contains(where: \.hasInstruction) {
                     Text("Apple Maps provided no maneuvers for this section.").font(.footnote)
                 }
-                ForEach(leg.option.steps.filter(\.hasInstruction)) { step in
-                    if step.geometry.isEmpty {
-                        stepLabel(step)
-                    } else {
-                        Button { focus(step) } label: {
+                VStack(spacing: 0) {
+                    let visibleSteps = leg.option.steps.filter(\.hasInstruction)
+                    ForEach(visibleSteps) { step in
+                        if step.geometry.isEmpty {
                             stepLabel(step)
+                        } else {
+                            Button { focus(step) } label: { stepLabel(step) }
+                                .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
+                        if step.id != visibleSteps.last?.id {
+                            Divider().padding(.leading, 50)
+                        }
                     }
                 }
+                .padding(.horizontal, 10)
+                .novaGlassCard(radius: 18)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func stepLabel(_ step: RouteManeuver) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: maneuverSymbol(for: step))
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(NovaPalette.accent)
+                .frame(width: 30, height: 30)
+                .background(NovaPalette.accent.opacity(0.12), in: Circle())
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(step.presentationInstruction).font(.subheadline.bold())
-                Text(units.navigationDistance(meters: step.distance, locale: locale)).font(.caption)
+                Text(step.presentationInstruction).font(.subheadline.weight(.semibold))
+                Text(units.navigationDistance(meters: step.distance, locale: locale))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if let notice = step.notice, !notice.isEmpty {
-                    Text(notice).font(.caption)
+                    Text(notice).font(.caption).foregroundStyle(.secondary)
                 }
                 if let lanes = step.lanes {
                     LaneGuidanceView(guidance: lanes)
@@ -383,13 +486,31 @@ struct RouteManeuversView: View {
             }
             Spacer(minLength: 0)
             if !step.geometry.isEmpty {
-                Image(systemName: "scope").accessibilityHidden(true)
+                Image(systemName: "scope").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true)
             }
         }
-        .frame(minHeight: 44)
-        .padding(8)
-        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.vertical, 10)
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private func maneuverSymbol(for step: RouteManeuver) -> String {
+        switch step.structuredKind {
+        case .depart, .straight: "arrow.up"
+        case .left, .sharpLeft: "arrow.turn.up.left"
+        case .right, .sharpRight: "arrow.turn.up.right"
+        case .slightLeft, .keepLeft: "arrow.up.left"
+        case .slightRight, .keepRight: "arrow.up.right"
+        case .merge: "arrow.merge"
+        case .rampOn, .rampOff, .exit: "arrow.up.right.square"
+        case .uTurn: "arrow.uturn.down"
+        case .roundaboutEnter, .roundaboutExit: "arrow.triangle.2.circlepath"
+        case .ferry: "ferry.fill"
+        case .waypoint: "flag"
+        case .destination: "flag.checkered"
+        case nil: "arrow.turn.up.right"
+        }
     }
 }
 
