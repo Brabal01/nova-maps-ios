@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0 build 10 — V5.2 Route Rendering, Premium UI 2.0, Performance & Stability Overhaul (`feature/v5-2-route-rendering-premium-ui-performance`)
+
+- **P0 Route Rendering Fix:** Fixed synchronous MapKit overlay renderer lookup failure in `RouteOverlayManager.reconcilePaths` where `lines` was updated after `map.addOverlays(...)`, causing `mapView(_:rendererFor:)` to fall back to an empty `MKOverlayRenderer` and draw invisible routes during planning and navigation.
+- **Route Rendering Engine 2.0:** Added O(1) `[ObjectIdentifier: DrawnLine]` overlay registry populated before `addOverlays`, live `MKMapView.overlays` desync detection & auto-repair, deterministic z-ordering (alternatives < active < traveled), distinct emerald/teal `.cycling` style, satellite/hybrid contrast casings, invalid-geometry sanitization, and `RouteRenderDiagnostics` exposed in `NavigationDiagnosticsView` and anonymized `NavigationEventLog` exports.
+- **Premium UI 2.0:** Full-bleed MapKit with dynamic `layoutMargins`, Liquid Glass design system (`novaGlassSheet`, `novaGlassPill`, `novaGlassCircle`, `novaGlassCard`, `NovaPressButtonStyle`, `NovaHaptics`), hybrid Explorer with top category strip and floating `FloatingLayersPanel` (visual Standard/Satellite/Hybrid cards + real POI/Muted toggles), rebuilt `SavedPlacesView` (Home/Work shortcuts, search/filter/sort, `MKMapSnapshotter` thumbnails, List/Map toggle), rebuilt `PlaceDetailView`, `RoutePlannerPanel` + peeking horizontal route carousel + clickable ETA map bubbles (`RouteBubbleAnnotationView`), adaptive `NavigationScreen` honoring dynamic safe area insets for classic notched iPhones and Dynamic Island with distinct driving/walking/cycling/transit visuals and expandable drawer, rebuilt `NavigationStopEditor`, `RouteWaypointEditor`, and Nova Dashboard `SettingsView`.
+- **Performance Engine:** Conditional `TimelineView` in `AppearanceHost` (only when `.scheduled`), cached static `fullRoutePaths` per `routeID` in `NavigationScreen`, allocation-free candidate iteration in `RouteGeometryIndex.match`, duplicate text-query deduplication in `SearchEngine`, and `OSSignposter` hooks in `Diagnostics`.
+- **Testing & V6 Readiness:** Added `RouteRenderingAndPerformanceTests` (P0 synchronous renderer regression, desync repair, z-order, invalid geometry, and `XCTClockMetric`/`XCTMemoryMetric` benchmarks), iPhone 14 (non-Dynamic Island) primary CI simulator targeting, Light/Dark UI screenshot captures, `liveMap` overlay visibility UI assertions, and `docs/V6_GOOGLE_PLACES_READINESS.md`.
+
 ## V5.1
 
 1.3.2 (9) introduces adaptive explorer and navigation layouts, a pinned travel-mode selector, revised search and place actions, transit timelines, map style tiles and dedicated active-travel guidance.

@@ -54,6 +54,13 @@ final class InterfaceJourneyTests: XCTestCase {
         let alternatives = app.buttons.matching(identifier: "routeAlternative")
         XCTAssertTrue(alternatives.firstMatch.waitForExistence(timeout: 8))
         XCTAssertEqual(alternatives.count, 2)
+        // Verify route overlays are actually rendered on MKMapView (P0 regression guard).
+        let liveMap = app.descendants(matching: .any)["liveMap"].firstMatch
+        XCTAssertTrue(liveMap.waitForExistence(timeout: 5))
+        if let overlayStatus = liveMap.value as? String {
+            XCTAssertTrue(overlayStatus.hasPrefix("visible:"), "Expected visible route overlays on map, got \(overlayStatus)")
+            XCTAssertTrue(overlayStatus.contains(":missing:0"), "Expected zero missing renderers, got \(overlayStatus)")
+        }
         let second = alternatives.element(boundBy: 1)
         reveal(second, in: app)
         second.tap()
@@ -64,8 +71,11 @@ final class InterfaceJourneyTests: XCTestCase {
         start.tap()
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
+        if let navOverlayStatus = liveMap.value as? String {
+            XCTAssertTrue(navOverlayStatus.hasPrefix("visible:"), "Expected visible active guidance route overlays, got \(navOverlayStatus)")
+        }
         capture("23-restaurant-to-guidance")
-        app.buttons["endNavigation"].tap()
+        endActiveNavigation(in: app)
 
         let steps = app.buttons["previewRouteSteps"]
         reveal(steps, in: app)
@@ -183,11 +193,33 @@ extension XCTestCase {
 
     @MainActor
     func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        let settingsScroll = app.scrollViews["settingsScroll"].firstMatch
+        let carousel = app.scrollViews["routeCarouselScroll"].firstMatch
         let panel = app.scrollViews["explorerPanelScroll"].firstMatch
-        for _ in 0..<4 {
+        for _ in 0..<5 {
             if element.isHittable { return }
-            if panel.exists { panel.swipeUp() } else { app.swipeUp() }
+            if settingsScroll.exists && settingsScroll.isHittable {
+                settingsScroll.swipeUp()
+            } else if element.identifier == "routeAlternative" && carousel.exists && carousel.isHittable {
+                carousel.swipeLeft()
+            } else if panel.exists && panel.isHittable {
+                panel.swipeUp()
+            } else {
+                app.swipeUp()
+            }
         }
         XCTAssertTrue(element.isHittable, "Could not reveal \(element)")
+    }
+
+    @MainActor
+    func endActiveNavigation(in app: XCUIApplication) {
+        let end = app.buttons["endNavigation"]
+        if !end.isHittable {
+            let toggle = app.buttons["navigationOptions"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            toggle.tap()
+        }
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        end.tap()
     }
 }

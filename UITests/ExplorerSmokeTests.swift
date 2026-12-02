@@ -28,9 +28,6 @@ final class ExplorerSmokeTests: XCTestCase {
         search.tap()
         search.typeText("49.5938, 17.2509\n")
         XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 5))
-        let disclosure = app.buttons["Place information"].firstMatch
-        reveal(disclosure, in: app)
-        disclosure.tap()
         let measure = app.buttons["startMeasurement"]
         reveal(measure, in: app)
         measure.tap()
@@ -70,5 +67,33 @@ final class ExplorerSmokeTests: XCTestCase {
         let app = launchNova(arguments: ["-map.appearance", "dark"])
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 10))
         capture("14-dark-explorer")
+    }
+
+    @MainActor
+    func testFloatingLayersAndSavedPlacesCaptures() {
+        let app = launchNova()
+        let layers = app.buttons["mapLayersButton"]
+        XCTAssertTrue(layers.waitForExistence(timeout: 10))
+        layers.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["floatingLayersPanel"].firstMatch.waitForExistence(timeout: 5))
+        capture("37-floating-layers")
+        app.buttons["Done"].firstMatch.tap()
+
+        let saved = app.buttons["openSavedPlaces"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 5))
+        saved.tap()
+        XCTAssertTrue(app.navigationBars["Saved places"].waitForExistence(timeout: 5))
+        capture("38-saved-places")
+        app.buttons["Done"].firstMatch.tap()
+    }
+
+    @MainActor
+    func testDarkSettingsDashboard() {
+        let app = launchNova(arguments: ["-map.appearance", "dark"])
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        capture("39-dark-settings")
     }
 }

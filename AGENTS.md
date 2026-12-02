@@ -1,5 +1,7 @@
 # Nova Maps agent guide
 
+- V5.2 Route Rendering, Premium UI 2.0, Performance & Stability lives on `feature/v5-2-route-rendering-premium-ui-performance` (branched from `feature/v5-1-pure-ui-redesign` at `1d5be07`). Review [HANDOVER.md](HANDOVER.md), [docs/V5_1_UI_REDESIGN.md](docs/V5_1_UI_REDESIGN.md), [docs/V6_GOOGLE_PLACES_READINESS.md](docs/V6_GOOGLE_PLACES_READINESS.md), [docs/ROUTING_ARCHITECTURE.md](docs/ROUTING_ARCHITECTURE.md), and [docs/UI_STATE_MATRIX.md](docs/UI_STATE_MATRIX.md) before changing routing, navigation, rendering, or UI.
+
 ## V5.1
 
 V5.1 interface work uses `feature/v5-1-pure-ui-redesign`. Read [the V5.1 review](docs/V5_1_UI_REDESIGN.md) before changing a map viewport or panel.

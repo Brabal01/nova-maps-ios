@@ -1,5 +1,13 @@
 # Project status
 
+## V5.2 Route Rendering, Premium UI 2.0, Performance & Stability (`1.4.0` build `10`, In Verification)
+
+`feature/v5-2-route-rendering-premium-ui-performance` branches from V5.1 (`1d5be07`). It fixes the P0 invisible-route bug (`RouteOverlayManager` synchronous registration before `map.addOverlays`), delivers Route Rendering Engine 2.0 with `RouteRenderDiagnostics` and regression/performance tests (`RouteRenderingAndPerformanceTests`), harmonizes Premium UI 2.0 across all screens (full-bleed Liquid Glass, interactive ETA map bubbles, floating Layers panel, rebuilt Saved Places, Place Detail, Route Carousel, adaptive Navigation HUD for classic notched iPhones & Dynamic Island, Nova Settings Dashboard), applies Performance Engine optimizations, and documents V6 Google Places readiness (`docs/V6_GOOGLE_PLACES_READINESS.md`).
+
+- **Local Windows checks:** Localization parity verified (510 unique keys in both EN and CS, 0 duplicates, 0 diffs).
+- **GitHub Actions CI (Xcode 27.2, iPhone 14 primary simulator):** Pending / triggered on push to `feature/v5-2-route-rendering-premium-ui-performance`.
+- **Physical iPhone checks:** Pending SideStore / LiveContainer installation of `NovaMaps-v1.4.0-SideStore.ipa` and live driving/walking/cycling/transit verification (specifically confirming visible blue driving, dashed walking, emerald cycling, and colored transit route lines on device).
+
 ## V5.1
 
 V5.1 candidate on `feature/v5-1-pure-ui-redesign`. See [the redesign review](V5_1_UI_REDESIGN.md) for baseline evidence, implementation and open device checks.

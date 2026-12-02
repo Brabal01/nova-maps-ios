@@ -21,18 +21,19 @@ final class RedesignJourneyTests: XCTestCase {
 
     func testLayersAndForegroundRoundTrip() {
         let app = launchNova()
-        app.buttons["Map controls"].tap()
-        app.buttons["Map layers"].tap()
+        let layers = app.buttons["mapLayersButton"]
+        XCTAssertTrue(layers.waitForExistence(timeout: 8))
+        layers.tap()
         let hybrid = app.buttons["mapStyle.hybrid"]
         XCTAssertTrue(hybrid.waitForExistence(timeout: 5))
         hybrid.tap()
         XCTAssertTrue(hybrid.isSelected)
-        capture("40-map-layers")
+        capture("41-map-layers")
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(hybrid.waitForExistence(timeout: 5))
         app.buttons["mapStyle.standard"].tap()
-        app.buttons["Done"].tap()
+        app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))
     }
 
@@ -50,13 +51,13 @@ final class RedesignJourneyTests: XCTestCase {
             XCTAssertTrue(start.waitForExistence(timeout: 8))
             reveal(start, in: app)
             XCTAssertTrue(picker.isHittable)
-            capture(mode == "transit" ? "41-transit-planning" : "42-cycling-preview")
+            capture(mode == "transit" ? "42-transit-planning" : "43-cycling-preview")
             start.tap()
             let surface = mode == "transit" ? "transitNavigationCard" : "navigationInstruction"
             XCTAssertTrue(app.descendants(matching: .any)[surface].firstMatch.waitForExistence(timeout: 10))
             XCTAssertFalse(app.descendants(matching: .any)["navigationSpeed"].firstMatch.exists)
-            capture(mode == "transit" ? "43-transit-navigation" : "44-cycling-navigation")
-            app.buttons["endNavigation"].tap()
+            capture(mode == "transit" ? "44-transit-navigation" : "45-cycling-navigation")
+            endActiveNavigation(in: app)
         }
     }
 
@@ -70,6 +71,7 @@ final class RedesignJourneyTests: XCTestCase {
         reveal(start, in: app)
         start.tap()
         XCTAssertTrue(app.descendants(matching: .any)["navigationLaneGuidance"].firstMatch.waitForExistence(timeout: 10))
-        capture("45-roundabout-sign-and-lanes")
+        capture("46-roundabout-sign-and-lanes")
+        endActiveNavigation(in: app)
     }
 }

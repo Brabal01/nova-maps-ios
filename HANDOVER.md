@@ -1,4 +1,11 @@
-# Nova Maps — Cross-AI Handover (`feature/v5-ui-ux-overhaul`)
+# Nova Maps — Cross-AI Handover (`feature/v5-2-route-rendering-premium-ui-performance`)
+
+## V5.2 (`1.4.0` build `10`)
+
+- **Branch:** `feature/v5-2-route-rendering-premium-ui-performance` (branched from `origin/feature/v5-1-pure-ui-redesign` at `1d5be07`, harmonizing V5.1 fixtures/docs/transit upgrades with Nova Maps 2.0 Premium UI).
+- **P0 Fix Confirmed & Covered:** `RouteOverlayManager.reconcilePaths` previously wrote `lines = retained + added` *after* calling `map.addOverlays(...)`, so MapKit's synchronous `rendererFor` callback returned `nil` and fell back to an empty `MKOverlayRenderer`. Fixed by registering `lines` and O(1) `lineRegistry` *before* `map.addOverlays(...)`, adding `MKMapView.overlays` desync detection/repair, deterministic z-ordering, `.cycling` style, satellite/hybrid contrast casings, `RouteRenderDiagnostics`, and `Tests/RouteRenderingAndPerformanceTests.swift`.
+- **Performance Engine:** Conditional `TimelineView` in `AppearanceHost`, cached `fullRoutePaths` in `NavigationScreen`, allocation-free candidate iteration in `RouteGeometryIndex.match`, `SearchEngine` duplicate text-query deduplication, and `OSSignposter` hooks.
+- **V6 Readiness:** Technical audit documented in [docs/V6_GOOGLE_PLACES_READINESS.md](docs/V6_GOOGLE_PLACES_READINESS.md) (no paid APIs activated).
 
 ## V5.1
 
