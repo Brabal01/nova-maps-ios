@@ -20,6 +20,7 @@ struct MapCanvas: UIViewRepresentable {
     var onRouteTap: (UUID) -> Void
     var onRoutePlaceTap: (UUID) -> Void
     var onManualMapMove: () -> Void
+    var onViewportSettled: ((MKCoordinateRegion, Bool) -> Void)?
     var navigationActive = false
     var forceTraffic = true
     var navigationFrame: NavigationCameraFrame?
@@ -138,6 +139,7 @@ struct MapCanvas: UIViewRepresentable {
         let searchMarkers = SearchMapMarkers()
         let navigationCamera = NavigationCameraController()
         private var viewportTask: Task<Void, Never>?
+        private var manualViewportPending = false
         private var navigationGestures = Set<ObjectIdentifier>()
         private var lastRouteCamera: UUID?
         private var selectionID: UUID?
@@ -175,9 +177,18 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         private func manualMove() {
+            manualViewportPending = true
             viewportTask?.cancel()
             parent.engine.stopFocusingSelection()
             parent.onManualMapMove()
+        }
+
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            guard !parent.navigationActive, let settled = parent.onViewportSettled else { return }
+            let manual = manualViewportPending
+            manualViewportPending = false
+            let region = mapView.region
+            Task { @MainActor in settled(region, manual) }
         }
 
         func viewportChanged(on map: MKMapView) {

@@ -15,32 +15,53 @@ struct SettingsView: View {
                     NavigationLink {
                         LayersView(settings: settings, embedded: true)
                     } label: {
-                        Label("Map layers", systemImage: "square.2.layers.3d")
+                        settingsRow("Map layers", icon: "square.3.layers.3d", tint: .blue)
                     }
-                    Picker("Appearance", selection: $settings.appearance) {
-                        ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                    NavigationLink {
+                        Form {
+                            Picker("Appearance", selection: $settings.appearance) {
+                                ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                            .accessibilityIdentifier("appearancePicker")
+                            if settings.appearance == .scheduled {
+                                Text("Dark mode runs from 19:00 until 07:00 local time.").font(.footnote)
+                            }
+                            Toggle("Haptic feedback", isOn: $settings.haptics)
+                        }
+                        .navigationTitle("Appearance")
+                    } label: {
+                        settingsRow("Appearance", icon: "circle.lefthalf.filled", tint: .indigo)
                     }
-                    .accessibilityIdentifier("appearancePicker")
-                    if settings.appearance == .scheduled {
-                        Text("Dark mode runs from 19:00 until 07:00 local time.").font(.footnote)
-                    }
-                    Picker("Distance units", selection: $settings.units) {
-                        ForEach(DistanceUnits.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    Toggle("Haptic feedback", isOn: $settings.haptics)
                 }
                 Section("Routes and navigation") {
                     NavigationLink {
                         NavigationSettingsView(settings: navigation, appearance: settings)
                     } label: {
-                        Label("Navigation settings", systemImage: "location.north.circle")
+                        settingsRow("Navigation settings", icon: "location.north.circle", tint: .blue)
                     }
-                    NavigationLink("Default route preferences") {
+                    NavigationLink {
                         Form {
                             Toggle("Avoid highways", isOn: $routes.preferences.avoidHighways)
                             Toggle("Avoid tolls", isOn: $routes.preferences.avoidTolls)
                         }
                         .navigationTitle("Default route preferences")
+                    } label: {
+                        settingsRow("Default route preferences", icon: "point.topleft.down.to.point.bottomright.curvepath", tint: .teal)
+                    }
+                    NavigationLink {
+                        NavigationSettingsView(settings: navigation, appearance: settings, voiceOnly: true)
+                    } label: {
+                        settingsRow("Voice and audio", icon: "speaker.wave.2", tint: .purple)
+                    }
+                    NavigationLink {
+                        Form {
+                            Picker("Distance units", selection: $settings.units) {
+                                ForEach(DistanceUnits.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }
+                        }
+                        .navigationTitle("Distance units")
+                    } label: {
+                        settingsRow("Distance units", icon: "ruler", tint: .orange)
                     }
                 }
                 Section("Privacy") {
@@ -56,7 +77,7 @@ struct SettingsView: View {
                         LabeledContent("Version", value: "\(version) (\(build))")
                     }
                     #if DEBUG
-                    NavigationLink("Diagnostics") {
+                    NavigationLink {
                         Form {
                             Section("Navigation simulation") {
                                 Button("Simulate driving") { onSimulation(.driving) }
@@ -66,6 +87,8 @@ struct SettingsView: View {
                             }
                         }
                         .navigationTitle("Diagnostics")
+                    } label: {
+                        settingsRow("Diagnostics", icon: "testtube.2", tint: .secondary)
                     }
                     .accessibilityIdentifier("openDiagnostics")
                     #endif
@@ -75,6 +98,19 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(NovaPalette.accent)
+    }
+
+    private func settingsRow(_ title: LocalizedStringKey, icon: String, tint: Color) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 30, height: 30)
+                .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
+        }
+        .frame(minHeight: 34)
     }
 }
 

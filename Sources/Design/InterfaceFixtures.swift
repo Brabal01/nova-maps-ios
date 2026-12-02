@@ -6,6 +6,9 @@ import MapKit
 @MainActor
 enum InterfaceFixtures {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--nova-uitest-fixtures")
+    static var cityViewportEnabled: Bool {
+        enabled || ProcessInfo.processInfo.arguments.contains("--nova-uitest-apple-search")
+    }
     static let defaults = UserDefaults(suiteName: "cz.novamaps.ios.ui-fixtures") ?? .standard
     static let region = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 49.594, longitude: 17.251),
@@ -24,6 +27,21 @@ enum InterfaceFixtures {
                     throw NSError(domain: MKError.errorDomain, code: Int(MKError.Code.serverFailure.rawValue))
                 }
                 if value == "fixture-empty" { return [] }
+            }
+            if case .category(.restaurants) = query {
+                if inVisibleRegion {
+                    return [
+                        place("Fixture Area Bistro", latitude: region.center.latitude,
+                              longitude: region.center.longitude, category: .restaurant),
+                        place("Fixture Area Kitchen", latitude: region.center.latitude - 0.0015,
+                              longitude: region.center.longitude + 0.0018, category: .restaurant)
+                    ].compactMap { $0 }
+                }
+                return [
+                    place("Fixture Bistro", latitude: 49.5931, longitude: 17.2488, category: .restaurant),
+                    place("Fixture Kitchen", latitude: 49.5962, longitude: 17.2557, category: .restaurant),
+                    place("Fixture Dining", latitude: 49.5918, longitude: 17.2573, category: .restaurant)
+                ].compactMap { $0 }
             }
             return [
                 place("Fixture Café", latitude: 49.5931, longitude: 17.2488, category: .restaurant),

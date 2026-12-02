@@ -42,9 +42,10 @@ final class SearchMapMarkers {
             ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: Self.reuseID)
         view.annotation = annotation
         let isSelected = selection == annotation.place.id
-        view.markerTintColor = isSelected ? NovaPalette.route : .systemGray
+        view.markerTintColor = annotation.place.category?.markerTint ?? (isSelected ? NovaPalette.route : .systemGray)
         view.glyphImage = UIImage(systemName: annotation.place.symbol)
         view.displayPriority = isSelected ? .required : .defaultHigh
+        view.collisionMode = .circle
         view.clusteringIdentifier = isSelected ? nil : "nova-search"
         view.titleVisibility = isSelected ? .visible : .adaptive
         view.isAccessibilityElement = true

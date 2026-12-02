@@ -337,3 +337,10 @@
 "TEST FIXTURE" = "TESTOVACÍ DATA";
 "Next stop %@ · %@" = "Další zastávka %@ · %@";
 "Compass heading" = "Směr kompasu";
+
+"Search Maps" = "Hledat v mapách";
+"Close search" = "Zavřít hledání";
+"Cafés" = "Kavárny";
+"Search scope" = "Oblast hledání";
+"Call" = "Zavolat";
+"Voice and audio" = "Hlas a zvuk";

@@ -32,17 +32,28 @@ struct RoutePreviewContents: View {
                             .novaHitTarget()
                     }
                 } else {
-                    Button(action: startNavigation) {
-                        Label("Start navigation", systemImage: "location.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(RouteText.duration(selected.duration, locale: locale)).font(.title2.bold().monospacedDigit())
+                            Text(units.format(meters: selected.distance, locale: locale))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        Button(action: startNavigation) {
+                            Label("Start navigation", systemImage: "location.fill")
+                                .font(.headline)
+                                .padding(.horizontal, 15)
+                                .frame(minHeight: 48)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.white)
+                        .background(NovaPalette.startFill, in: RoundedRectangle(cornerRadius: 17))
+                        .accessibilityIdentifier("startGuidance")
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
-                    .background(NovaPalette.startFill, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
-                    .accessibilityIdentifier("startGuidance")
+                    .padding(11)
+                    .background(NovaPalette.startFill.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
                 }
-                Text("Route options").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Text("Route options").font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
                 ForEach(session.alternatives) { route in
                     alternative(route, selected: selected)
                 }
@@ -97,9 +108,9 @@ struct RoutePreviewContents: View {
                 if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
                     Text(title).font(.subheadline.weight(.semibold))
                 }
-                Text(units.format(meters: route.distance, locale: locale)).font(.subheadline.monospacedDigit())
-                if let arrival = route.arrival {
-                    Text("Estimated arrival \(RouteText.date(arrival, locale: locale))").font(.subheadline)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 9) { distanceAndArrival(route) }
+                    VStack(alignment: .leading, spacing: 2) { distanceAndArrival(route) }
                 }
                 if !isSelected {
                     let delta = route.duration - selected.duration
@@ -124,17 +135,24 @@ struct RoutePreviewContents: View {
             .padding(12)
             .background(isSelected ? NovaPalette.accent.opacity(0.10) : NovaPalette.inset,
                         in: RoundedRectangle(cornerRadius: NovaLayout.radius))
-            .overlay {
-                if isSelected {
-                    RoundedRectangle(cornerRadius: 14).strokeBorder(.blue.opacity(0.55), lineWidth: 1)
-                }
-            }
             .foregroundStyle(.primary)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("routeAlternative")
+    }
+
+    @ViewBuilder
+    private func distanceAndArrival(_ route: RouteAlternative) -> some View {
+        Text(units.format(meters: route.distance, locale: locale))
+            .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+        if let arrival = route.arrival {
+            let time = Calendar.current.isDateInToday(arrival)
+                ? RouteText.clock(arrival, locale: locale) : RouteText.date(arrival, locale: locale)
+            Label("Estimated arrival \(time)", systemImage: "clock")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder

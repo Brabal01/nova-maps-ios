@@ -63,7 +63,7 @@ struct PlaceDetailView: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(selection.title)
-                .font(.title2.bold())
+                .font(.title.weight(.bold))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("placeTitle")
             if let category = selection.item.flatMap({ item in
@@ -71,9 +71,14 @@ struct PlaceDetailView: View {
                     category.mapKitCategories.contains { $0 == item.pointOfInterestCategory }
                 }
             }) {
-                Label(category.title, systemImage: category.symbol).font(.subheadline)
+                Label {
+                    Text(category.title)
+                } icon: {
+                    Image(systemName: category.symbol).foregroundStyle(Color(uiColor: category.markerTint))
+                }
+                .font(.subheadline.weight(.semibold))
             }
-            if let address = selection.item?.placemark.title, !address.isEmpty {
+            if let item = selection.item, let address = PlaceResult.shortAddress(of: item), !address.isEmpty {
                 Text(address).font(.subheadline).foregroundStyle(.secondary)
             }
             if let origin = map.routingLocation() {
@@ -88,7 +93,7 @@ struct PlaceDetailView: View {
         Button(action: onRoute) {
             Label("Directions", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 .font(.body.weight(.semibold))
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .novaHitTarget()
         }
         .buttonStyle(.borderedProminent)
@@ -106,12 +111,24 @@ struct PlaceDetailView: View {
                     }
                 }
             } label: {
-                Label("Save place", systemImage: "bookmark").novaHitTarget()
+                Label("Save place", systemImage: "bookmark").labelStyle(.iconOnly)
+                    .novaHitTarget()
+                    .background(NovaPalette.inset, in: Circle())
             }
         }
         if let shareURL {
             ShareLink(item: shareURL) {
-                Label("Share", systemImage: "square.and.arrow.up").novaHitTarget()
+                Label("Share", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                    .novaHitTarget()
+                    .background(NovaPalette.inset, in: Circle())
+            }
+        }
+        if let item = selection.item,
+           let phone = item.phoneNumber, let dial = dialURL(phone) {
+            Link(destination: dial) {
+                Label("Call", systemImage: "phone").labelStyle(.iconOnly)
+                    .novaHitTarget()
+                    .background(NovaPalette.inset, in: Circle())
             }
         }
     }
@@ -138,6 +155,9 @@ struct PlaceDetailView: View {
     private var information: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let item = selection.item {
+                if let address = item.placemark.title, address != PlaceResult.shortAddress(of: item) {
+                    Text(address).foregroundStyle(.secondary).padding(.top, 4)
+                }
                 if let phone = item.phoneNumber, !phone.isEmpty {
                     if let dial = dialURL(phone) {
                         Link(destination: dial) { Label(phone, systemImage: "phone").novaHitTarget() }

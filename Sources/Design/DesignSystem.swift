@@ -6,8 +6,8 @@ enum NovaPalette {
     static let positive = Color(uiColor: .systemGreen)
     static let warning = Color(uiColor: .systemOrange)
     static let critical = Color(uiColor: .systemRed)
-    static let panel = Color(uiColor: .systemBackground)
-    static let inset = Color(uiColor: .secondarySystemBackground)
+    static let panel = Color(uiColor: .secondarySystemGroupedBackground)
+    static let inset = Color(uiColor: .tertiarySystemFill)
     static let route = UIColor.systemBlue
     static let alternative = UIColor.systemGray
     static let traveled = UIColor { traits in
@@ -20,6 +20,27 @@ enum NovaPalette {
             ? UIColor(red: 0.13, green: 0.41, blue: 0.27, alpha: 1)
             : UIColor(red: 0.08, green: 0.38, blue: 0.21, alpha: 1)
     })
+
+    static let guidanceFill = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.075, green: 0.23, blue: 0.21, alpha: 1)
+            : UIColor(red: 0.06, green: 0.29, blue: 0.25, alpha: 1)
+    })
+}
+
+extension PlaceCategory {
+    var markerTint: UIColor {
+        switch self {
+        case .restaurants: .systemOrange
+        case .cafes: .systemBrown
+        case .parking: .systemBlue
+        case .fuel, .charging: .systemTeal
+        case .hotels: .systemPurple
+        case .shops: .systemIndigo
+        case .hospitals: .systemRed
+        case .transit: .systemBlue
+        }
+    }
 }
 
 enum NovaLayout {
@@ -27,7 +48,7 @@ enum NovaLayout {
     static let gutter: CGFloat = 16
     static let spacing: CGFloat = 12
     static let radius: CGFloat = 15
-    static let panelRadius: CGFloat = 26
+    static let panelRadius: CGFloat = 31
 }
 
 enum NovaNoticeTone {
@@ -72,17 +93,14 @@ private struct NovaSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if reduceTransparency || contrast == .increased {
             content.background(NovaPalette.panel, in: shape)
-                .overlay { shape.strokeBorder(.primary.opacity(0.18)).allowsHitTesting(false).accessibilityHidden(true) }
         } else if #available(iOS 26, *), floatingControl {
             content.glassEffect(.regular.interactive(), in: shape)
         } else if floatingControl {
             content.background(.regularMaterial, in: shape)
-                .overlay { shape.strokeBorder(.primary.opacity(0.10)).allowsHitTesting(false).accessibilityHidden(true) }
                 .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
         } else {
             content.background(NovaPalette.panel, in: shape)
-                .overlay { shape.strokeBorder(.primary.opacity(0.10)).allowsHitTesting(false).accessibilityHidden(true) }
-                .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
+                .shadow(color: .black.opacity(0.09), radius: 10, y: 3)
         }
     }
 }

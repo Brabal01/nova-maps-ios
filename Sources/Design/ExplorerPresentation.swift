@@ -10,6 +10,7 @@ struct ExplorerPresentation: Equatable {
 
     private(set) var context: ExplorerContext = .browse
     private(set) var placeReturn: ExplorerContext = .browse
+    private(set) var placeReturnHeight: PanelHeight = .compact
     var height: PanelHeight = .compact
     var sheet: Sheet?
 
@@ -22,16 +23,24 @@ struct ExplorerPresentation: Equatable {
         height = .expanded
     }
 
+    mutating func submitSearch() {
+        context = .search
+        height = .middle
+    }
+
     mutating func selectPlace() {
         guard context != .measurement else { return }
-        if context != .place { placeReturn = context }
+        if context != .place {
+            placeReturn = context
+            placeReturnHeight = height
+        }
         context = .place
         height = .middle
     }
 
     mutating func closePlace() {
         context = placeReturn
-        height = context == .search ? .expanded : .compact
+        height = context == .search ? placeReturnHeight : .compact
     }
 
     mutating func startMeasurement() {
@@ -51,6 +60,7 @@ struct ExplorerPresentation: Equatable {
     mutating func cancelSearch() {
         context = .browse
         placeReturn = .browse
+        placeReturnHeight = .compact
         height = .compact
     }
 }

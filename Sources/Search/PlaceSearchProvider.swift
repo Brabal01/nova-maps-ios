@@ -3,13 +3,17 @@ import OSLog
 import SwiftUI
 
 enum PlaceCategory: String, CaseIterable, Identifiable {
-    case restaurants, fuel, parking, charging, shops, hospitals, hotels, transit
+    case restaurants, cafes, fuel, parking, charging, shops, hospitals, hotels, transit
 
     var id: String { rawValue }
 
-    var title: LocalizedStringKey {
+    var title: LocalizedStringKey { LocalizedStringKey(titleKey) }
+    var displayTitle: String { Bundle.main.localizedString(forKey: titleKey, value: nil, table: nil) }
+
+    private var titleKey: String {
         switch self {
         case .restaurants: "Restaurants"
+        case .cafes: "Cafés"
         case .fuel: "Fuel"
         case .parking: "Parking"
         case .charging: "EV charging"
@@ -23,6 +27,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .restaurants: "fork.knife"
+        case .cafes: "cup.and.saucer.fill"
         case .fuel: "fuelpump"
         case .parking: "parkingsign"
         case .charging: "bolt.car"
@@ -36,6 +41,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
     var mapKitCategories: [MKPointOfInterestCategory] {
         switch self {
         case .restaurants: [.restaurant]
+        case .cafes: [.cafe]
         case .fuel: [.gasStation]
         case .parking: [.parking]
         case .charging: [.evCharger]
@@ -43,6 +49,17 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         case .hospitals: [.hospital]
         case .hotels: [.hotel]
         case .transit: [.publicTransport]
+        }
+    }
+
+    static func fromGeneralQuery(_ value: String) -> Self? {
+        switch value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "cs")) {
+        case "restaurace", "restaurant", "restaurants": .restaurants
+        case "kavarna", "kavarny", "cafe", "cafes", "coffee shops": .cafes
+        case "parkoviste", "parking", "parking lots": .parking
+        case "cerpaci stanice", "benzinky", "gas stations", "petrol stations": .fuel
+        default: nil
         }
     }
 }
@@ -61,6 +78,17 @@ struct PlaceResult: Identifiable {
 
     var title: String { item.name ?? String(localized: "Place") }
     var subtitle: String? { item.placemark.title }
+    var shortAddress: String? { Self.shortAddress(of: item) }
+
+    static func shortAddress(of item: MKMapItem) -> String? {
+        let address = item.placemark
+        let components = [address.thoroughfare, address.subThoroughfare].compactMap { $0 }
+        let street = components.joined(separator: " ")
+        if !street.isEmpty {
+            return [street, address.locality].compactMap { $0 }.joined(separator: ", ")
+        }
+        return address.locality ?? address.title
+    }
     var category: PlaceCategory? {
         guard let mapKitCategory = item.pointOfInterestCategory else { return nil }
         return PlaceCategory.allCases.first { $0.mapKitCategories.contains(mapKitCategory) }
@@ -139,11 +167,7 @@ final class ApplePlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProv
         let search: MKLocalSearch
         switch query {
         case let .category(category):
-            let nearbyRegion = MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(
-                latitudeDelta: min(region.span.latitudeDelta, 0.45),
-                longitudeDelta: min(region.span.longitudeDelta, 0.60)
-            ))
-            let request = MKLocalPointsOfInterestRequest(coordinateRegion: nearbyRegion)
+            let request = MKLocalPointsOfInterestRequest(coordinateRegion: region)
             request.pointOfInterestFilter = MKPointOfInterestFilter(including: category.mapKitCategories)
             search = MKLocalSearch(request: request)
         case let .text(text):

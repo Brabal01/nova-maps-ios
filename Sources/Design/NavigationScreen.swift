@@ -125,22 +125,25 @@ struct NavigationScreen: View {
     }
 
     private var instructionPanel: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let showsDrivingCue = session.mode == .driving && session.validInstructions
+        return HStack(alignment: .top, spacing: 12) {
             Image(systemName: instructionIcon)
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(instructionTone.color)
-                .frame(width: 38, height: 38)
-                .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: 10))
+                .font(.title.weight(.semibold))
+                .foregroundStyle(showsDrivingCue ? Color.white : instructionTone.color)
+                .frame(width: 50, height: 50)
+                .background(showsDrivingCue ? Color.white.opacity(0.13) : NovaPalette.inset,
+                            in: RoundedRectangle(cornerRadius: 15))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 if session.validInstructions, let progress = session.progress, let step = progress.current {
                     if let distance = progress.maneuverDistance {
                         Text(mapSettings.units.format(meters: distance, locale: locale))
-                            .font(.title2.bold().monospacedDigit())
+                            .font(.title.bold().monospacedDigit())
                     }
                     Text(step.instruction).font(.headline)
                     if let next = progress.following {
-                        Text("Then \(next.instruction)").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Then \(next.instruction)").font(.subheadline)
+                            .foregroundStyle(showsDrivingCue ? Color.white.opacity(0.84) : Color.secondary)
                     }
                 } else {
                     Text(stateLabel).font(.headline)
@@ -166,8 +169,10 @@ struct NavigationScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12)
-        .novaSurface(radius: 19)
+        .foregroundStyle(showsDrivingCue ? Color.white : Color.primary)
+        .padding(14)
+        .background(showsDrivingCue ? NovaPalette.guidanceFill : NovaPalette.panel,
+                    in: RoundedRectangle(cornerRadius: 25))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("navigationInstruction")
     }
@@ -244,8 +249,8 @@ struct NavigationScreen: View {
         }
         .padding(.horizontal, 13)
         .padding(.vertical, 7)
-        .frame(maxWidth: 620)
-        .novaSurface(radius: 22)
+        .frame(maxWidth: session.guided ? 620 : 330)
+        .novaSurface(floatingControl: !session.guided, radius: 25)
         .padding(.horizontal, 10)
         .padding(.bottom, 4)
         .frame(maxWidth: .infinity)
@@ -383,7 +388,7 @@ struct NavigationScreen: View {
 
 
     private var mapControls: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 1) {
             if session.mode == .walking, let frame = session.frame {
                 Image(systemName: "location.north.circle")
                     .rotationEffect(.degrees(-frame.heading))
@@ -407,25 +412,32 @@ struct NavigationScreen: View {
             }
         }
         .buttonStyle(.plain)
-        .novaSurface(floatingControl: true, radius: 16)
+        .novaSurface(floatingControl: true, radius: 24)
     }
 
     @ViewBuilder
     private var speedIndicator: some View {
         if session.mode == .driving, session.state != .arrived {
-            VStack(alignment: .leading, spacing: 2) {
-                if let speed = session.frame?.speed, session.state != .gpsUnavailable {
-                    Text(session.settings.speed(speed, locale: locale))
-                        .font(.title3.bold().monospacedDigit())
-                    Text("Current speed").font(.caption2).foregroundStyle(.secondary)
+            let speed = session.state == .gpsUnavailable ? nil : session.frame?.speed
+            VStack(spacing: 0) {
+                if let speed {
+                    let display = session.settings.speedPresentation(speed, locale: locale)
+                    Text(display.amount).font(.system(.title, design: .rounded).bold().monospacedDigit())
+                    Text(display.unit).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                 } else {
-                    Text("Speed unavailable").font(.caption).foregroundStyle(.secondary)
+                    Text("–").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .novaSurface(radius: 13)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 6)
+            .frame(minWidth: 58, minHeight: 48)
+            .novaSurface(radius: 17)
             .accessibilityElement(children: .combine)
+            .accessibilityLabel(LocalizedStringKey(speed == nil ? "Speed unavailable" : "Current speed"))
+            .accessibilityValue(Text(verbatim: speed.map {
+                let display = session.settings.speedPresentation($0, locale: locale)
+                return "\(display.amount) \(display.unit)"
+            } ?? ""))
             .accessibilityIdentifier("navigationSpeed")
         }
     }
