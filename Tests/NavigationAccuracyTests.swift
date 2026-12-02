@@ -56,6 +56,29 @@ final class NavigationAccuracyTests: XCTestCase {
         XCTAssertEqual(index.legs.first?.route.option.geometry, [a, b, c])
     }
 
+    func testProviderInstructionAtEndOfStepDoesNotFireAtItsStart() throws {
+        let origin = point(-105, 0), junction = point(0, 0), end = point(0, -85)
+        let steps = [step("Turn right", [origin, junction]), step("", [junction, end])]
+        let index = try XCTUnwrap(RouteGeometryIndex(route([origin, junction, end], steps)))
+        let cue = try XCTUnwrap(index.legs.first?.maneuvers.first)
+        XCTAssertEqual(cue.kind, .right)
+        XCTAssertEqual(cue.location.distance(to: junction), 0, accuracy: 1)
+        XCTAssertEqual(cue.offset, 105, accuracy: 3)
+        XCTAssertEqual(cue.stepStartOffset, 0)
+        XCTAssertEqual(cue.voiceInstruction, "Turn right")
+    }
+
+    func testAmbiguousRepeatedTurnUsesEvidenceFromOtherStepsOnSameLeg() throws {
+        let a = point(-120, 0), b = point(-55, 0), c = point(-55, -65), d = point(-120, -65)
+        let steps = [step("Turn right", [a, b]), step("Turn right onto a different road", [b, c]), step("", [c, d])]
+        let index = try XCTUnwrap(RouteGeometryIndex(route([a, b, c, d], steps)))
+        let cues = try XCTUnwrap(index.legs.first?.maneuvers)
+        XCTAssertEqual(cues.count, 2)
+        XCTAssertEqual(cues.map(\.kind), [.right, .right])
+        XCTAssertEqual(cues[0].location.distance(to: b), 0, accuracy: 1)
+        XCTAssertEqual(cues[1].location.distance(to: c), 0, accuracy: 1)
+    }
+
     func testShortConsecutiveManeuversAndUnreliableFixSuppressSpeech() throws {
         let a = point(-100, 0), b = point(0, 0), c = point(0, -22), d = point(100, -22)
         let selected = route([a, b, c, d], [step("", [a, b]), step("Turn right", [b, c]), step("Turn left", [c, d])])

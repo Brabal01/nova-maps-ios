@@ -1,7 +1,7 @@
 import Foundation
 
 struct NavigationManeuver: Equatable, Sendable {
-    enum Kind: String, Sendable {
+    enum Kind: String, Hashable, Sendable {
         case unknown, straight, left, right, slightLeft, slightRight, sharpLeft, sharpRight
         case fork, merge, exit, uTurn, roundabout, waypoint, destination
 
@@ -32,9 +32,11 @@ struct NavigationManeuver: Equatable, Sendable {
     let step: RouteManeuver
     let location: GeoPoint
     let offset: Double
-    let kind: Kind
-    let confidence: Confidence
-    let exitNumber: Int?
+    var kind: Kind
+    var confidence: Confidence
+    var exitNumber: Int?
+    var stepStartOffset: Double?
+    var stepEndOffset: Double?
 
     var id: UUID { step.id }
     var instruction: String { step.instruction }

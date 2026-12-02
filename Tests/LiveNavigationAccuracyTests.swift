@@ -83,9 +83,8 @@ final class LiveNavigationAccuracyTests: XCTestCase {
             else if instructions.hasPrefix("turn right") { sign = 1 }
             else { continue }
             result.total += 1
-            if agrees(index, offset: cue.offset, sign: sign) { result.start += 1 }
-            let distance = zip(cue.step.geometry, cue.step.geometry.dropFirst()).reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
-            if agrees(index, offset: cue.offset + distance, sign: sign) { result.end += 1 }
+            if let begin = cue.stepStartOffset, agrees(index, offset: begin, sign: sign) { result.start += 1 }
+            if let end = cue.stepEndOffset, agrees(index, offset: end, sign: sign) { result.end += 1 }
         }
         return result
     }

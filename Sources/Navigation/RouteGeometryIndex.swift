@@ -184,11 +184,19 @@ struct RouteGeometryIndex {
         return Cell(latitude: latitude, longitude: longitude)
     }
 
+    private struct StepAlignment {
+        let step: RouteManeuver
+        let index: Int
+        let start: Double
+        let end: Double
+        let outgoingArc: Bool
+    }
+
     private static func anchor(_ steps: [RouteManeuver], onto segments: [Segment], grid: [Cell: [Int]], range: Range<Int>,
                                routeID: UUID, legIndex: Int, finalLeg: Bool) -> [NavigationManeuver] {
         let from = segments[range.lowerBound].start
         let to = segments[range.upperBound - 1].end
-        var result: [NavigationManeuver] = []
+        var alignments: [StepAlignment] = []
         var cursor = range.lowerBound
         var expected: Double?
         var minimum = from
@@ -230,30 +238,88 @@ struct RouteGeometryIndex {
             let offset = max(minimum, best.offset)
             minimum = offset
             cursor = best.segment
-            expected = min(to, offset + shapeLength)
-            guard step.hasInstruction else { continue }
-            if let previous = result.last, abs(previous.offset - offset) < 1, previous.instruction == step.instruction { continue }
-            // A step instruction describes how to enter/follow its path. Compare the approach
-            // and departure over several meters on each side, without sampling a later turn.
-            let approachWindow = min(24, offset - from, result.last.map { (offset - $0.offset) * 0.6 } ?? 24)
-            let departureWindow = min(24, to - offset, shapeLength * 0.8)
-            var angle: Double?
-            if approachWindow >= 7, departureWindow >= 7 {
-                let before = point(at: offset - approachWindow, in: segments, range: range)
-                let nearBefore = point(at: offset - 2, in: segments, range: range)
-                let nearAfter = point(at: offset + 2, in: segments, range: range)
-                let after = point(at: offset + departureWindow, in: segments, range: range)
-                if before.distance(to: nearBefore) >= 4, nearAfter.distance(to: after) >= 4 {
-                    angle = NavigationMath.delta(NavigationMath.bearing(before, nearBefore), NavigationMath.bearing(nearAfter, after))
+            let end = min(to, offset + shapeLength)
+            expected = end
+            alignments.append(StepAlignment(step: step, index: stepIndex, start: offset, end: end,
+                                             outgoingArc: hasCircularArc(step.geometry, distances: distances)))
+        }
+
+        let pairs = alignments.indices.compactMap { index -> (start: NavigationManeuver, end: NavigationManeuver)? in
+            let alignment = alignments[index]
+            let step = alignment.step
+            guard step.hasInstruction else { return nil }
+            let lower = index > 0 ? alignments[index - 1].start : from
+            let upper = index + 1 < alignments.count ? alignments[index + 1].end : to
+            func resolve(offset: Double, before: Double, after: Double, circle: Bool) -> NavigationManeuver {
+                let shape = ManeuverResolver.Shape(angle: turnAngle(at: offset, from: before, through: after,
+                                                                    in: segments, range: range), circle: circle)
+                let location = point(at: offset, in: segments, range: range)
+                return ManeuverResolver.resolve(step, routeID: routeID, legIndex: legIndex, stepIndex: alignment.index,
+                                               location: location, offset: offset, shape: shape,
+                                               endsLeg: to - offset < 9, finalLeg: finalLeg)
+            }
+            let start = resolve(offset: alignment.start, before: lower, after: alignment.end, circle: alignment.outgoingArc)
+            let nextArc = index + 1 < alignments.count &&
+                abs(alignments[index + 1].start - alignment.end) < 8 && alignments[index + 1].outgoingArc
+            let end = resolve(offset: alignment.end, before: alignment.start, after: upper, circle: nextArc)
+            return (start, end)
+        }
+        // Apple provides a step shape and text. The text may belong to either junction
+        // bounding that shape. Use exclusive evidence from ordinary turns on this leg
+        // to resolve cases where consecutive junctions have the same direction.
+        let ordinaryTurns: Set<NavigationManeuver.Kind> = [.left, .right, .slightLeft, .slightRight, .sharpLeft, .sharpRight, .uTurn]
+        var preference = 0
+        for pair in pairs where pair.start.step.source == .appleDirections && pair.end.offset - pair.start.offset > 8 {
+            let atStart = pair.start.confidence == .confirmed && ordinaryTurns.contains(pair.start.kind)
+            let atEnd = pair.end.confidence == .confirmed && ordinaryTurns.contains(pair.end.kind)
+            if atStart != atEnd { preference += atEnd ? 1 : -1 }
+        }
+        var result: [NavigationManeuver] = []
+        for pair in pairs {
+            let samePlace = pair.end.offset - pair.start.offset <= 3
+            let confirmsStart = pair.start.confidence == .confirmed
+            let confirmsEnd = pair.end.confidence == .confirmed
+            var selected: NavigationManeuver
+            if pair.end.kind == .destination || pair.end.kind == .waypoint {
+                selected = pair.end
+            } else if confirmsStart != confirmsEnd {
+                selected = confirmsEnd ? pair.end : pair.start
+            } else if samePlace || pair.start.step.source == .fixture || preference < 0 {
+                selected = pair.start
+            } else if preference > 0 {
+                selected = pair.end
+            } else {
+                selected = pair.start
+                if confirmsStart || pair.start.kind != .unknown || pair.end.kind != .unknown ||
+                    pair.start.confidence == .providerOnly || pair.end.confidence == .providerOnly {
+                    selected.kind = .unknown
+                    selected.confidence = .conflict
+                    selected.exitNumber = nil
                 }
             }
-            let shape = ManeuverResolver.Shape(angle: angle, circle: hasCircularArc(step.geometry, distances: distances))
-            let location = point(at: offset, in: segments, range: range)
-            result.append(ManeuverResolver.resolve(step, routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
-                                                   location: location, offset: offset, shape: shape,
-                                                   endsLeg: to - offset < 9, finalLeg: finalLeg))
+            if let previous = result.last {
+                guard selected.offset >= previous.offset else { continue }
+                if abs(previous.offset - selected.offset) < 1, previous.instruction == selected.instruction { continue }
+            }
+            selected.stepStartOffset = pair.start.offset
+            selected.stepEndOffset = pair.end.offset
+            result.append(selected)
         }
         return result
+    }
+
+    private static func turnAngle(at offset: Double, from lower: Double, through upper: Double,
+                                  in segments: [Segment], range: Range<Int>) -> Double? {
+        let before = min(18, offset - lower)
+        let after = min(18, upper - offset)
+        guard before >= 7, after >= 7 else { return nil }
+        let approach = point(at: offset - before, in: segments, range: range)
+        let approachEdge = point(at: offset - 2, in: segments, range: range)
+        let departureEdge = point(at: offset + 2, in: segments, range: range)
+        let departure = point(at: offset + after, in: segments, range: range)
+        guard approach.distance(to: approachEdge) >= 4, departureEdge.distance(to: departure) >= 4 else { return nil }
+        return NavigationMath.delta(NavigationMath.bearing(approach, approachEdge),
+                                    NavigationMath.bearing(departureEdge, departure))
     }
 
     private static func hasCircularArc(_ shape: [GeoPoint], distances: [Double]) -> Bool {
