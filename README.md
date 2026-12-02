@@ -1,5 +1,9 @@
 # Nova Maps
 
+## V4.1 navigation accuracy
+
+V4.1 corrects maneuver placement, selection, symbols, spoken guidance and presentation rounding. See the [audit and field test plan](docs/V4_1_NAVIGATION_ACCURACY.md) and [routing source decisions](docs/DATA_LICENSING.md).
+
 ## V4 Road Intelligence checkpoint
 
 Optional GPS-based OpenStreetMap road information now augments driving and Free Drive. See the [supported features and limitations](docs/ROAD_INTELLIGENCE.md) and [verification status](docs/PROJECT_STATUS.md). Open Settings and Road intelligence to allow the app to request independent road tiles.

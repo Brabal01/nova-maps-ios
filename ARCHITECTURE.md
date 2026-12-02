@@ -1,5 +1,9 @@
 # Architecture
 
+## Guided maneuver presentation
+
+`RouteGeometryIndex` resolves provider-step anchors against route geometry. `NavigationManeuver` carries typed presentation and source confidence from `ManeuverResolver`. `NavigationTracker` retains the active cue until reliable passage and gates spoken guidance. The navigation HUD and `NavigationCuePolicy` consume the same typed result. `NavigationValueFormatter` keeps rounding at presentation boundaries. Voluntary `NavigationEventLog` records only technical state.
+
 ## Independent road intelligence
 
 `NavigationSession` passes accepted device fixes to `NavigationRoadIntelligence` in driving mode. An actor handles cache, Overpass pacing and graph construction. Local resolvers apply map matching, speed conditions, jurisdiction policy and camera geometry. Optional road audio yields to `NavigationVoice` maneuver prompts. The OSM UI has its own linked attribution. [Data flow and scope](docs/ROAD_INTELLIGENCE.md)

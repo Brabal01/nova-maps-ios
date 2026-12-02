@@ -1,5 +1,9 @@
 # Test plan
 
+## V4.1 guidance accuracy
+
+The main CI runs the existing regression suite, new maneuver, values and diagnostics cases, and labeled right/left simulator screenshots. Optional `smoke_apple=true` runs actual `MKDirections` requests on a simulator after the regression suite. It records counts, classification summaries and confidence conflicts without persisting Apple geometry or original instruction text. Fields from a live route do not prove which real-world maneuver the driver reached. Follow the [supervised iPhone test plan](docs/V4_1_NAVIGATION_ACCURACY.md#practical-verification).
+
 ## V4 simulator and device acceptance
 
 Run the `NovaMaps` scheme as described below. Road unit tests exercise parser integrity, GPS ambiguity, speed conditions, policy, camera anchors, monotonic zone tracking and cache handling. The separately dispatched OSM smoke test exercises the external provider. The speed and camera simulator captures use labeled Debug fixtures.

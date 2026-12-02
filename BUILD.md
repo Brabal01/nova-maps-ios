@@ -1,5 +1,9 @@
 # Build and install
 
+## V4.1 verification
+
+Select `feature/v4-1-navigation-accuracy`. Use `verify_full=true` for both configurations and `smoke_apple=true` for the optional live guidance test. The arm64 SideStore package is `NovaMaps-v1.3.1-SideStore.ipa`.
+
 ## V4 checkpoint build
 
 Dispatch **iOS build** on `feature/v4-road-intelligence` using `verify_full=true` for the Full build. `smoke_osm` optionally runs one live Overpass sample. Download the SideStore artifact and verify the checksum in `build/logs/ipa.log`. The packager derives the delivery filename from the built version. For this build it is `NovaMaps-v1.3.0-SideStore.ipa`.

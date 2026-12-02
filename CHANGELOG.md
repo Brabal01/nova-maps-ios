@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1 build 7
+
+- Anchor Apple maneuver instructions to ordered step geometry and conservative route progress.
+- Correct guidance icons, prevent unsupported roundabout graphics and share display and voice maneuver state.
+- Format distances, speed and time for guidance and planning with consistent localized rounding.
+- Add voluntary local navigation diagnostics and an opt-in Apple routing smoke test.
+
 ## 1.3.0 build 6 checkpoint
 
 - Added optional independent OpenStreetMap road coverage for guided driving and Free Drive, with bounded local caching.
