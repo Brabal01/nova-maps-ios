@@ -8,4 +8,5 @@ enum Diagnostics {
     static let search = Logger(subsystem: subsystem, category: "search")
     static let location = Logger(subsystem: subsystem, category: "location")
     static let persistence = Logger(subsystem: subsystem, category: "persistence")
+    static let signposter = OSSignposter(subsystem: subsystem, category: "performance")
 }

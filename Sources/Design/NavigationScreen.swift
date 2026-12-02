@@ -30,6 +30,8 @@ struct NavigationScreen: View {
     @State private var recentre: Task<Void, Never>?
     @State private var drawing: RouteMapContent = RouteMapContent()
     @State private var drawnOffset: Double?
+    @State private var cachedRouteID: UUID?
+    @State private var cachedFullPaths: [[GeoPoint]] = []
     @State private var traveledID = UUID()
     @State private var topHudHeight: CGFloat = 110
     @State private var bottomBarHeight: CGFloat = 96
@@ -926,14 +928,20 @@ struct NavigationScreen: View {
                 content.paths.append(.init(id: leg.id, geometry: [leg.geometry], style: style))
             }
         } else {
-            let full = geometry.paths(from: 0, through: geometry.length)
+            // Cache the static full route polyline per routeID so GPS ticks only slice the traveled segment.
+            if cachedRouteID != session.routeID || cachedFullPaths.isEmpty {
+                cachedRouteID = session.routeID
+                cachedFullPaths = geometry.paths(from: 0, through: geometry.length)
+            }
             let style: RouteMapContent.Path.Style
             switch session.mode {
             case .walking: style = .walking
             case .cycling: style = .cycling
             case .driving, .transit: style = .selected
             }
-            if !full.isEmpty { content.paths.append(.init(id: session.routeID, geometry: full, style: style)) }
+            if !cachedFullPaths.isEmpty {
+                content.paths.append(.init(id: session.routeID, geometry: cachedFullPaths, style: style))
+            }
             let traveled = geometry.paths(from: 0, through: offset)
             if !traveled.isEmpty { content.paths.append(.init(id: traveledID, geometry: traveled, style: .traveled)) }
         }

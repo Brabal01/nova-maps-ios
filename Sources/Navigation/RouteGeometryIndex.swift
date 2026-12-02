@@ -164,7 +164,7 @@ struct RouteGeometryIndex {
         var ranked: [(match: NavigationMatch, score: Double)] = []
         ranked.reserveCapacity(candidates.count)
 
-        for index in candidates.sorted() {
+        for index in candidates {
             let segment = segments[index]
             let projection = NavigationMath.project(fix.point, from: segment.a, to: segment.b)
             let offset = segment.start + projection.fraction * segment.length

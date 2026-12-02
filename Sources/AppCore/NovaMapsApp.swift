@@ -16,8 +16,13 @@ private struct AppearanceHost<Content: View>: View {
     let content: Content
 
     var body: some View {
-        TimelineView(.everyMinute) { context in
-            content.preferredColorScheme(settings.appearance.colorScheme(at: context.date))
+        // Avoid full-tree once-per-minute TimelineView invalidations unless scheduled night mode is active.
+        if settings.appearance == .scheduled {
+            TimelineView(.everyMinute) { context in
+                content.preferredColorScheme(settings.appearance.colorScheme(at: context.date))
+            }
+        } else {
+            content.preferredColorScheme(settings.appearance.colorScheme(at: Date()))
         }
     }
 }

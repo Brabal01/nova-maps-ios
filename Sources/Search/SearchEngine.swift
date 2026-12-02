@@ -19,6 +19,7 @@ final class SearchEngine {
     @ObservationIgnored private var requestID = UUID()
     @ObservationIgnored private var lastQuery: SearchQuery?
     @ObservationIgnored private var lastScope = false
+    @ObservationIgnored private var lastTextSignature: (text: String, lat: Double, lon: Double, scoped: Bool)?
 
     var query = ""
     var inVisibleRegion = false
@@ -62,12 +63,26 @@ final class SearchEngine {
 
     func run(_ query: SearchQuery, region: MKCoordinateRegion, inArea: Bool = false,
              retainingResults: Bool = false) {
+        let restrictToRegion = inArea || inVisibleRegion
+        if case let .text(rawText) = query {
+            let normalized = rawText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if let prev = lastTextSignature,
+               prev.text == normalized,
+               prev.scoped == restrictToRegion,
+               abs(prev.lat - region.center.latitude) < 0.0005,
+               abs(prev.lon - region.center.longitude) < 0.0005,
+               case .loading = state {
+                return
+            }
+            lastTextSignature = (normalized, region.center.latitude, region.center.longitude, restrictToRegion)
+        } else {
+            lastTextSignature = nil
+        }
         resetWork()
         if !retainingResults { batch = nil }
         lastQuery = query
         state = .loading
         let id = requestID
-        let restrictToRegion = inArea || inVisibleRegion
         lastScope = restrictToRegion
         searchTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -94,6 +109,7 @@ final class SearchEngine {
     func clear() {
         query = ""
         lastQuery = nil
+        lastTextSignature = nil
         resetWork()
         batch = nil
         state = .idle
