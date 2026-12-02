@@ -1,5 +1,9 @@
 # Test plan (V5)
 
+## V5.1
+
+Run RedesignJourneyTests with the existing UI suites. Inspect screenshots 40–45 for map styles, cycling, transit and structured driving guidance. Compare V5 and V5.1 at identical font size and orientation, verify 44 pt touch targets, VoiceOver focus, keyboard bounds, safe map attribution and background/foreground transitions.
+
 ## 1. Automated Unit Tests (`Tests/`)
 - **`RoutingArchitectureTests.swift`**: Polyline6 & Polyline7 decoding, Valhalla structured roundabout/signpost decoding, OSRM lane guidance decoding, Transitous Prague PID real-time transit decoding, `RouteValidator` straight-line rejection, `CompositeRoutingProvider` fallback chain & metadata tracking.
 - **`NavigationEngineV5Tests.swift`**: Directed map matching (180° opposite-direction rejection), stationary heading lock, `OffRouteState` single-spike immunity vs sustained deviation + return, 4-stage adaptive `NavigationCuePolicy` (highway vs urban vs walking), `TransitNavigationTracker` underground subway estimation.

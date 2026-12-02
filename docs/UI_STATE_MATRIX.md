@@ -1,5 +1,9 @@
 # UI state matrix (`AppUIState`)
 
+## V5.1
+
+V5.1 resolves settings, layers, saved places and transit planning explicitly. A modal wins over underlying explorer state. Expanded sheets, measurement and waypoint picking suppress floating controls. Dismissal restores the underlying draft or selection. Transport selection stays pinned in both planning and alternatives. In wide landscape the detail region sits next to the map.
+
 Every screen context has a single authoritative state in `ExplorerPresentation` / `NavigationSession`. Components outside the active state are not rendered simultaneously.
 
 | State | Primary surface | Visible chrome | Hidden chrome | Keyboard | Camera state |

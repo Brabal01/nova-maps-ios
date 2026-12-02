@@ -1,5 +1,9 @@
 # Nova Maps design system
 
+## V5.1
+
+V5.1 uses 4/8/12/16 spacing, 44 pt action targets, one resize affordance in the header and scrollable guidance bounded by the usable viewport. Reserve dark fill for motor guidance, semantic surfaces for active travel, and a distinct green sign for provider destinations.
+
 ## Road intelligence
 
 The driving HUD keeps GPS speed first and adds a compact road sign only when its numeric value is usable. Road labels, live notices and OSM attribution are shown in the existing navigation overlay. Overspeed pairs red with a warning symbol and an accessible label. Mapped camera notices and pins use orange plus a camera symbol. The new surfaces use adaptive text, shared V3.2 materials and the existing iOS 18 fallback.

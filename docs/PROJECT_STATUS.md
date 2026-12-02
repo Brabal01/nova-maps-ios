@@ -1,5 +1,9 @@
 # Project status
 
+## V5.1
+
+V5.1 candidate on `feature/v5-1-pure-ui-redesign`. See [the redesign review](V5_1_UI_REDESIGN.md) for baseline evidence, implementation and open device checks.
+
 ## V5 Routing, Navigation Engine & UI/UX Reconstruction (In Verification)
 
 `feature/v5-ui-ux-overhaul` branches from verified V4.1 (`88f7e7f`). It delivers the complete routing reconstruction (`CompositeRoutingProvider`, `ValhallaRoutingProvider`, `OSRMRoutingProvider`, `TransitousRoutingProvider`, `RouteValidator`, `PolylineCodec`), navigation engine overhaul (directed map matching, `OffRouteState` machine, non-linear ETA, 4-stage adaptive cues, heading-aware rerouting, `TransitNavigationTracker`, `NavigationActivityState`), flicker-free map rendering, Apple Maps–inspired UI redesign, and 6-city deterministic replay tests.

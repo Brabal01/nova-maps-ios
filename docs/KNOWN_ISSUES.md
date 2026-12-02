@@ -1,5 +1,9 @@
 # Known issues & verified limitations (V5)
 
+## V5.1
+
+V5.1: the physical V5 crash has no confirmed stack trace. For V6, verify provider availability of regional sign conventions and direction-specific roundabout geometry. Visual and physical-device acceptance require a build from the candidate commit.
+
 1. **Physical iPhone field testing pending**: All V5 changes were engineered on Windows without a local Mac/iPhone. Live GPS behavior, Bluetooth audio ducking, lock-screen background execution, and real-world driving accuracy require verification on a physical iPhone via SideStore IPA.
 2. **CI build status**: Compilation and XCTest / XCUITest execution on Xcode 27.2 occur in GitHub Actions (see `docs/PROJECT_STATUS.md` for the latest verified run status).
 3. **Public routing demo servers**: Valhalla (`valhalla1.openstreetmap.de`), OSRM (`router.project-osrm.org`), and Transitous (`api.transitous.org`) are free public community endpoints with fair-use limits and no commercial SLA. High-volume production use would require self-hosting or a hosted key.
