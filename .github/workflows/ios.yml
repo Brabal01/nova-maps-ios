@@ -9,6 +9,10 @@ on:
         description: Also compile the unsigned Full configuration
         type: boolean
         default: false
+      smoke_osm:
+        description: Run one optional live OpenStreetMap verification
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,6 +61,12 @@ jobs:
           REQUIRE_SCREENSHOTS: ${{ steps.simulator_tests.outcome == 'success' }}
         run: python3 scripts/export-screenshots.py
 
+      - name: Verify live OpenStreetMap road coverage
+        if: github.event_name == 'workflow_dispatch' && inputs.smoke_osm
+        continue-on-error: true
+        shell: bash
+        run: python3 scripts/smoke-osm.py 2>&1 | tee build/logs/osm-smoke.log
+
       - name: Build arm64 Release (SideStore) and package IPA
         shell: bash
         run: bash scripts/build-ipa.sh
@@ -71,11 +81,11 @@ jobs:
             2>&1 | tee build/logs/full.log
 
       - name: Upload SideStore IPA
-        if: ${{ !cancelled() && hashFiles('build/artifacts/NovaMaps-SideStore.ipa') != '' }}
+        if: ${{ !cancelled() && hashFiles('build/artifacts/NovaMaps-v*-SideStore.ipa') != '' }}
         uses: actions/upload-artifact@v6
         with:
           name: NovaMaps-SideStore
-          path: build/artifacts/NovaMaps-SideStore.ipa
+          path: build/artifacts/NovaMaps-v*-SideStore.ipa
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
