@@ -1,19 +1,11 @@
 import MapKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 struct SavedPlacesSheet: View {
-    private enum Filter: String, CaseIterable {
-        case all, favorites, shortcuts, history
-
-        var title: LocalizedStringKey {
-            switch self {
-            case .all: "All"
-            case .favorites: "Favorites"
-            case .shortcuts: "Home & Work"
-            case .history: "Recent searches"
-            }
-        }
+    private enum Filter: Hashable {
+        case all, favorites, shortcuts, history, collection(UUID)
     }
 
     private enum SortOrder: String, CaseIterable {
@@ -36,11 +28,18 @@ struct SavedPlacesSheet: View {
             case .map: "Map view"
             }
         }
+    }
 
-        var icon: String {
+    private enum ActiveSheet: Identifiable {
+        case newCollection
+        case editCollection(SavedCollection)
+        case editPin(SavedPin)
+
+        var id: String {
             switch self {
-            case .list: "list.bullet"
-            case .map: "map"
+            case .newCollection: "newCollection"
+            case let .editCollection(c): "editCollection-\(c.id.uuidString)"
+            case let .editPin(p): "editPin-\(p.id.uuidString)"
             }
         }
     }
@@ -54,6 +53,11 @@ struct SavedPlacesSheet: View {
     @State private var filter: Filter = .all
     @State private var sort: SortOrder = .recent
     @State private var displayMode: DisplayMode = .list
+    @State private var activeSheet: ActiveSheet?
+    @State private var exportDocument: SavedLibraryDocument?
+    @State private var isExporting = false
+    @State private var isImporting = false
+    @State private var transferAlertMessage: String?
 
     private var homePin: SavedPin? { library.pins.first { $0.role == .home } }
     private var workPin: SavedPin? { library.pins.first { $0.role == .work } }
@@ -61,14 +65,21 @@ struct SavedPlacesSheet: View {
     private var filteredPins: [SavedPin] {
         let base: [SavedPin]
         switch filter {
-        case .all: base = library.pins
-        case .favorites: base = library.pins.filter { $0.role == .favorite }
-        case .shortcuts: base = library.pins.filter { $0.role == .home || $0.role == .work }
-        case .history: base = []
+        case .all:
+            base = library.pins
+        case .favorites:
+            base = library.pins.filter { $0.role == .favorite }
+        case .shortcuts:
+            base = library.pins.filter { $0.role == .home || $0.role == .work }
+        case .history:
+            base = []
+        case let .collection(id):
+            base = library.pins.filter { $0.collectionID == id }
         }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let searched = trimmed.isEmpty ? base : base.filter {
-            $0.name.localizedCaseInsensitiveContains(trimmed)
+        let searched = trimmed.isEmpty ? base : base.filter { pin in
+            pin.name.localizedCaseInsensitiveContains(trimmed) ||
+                (pin.note?.localizedCaseInsensitiveContains(trimmed) == true)
         }
         switch sort {
         case .recent: return searched
@@ -84,8 +95,7 @@ struct SavedPlacesSheet: View {
 
     private var coordinatePins: [(SavedPin, GeoPoint)] {
         filteredPins.compactMap { pin in
-            if case let .coordinate(point) = pin.reference { return (pin, point) }
-            return nil
+            pin.resolvedCoordinate.map { (pin, $0) }
         }
     }
 
@@ -101,6 +111,9 @@ struct SavedPlacesSheet: View {
                             if filter == .all && query.isEmpty {
                                 shortcutsRow
                             }
+                            if case let .collection(id) = filter, let collection = library.collection(for: id) {
+                                collectionBanner(collection)
+                            }
                             if filter == .history {
                                 historySection
                             } else if filteredPins.isEmpty {
@@ -108,9 +121,14 @@ struct SavedPlacesSheet: View {
                             } else {
                                 LazyVStack(spacing: 10) {
                                     ForEach(filteredPins) { pin in
-                                        SavedPinCard(pin: pin, onSelect: { onSelect(pin) },
-                                                     onNavigate: onNavigate.map { nav in { nav(pin) } },
-                                                     onDelete: { library.remove(pin) })
+                                        SavedPinCard(
+                                            pin: pin,
+                                            collection: library.collection(for: pin.collectionID),
+                                            onSelect: { onSelect(pin) },
+                                            onNavigate: onNavigate.map { nav in { nav(pin) } },
+                                            onEdit: { activeSheet = .editPin(pin) },
+                                            onDelete: { library.remove(pin) }
+                                        )
                                     }
                                 }
                             }
@@ -126,26 +144,90 @@ struct SavedPlacesSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        ForEach(SortOrder.allCases, id: \.self) { order in
-                            Button {
-                                sort = order
-                            } label: {
-                                HStack {
-                                    Text(order.title)
-                                    if sort == order { Image(systemName: "checkmark") }
+                        Section("Sort") {
+                            ForEach(SortOrder.allCases, id: \.self) { order in
+                                Button {
+                                    sort = order
+                                } label: {
+                                    HStack {
+                                        Text(order.title)
+                                        if sort == order { Image(systemName: "checkmark") }
+                                    }
                                 }
                             }
                         }
+                        Section("Collections") {
+                            Button {
+                                activeSheet = .newCollection
+                            } label: {
+                                Label("New collection", systemImage: "folder.badge.plus")
+                            }
+                        }
+                        Section("Backup") {
+                            Button {
+                                do {
+                                    exportDocument = SavedLibraryDocument(data: try library.exportArchiveData())
+                                    isExporting = true
+                                } catch {
+                                    transferAlertMessage = String(localized: "Unable to export saved places.")
+                                }
+                            } label: {
+                                Label("Export saved places", systemImage: "square.and.arrow.up")
+                            }
+                            Button {
+                                isImporting = true
+                            } label: {
+                                Label("Import saved places", systemImage: "square.and.arrow.down")
+                            }
+                        }
                     } label: {
-                        Image(systemName: "arrow.up.arrow.down")
+                        Image(systemName: "ellipsis.circle")
                             .font(.subheadline.weight(.semibold))
                     }
-                    .accessibilityLabel("Sort")
+                    .accessibilityLabel("Saved places options")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .fontWeight(.semibold)
                 }
+            }
+            .sheet(item: $activeSheet) { item in
+                switch item {
+                case .newCollection:
+                    CollectionEditorSheet(library: library, existing: nil)
+                case let .editCollection(collection):
+                    CollectionEditorSheet(library: library, existing: collection)
+                case let .editPin(pin):
+                    PinEditorSheet(library: library, pin: pin)
+                }
+            }
+            .fileExporter(isPresented: $isExporting, document: exportDocument, contentType: .json,
+                          defaultFilename: "NovaMaps-SavedPlaces") { result in
+                if case .failure = result {
+                    transferAlertMessage = String(localized: "Unable to export saved places.")
+                }
+            }
+            .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
+                switch result {
+                case let .success(url):
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        let data = try Data(contentsOf: url)
+                        let summary = try library.importArchiveData(data)
+                        transferAlertMessage = String(localized: "Imported \(summary.pinsAdded) places and \(summary.collectionsAdded) collections.")
+                    } catch {
+                        transferAlertMessage = String(localized: "Unable to import saved places.")
+                    }
+                case .failure:
+                    transferAlertMessage = String(localized: "Unable to import saved places.")
+                }
+            }
+            .alert("Saved places", isPresented: Binding(get: { transferAlertMessage != nil },
+                                                        set: { if !$0 { transferAlertMessage = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                if let msg = transferAlertMessage { Text(msg) }
             }
         }
         .presentationDetents([.medium, .large])
@@ -191,27 +273,106 @@ struct SavedPlacesSheet: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(Filter.allCases, id: \.self) { option in
-                        let selected = filter == option
+                    filterPill(title: "All", isSelected: filter == .all) { filter = .all }
+                    filterPill(title: "Favorites", isSelected: filter == .favorites) { filter = .favorites }
+                    filterPill(title: "Home & Work", isSelected: filter == .shortcuts) { filter = .shortcuts }
+                    ForEach(library.collections) { collection in
+                        let selected = filter == .collection(collection.id)
+                        let tint = Color(uiColor: RouteOverlayManager.color(fromHex: collection.colorHex) ?? .systemBlue)
                         Button {
-                            withAnimation(.snappy(duration: 0.2)) {
-                                filter = option
-                            }
+                            withAnimation(.snappy(duration: 0.2)) { filter = .collection(collection.id) }
                         } label: {
-                            Text(option.title)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(selected ? Color.white : Color.primary)
-                                .padding(.horizontal, 14)
-                                .frame(height: 34)
-                                .background(selected ? NovaPalette.accent : NovaPalette.card, in: Capsule())
-                                .overlay(Capsule().strokeBorder(selected ? Color.clear : NovaPalette.cardBorder, lineWidth: 0.75))
+                            HStack(spacing: 5) {
+                                Image(systemName: collection.icon)
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(selected ? Color.white : tint)
+                                Text(collection.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(selected ? Color.white : Color.primary)
+                            }
+                            .padding(.horizontal, 13)
+                            .frame(height: 34)
+                            .background(selected ? tint : NovaPalette.card, in: Capsule())
+                            .overlay(Capsule().strokeBorder(selected ? Color.clear : NovaPalette.cardBorder, lineWidth: 0.75))
                         }
                         .buttonStyle(.plain)
                     }
+                    filterPill(title: "Recent searches", isSelected: filter == .history) { filter = .history }
+
+                    Button {
+                        activeSheet = .newCollection
+                    } label: {
+                        Label("New collection", systemImage: "plus")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(NovaPalette.accent)
+                            .padding(.horizontal, 12)
+                            .frame(height: 34)
+                            .background(NovaPalette.accent.opacity(0.12), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, NovaLayout.gutter)
             }
         }
+    }
+
+    private func filterPill(title: LocalizedStringKey, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.2)) { action() }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .background(isSelected ? NovaPalette.accent : NovaPalette.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(isSelected ? Color.clear : NovaPalette.cardBorder, lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func collectionBanner(_ collection: SavedCollection) -> some View {
+        let tint = Color(uiColor: RouteOverlayManager.color(fromHex: collection.colorHex) ?? .systemBlue)
+        return HStack(spacing: 10) {
+            Image(systemName: collection.icon)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(tint.gradient, in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(collection.name)
+                    .font(.subheadline.weight(.bold))
+                Text(LocalizedStringKey(collection.isVisibleOnMap ? "Visible on map" : "Hidden on map"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button {
+                library.toggleCollectionOnMap(collection.id)
+            } label: {
+                Image(systemName: collection.isVisibleOnMap ? "eye.fill" : "eye.slash")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(collection.isVisibleOnMap ? tint : .secondary)
+                    .frame(width: 34, height: 34)
+                    .background(NovaPalette.inset, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show on map")
+
+            Button {
+                activeSheet = .editCollection(collection)
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 34, height: 34)
+                    .background(NovaPalette.inset, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Edit collection")
+        }
+        .padding(12)
+        .novaGlassCard(radius: 18)
     }
 
     private var shortcutsRow: some View {
@@ -301,21 +462,34 @@ struct SavedPlacesSheet: View {
         }
     }
 
+    private var emptyState: some View {
+        ContentUnavailableView(
+            "No saved places",
+            systemImage: "bookmark",
+            description: Text("Select any place on the map to save it for quick access.")
+        )
+        .padding(.top, 24)
+    }
+
     private var mapPreview: some View {
-        Group {
+        ZStack {
             if coordinatePins.isEmpty {
-                ContentUnavailableView("No saved places", systemImage: "map")
+                ContentUnavailableView("No mappable places", systemImage: "map")
             } else {
                 Map {
                     ForEach(coordinatePins, id: \.0.id) { pin, point in
-                        Annotation(pin.name.isEmpty ? "" : pin.name, coordinate: point.coordinate) {
-                            Button { onSelect(pin) } label: {
-                                Image(systemName: pin.role.symbol)
+                        let col = library.collection(for: pin.collectionID)
+                        let tint = col.flatMap { RouteOverlayManager.color(fromHex: $0.colorHex) }.map(Color.init(uiColor:)) ?? pinRoleTint(pin.role)
+                        Annotation(pin.name.isEmpty ? pin.role.rawValue.capitalized : pin.name, coordinate: point.coordinate) {
+                            Button {
+                                onSelect(pin)
+                            } label: {
+                                Image(systemName: col?.icon ?? pin.role.symbol)
                                     .font(.caption.weight(.bold))
                                     .foregroundStyle(.white)
-                                    .frame(width: 32, height: 32)
-                                    .background(pinRoleTint(pin.role).gradient, in: Circle())
-                                    .shadow(radius: 4)
+                                    .frame(width: 30, height: 30)
+                                    .background(tint.gradient, in: Circle())
+                                    .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
                             }
                             .buttonStyle(.plain)
                         }
@@ -328,93 +502,289 @@ struct SavedPlacesSheet: View {
         }
     }
 
-    private var emptyState: some View {
-        ContentUnavailableView("No saved places", systemImage: "bookmark")
-            .padding(.top, 28)
+    private func pinRoleTint(_ role: SavedPinRole) -> Color {
+        switch role {
+        case .home: NovaPalette.accent
+        case .work: .purple
+        case .favorite: .orange
+        }
     }
 }
 
 @MainActor
 private struct SavedPinCard: View {
     let pin: SavedPin
+    let collection: SavedCollection?
     let onSelect: () -> Void
     let onNavigate: (() -> Void)?
+    let onEdit: () -> Void
     let onDelete: () -> Void
 
-    @State private var snapshot: UIImage?
+    private var tint: Color {
+        if let collection, let color = RouteOverlayManager.color(fromHex: collection.colorHex) {
+            return Color(uiColor: color)
+        }
+        switch pin.role {
+        case .home: return NovaPalette.accent
+        case .work: return .purple
+        case .favorite: return .orange
+        }
+    }
+
+    private var iconName: String {
+        collection?.icon ?? pin.role.symbol
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            thumbnail
-            VStack(alignment: .leading, spacing: 3) {
-                savedPinTitle(pin)
+            Image(systemName: iconName)
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pin.name.isEmpty ? pin.role.title : LocalizedStringKey(pin.name))
                     .font(.subheadline.weight(.bold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                Text(pin.role.title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                if let collection {
+                    Text(collection.name)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(tint)
+                } else {
+                    Text(pin.role.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let note = pin.note, !note.isEmpty {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
             Spacer(minLength: 4)
+
             if let onNavigate {
                 Button(action: onNavigate) {
                     Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 34, height: 34)
                         .background(NovaPalette.startGradient, in: Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Directions")
             }
+
             Menu {
-                Button("Remove saved place", systemImage: "trash", role: .destructive, action: onDelete)
+                Button {
+                    onEdit()
+                } label: {
+                    Label("Edit", systemImage: "pencil")
+                }
+                Button(role: .destructive, action: onDelete) {
+                    Label("Delete", systemImage: "trash")
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .frame(width: 32, height: 36)
+                    .frame(width: 32, height: 32)
             }
+            .accessibilityLabel("More")
         }
-        .padding(10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .novaGlassCard(radius: 18)
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
-        .task(id: pin.id) { await loadSnapshotIfCoordinate() }
     }
+}
 
-    @ViewBuilder
-    private var thumbnail: some View {
-        let tint = pinRoleTint(pin.role)
-        ZStack {
-            if let snapshot {
-                Image(uiImage: snapshot)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                tint.opacity(0.14)
+@MainActor
+private struct CollectionEditorSheet: View {
+    let library: LocalLibrary
+    let existing: SavedCollection?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var icon = "bookmark.fill"
+    @State private var colorHex = "0A84FF"
+    @State private var isVisibleOnMap = true
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Collection") {
+                    TextField("Collection name", text: $name)
+                    Toggle("Show on map", isOn: $isVisibleOnMap)
+                }
+
+                Section("Color") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
+                        ForEach(SavedCollection.defaultColorHexes, id: \.self) { hex in
+                            let color = Color(uiColor: RouteOverlayManager.color(fromHex: hex) ?? .systemBlue)
+                            Button {
+                                colorHex = hex
+                            } label: {
+                                Circle()
+                                    .fill(color.gradient)
+                                    .frame(width: 34, height: 34)
+                                    .overlay(
+                                        Circle().strokeBorder(colorHex == hex ? Color.primary : Color.clear, lineWidth: 2.5)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("Icon") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 12) {
+                        ForEach(SavedCollection.defaultIcons, id: \.self) { symbol in
+                            let selected = icon == symbol
+                            let tint = Color(uiColor: RouteOverlayManager.color(fromHex: colorHex) ?? .systemBlue)
+                            Button {
+                                icon = symbol
+                            } label: {
+                                Image(systemName: symbol)
+                                    .font(.body.weight(.semibold))
+                                    .foregroundStyle(selected ? .white : .primary)
+                                    .frame(width: 38, height: 38)
+                                    .background(selected ? tint : NovaPalette.inset, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                if let existing {
+                    Section {
+                        Button("Delete collection", role: .destructive) {
+                            library.deleteCollection(existing)
+                            dismiss()
+                        }
+                    }
+                }
             }
-            Image(systemName: pin.role.symbol)
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(tint.gradient, in: Circle())
-                .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
+            .navigationTitle(LocalizedStringKey(existing == nil ? "New collection" : "Edit collection"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        if var updated = existing {
+                            updated.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                            updated.icon = icon
+                            updated.colorHex = colorHex
+                            updated.isVisibleOnMap = isVisibleOnMap
+                            library.updateCollection(updated)
+                        } else {
+                            library.createCollection(name: name, icon: icon, colorHex: colorHex, isVisibleOnMap: isVisibleOnMap)
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onAppear {
+                if let existing {
+                    name = existing.name
+                    icon = existing.icon
+                    colorHex = existing.colorHex
+                    isVisibleOnMap = existing.isVisibleOnMap
+                }
+            }
         }
-        .frame(width: 54, height: 54)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .presentationDetents([.medium, .large])
+    }
+}
+
+@MainActor
+private struct PinEditorSheet: View {
+    let library: LocalLibrary
+    let pin: SavedPin
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var note = ""
+    @State private var role: SavedPinRole = .favorite
+    @State private var collectionID: UUID?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Place") {
+                    TextField("Name (optional)", text: $name)
+                    TextField("Note (optional)", text: $note, axis: .vertical)
+                        .lineLimit(2...5)
+                }
+                Section("Category") {
+                    Picker("Role", selection: $role) {
+                        ForEach(SavedPinRole.allCases, id: \.self) { item in
+                            Label(item.title, systemImage: item.symbol).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if role == .favorite && !library.collections.isEmpty {
+                        Picker("Collection", selection: $collectionID) {
+                            Text("None").tag(UUID?.none)
+                            ForEach(library.collections) { col in
+                                Label(col.name, systemImage: col.icon).tag(UUID?.some(col.id))
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Edit place")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        library.updatePin(pin, name: name, note: note, role: role, collectionID: collectionID)
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                name = pin.name
+                note = pin.note ?? ""
+                role = pin.role
+                collectionID = pin.collectionID
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+struct SavedLibraryDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let data: Data
+
+    init(data: Data) {
+        self.data = data
     }
 
-    private func loadSnapshotIfCoordinate() async {
-        guard case let .coordinate(point) = pin.reference else { return }
-        let options = MKMapSnapshotter.Options()
-        options.region = MKCoordinateRegion(center: point.coordinate,
-                                            latitudinalMeters: 700, longitudinalMeters: 700)
-        options.size = CGSize(width: 108, height: 108)
-        options.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .realistic)
-        let snapshotter = MKMapSnapshotter(options: options)
-        if let result = try? await snapshotter.start() {
-            snapshot = result.image
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
         }
+        self.data = data
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }

@@ -5,9 +5,20 @@ import UIKit
 
 @MainActor
 struct PlaceDetailView: View {
-    private enum Sheet: String, Identifiable {
-        case more, lookAround
-        var id: String { rawValue }
+    private enum Sheet: Identifiable {
+        case more
+        case lookAround
+        case save
+        case photo(PlacePhoto)
+
+        var id: String {
+            switch self {
+            case .more: "more"
+            case .lookAround: "lookAround"
+            case .save: "save"
+            case let .photo(photo): "photo-\(photo.id)"
+            }
+        }
     }
 
     private enum Imagery {
@@ -18,15 +29,16 @@ struct PlaceDetailView: View {
     let map: MapEngine
     let library: LocalLibrary
     let units: DistanceUnits
+    var settings: MapSettings? = nil
+    var isOffline: Bool = false
     let onRoute: () -> Void
     let onMeasure: () -> Void
 
     @Environment(\.locale) private var locale
     @State private var sheet: Sheet?
     @State private var imagery: Imagery = .loading
-    @State private var savedRole = SavedPinRole.favorite
-    @State private var isSaving = false
-    @State private var pinName = ""
+    @State private var enrichment = PlaceEnrichmentService()
+    @State private var hoursExpanded = false
     @State private var copiedCoordinates = false
 
     private var category: PlaceCategory? {
@@ -37,33 +49,61 @@ struct PlaceDetailView: View {
         }
     }
 
+    private var effectivePhone: String? {
+        if let applePhone = selection.item?.phoneNumber, !applePhone.isEmpty { return applePhone }
+        return enrichment.details?.phone
+    }
+
+    private var effectiveWebsite: URL? {
+        if let appleURL = selection.item?.url,
+           ["http", "https"].contains(appleURL.scheme?.lowercased() ?? "") {
+            return appleURL
+        }
+        return enrichment.details?.website
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading
             actionBar
+            if let photos = enrichment.details?.photos, !photos.isEmpty {
+                photoGallery(photos)
+            }
+            if let hours = enrichment.details?.openingHours {
+                openingHoursCard(hours)
+            }
+            if let description = enrichment.details?.description, !description.isEmpty {
+                descriptionCard(description, source: enrichment.details?.descriptionSource)
+            }
+            if let amenities = enrichment.details?.amenities, !amenities.isEmpty {
+                amenitiesStrip(amenities)
+            }
             imageryContent
             informationCard
+            externalMapsCard
+            attributionFooter
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .alert("Save place", isPresented: $isSaving) {
-            TextField("Name (optional)", text: $pinName)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                if let reference = selection.reference {
-                    library.save(reference: reference, name: pinName, role: savedRole)
-                    NovaHaptics.success()
-                }
-            }
-        }
         .sheet(item: $sheet) { requested in
             switch requested {
             case .more:
                 if let item = selection.item { NativePlaceCard(item: item) }
             case .lookAround:
                 if case let .available(scene) = imagery { LookAroundViewer(scene: scene) }
+            case .save:
+                SavePlaceSheet(selection: selection, library: library)
+            case let .photo(photo):
+                PlacePhotoLightboxView(photo: photo)
             }
         }
-        .task(id: selection.id) { await loadImagery() }
+        .task(id: selection.id) {
+            hoursExpanded = false
+            async let lookAroundTask: Void = loadImagery()
+            if let settings {
+                enrichment.enrich(selection: selection, settings: settings, isOffline: isOffline)
+            }
+            await lookAroundTask
+        }
     }
 
     private var heading: some View {
@@ -89,6 +129,10 @@ struct PlaceDetailView: View {
                     .background(tint.opacity(0.14), in: Capsule())
                 }
 
+                if let hours = enrichment.details?.openingHours {
+                    openingStatusBadge(hours.state)
+                }
+
                 if let origin = map.routingLocation() {
                     HStack(spacing: 4) {
                         Image(systemName: "location.fill")
@@ -108,6 +152,47 @@ struct PlaceDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func openingStatusBadge(_ state: OpeningState) -> some View {
+        switch state {
+        case .open24Hours:
+            Text("Open 24 hours")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(NovaPalette.positive)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(NovaPalette.positive.opacity(0.14), in: Capsule())
+        case let .open(closesAt):
+            HStack(spacing: 4) {
+                Text("Open")
+                    .font(.caption.weight(.bold))
+                if let closesAt {
+                    Text("· \(closesAt)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                }
+            }
+            .foregroundStyle(NovaPalette.positive)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(NovaPalette.positive.opacity(0.14), in: Capsule())
+        case let .closed(opensAt):
+            HStack(spacing: 4) {
+                Text("Closed")
+                    .font(.caption.weight(.bold))
+                if let opensAt {
+                    Text("· \(opensAt)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                }
+            }
+            .foregroundStyle(NovaPalette.critical)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(NovaPalette.critical.opacity(0.14), in: Capsule())
+        case .unknown:
+            EmptyView()
         }
     }
 
@@ -133,20 +218,15 @@ struct PlaceDetailView: View {
             .accessibilityIdentifier("directionsForPlace")
 
             if selection.reference != nil {
-                Menu {
-                    ForEach(SavedPinRole.allCases, id: \.self) { role in
-                        Button {
-                            pinName = selection.title
-                            savedRole = role
-                            isSaving = true
-                        } label: {
-                            Label(role.title, systemImage: role.symbol)
-                        }
-                    }
+                Button {
+                    NovaHaptics.selection()
+                    sheet = .save
                 } label: {
                     secondaryActionTile(title: "Save", icon: "bookmark.fill", tint: .orange)
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Save place")
+                .accessibilityIdentifier("savePlaceButton")
             }
 
             if let shareURL {
@@ -155,8 +235,7 @@ struct PlaceDetailView: View {
                 }
             }
 
-            if let item = selection.item,
-               let phone = item.phoneNumber, let dial = dialURL(phone) {
+            if let phone = effectivePhone, let dial = dialURL(phone) {
                 Link(destination: dial) {
                     secondaryActionTile(title: "Call", icon: "phone.fill", tint: NovaPalette.positive)
                 }
@@ -176,6 +255,158 @@ struct PlaceDetailView: View {
         }
         .frame(maxWidth: .infinity, minHeight: 56)
         .novaGlassCard(radius: 16)
+    }
+
+    private func photoGallery(_ photos: [PlacePhoto]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(photos) { photo in
+                    Button {
+                        sheet = .photo(photo)
+                    } label: {
+                        ZStack(alignment: .bottomLeading) {
+                            AsyncImage(url: photo.thumbnailURL) { phase in
+                                switch phase {
+                                case .empty:
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .fill(NovaPalette.inset)
+                                        .overlay(ProgressView())
+                                case let .success(image):
+                                    image
+                                        .resizable()
+                                        .scaledToFill()
+                                case .failure:
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .fill(NovaPalette.inset)
+                                        .overlay(Image(systemName: "photo").foregroundStyle(.secondary))
+                                @unknown default:
+                                    EmptyView()
+                                }
+                            }
+                            .frame(width: 220, height: 138)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                            Text("\(photo.author) · \(photo.license)")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(.black.opacity(0.62), in: Capsule())
+                                .padding(8)
+                        }
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func openingHoursCard(_ hours: ParsedOpeningHours) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    hoursExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(NovaPalette.positive.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Opening hours")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        if hours.schedule.isEmpty {
+                            Text(hours.raw)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if !hours.schedule.isEmpty {
+                        Image(systemName: hoursExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if hoursExpanded && !hours.schedule.isEmpty {
+                Divider()
+                VStack(spacing: 6) {
+                    ForEach(hours.schedule) { day in
+                        HStack {
+                            Text(weekdayTitle(day.weekdayIndex))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if day.isClosed {
+                                Text("Closed")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.tertiary)
+                            } else {
+                                Text(day.rangesText)
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .novaGlassCard(radius: 18)
+    }
+
+    private func descriptionCard(_ text: String, source: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let source {
+                Text(source)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .novaGlassCard(radius: 18)
+    }
+
+    private func amenitiesStrip(_ amenities: [PlaceAmenity]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(amenities) { amenity in
+                    HStack(spacing: 6) {
+                        Image(systemName: amenity.icon)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(NovaPalette.accent)
+                        if let value = amenity.valueText {
+                            Text(value)
+                                .font(.caption.weight(.semibold))
+                        } else {
+                            Text(LocalizedStringKey(amenity.labelKey))
+                                .font(.caption.weight(.semibold))
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .novaGlassCard(radius: 12)
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -235,27 +466,30 @@ struct PlaceDetailView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 6)
 
-            if let item = selection.item {
-                if let address = item.placemark.title, address != PlaceResult.shortAddress(of: item) {
-                    infoRow(icon: "mappin.and.ellipse", tint: .red, text: Text(address))
-                    Divider().padding(.leading, 48)
-                }
-                if let phone = item.phoneNumber, !phone.isEmpty {
-                    if let dial = dialURL(phone) {
-                        Link(destination: dial) {
-                            infoRow(icon: "phone.fill", tint: .green, text: Text(phone), showsChevron: true)
-                        }
-                    } else {
-                        infoRow(icon: "phone.fill", tint: .green, text: Text(phone))
+            if let item = selection.item, let address = item.placemark.title, address != PlaceResult.shortAddress(of: item) {
+                infoRow(icon: "mappin.and.ellipse", tint: .red, text: Text(address))
+                Divider().padding(.leading, 48)
+            }
+
+            if let phone = effectivePhone, !phone.isEmpty {
+                if let dial = dialURL(phone) {
+                    Link(destination: dial) {
+                        infoRow(icon: "phone.fill", tint: .green, text: Text(phone), showsChevron: true)
                     }
-                    Divider().padding(.leading, 48)
+                } else {
+                    infoRow(icon: "phone.fill", tint: .green, text: Text(phone))
                 }
-                if let url = item.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                    Link(destination: url) {
-                        infoRow(icon: "safari.fill", tint: .blue, text: Text("Website"), showsChevron: true)
-                    }
-                    Divider().padding(.leading, 48)
+                Divider().padding(.leading, 48)
+            }
+
+            if let url = effectiveWebsite {
+                Link(destination: url) {
+                    infoRow(icon: "safari.fill", tint: .blue, text: Text("Website"), showsChevron: true)
                 }
+                Divider().padding(.leading, 48)
+            }
+
+            if selection.item != nil {
                 Button { sheet = .more } label: {
                     infoRow(icon: "info.circle.fill", tint: .indigo, text: Text("More place information"), showsChevron: true)
                 }
@@ -309,6 +543,57 @@ struct PlaceDetailView: View {
         .novaGlassCard(radius: 20)
     }
 
+    private var externalMapsCard: some View {
+        HStack(spacing: 10) {
+            if let appleURL = appleMapsURL {
+                Link(destination: appleURL) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "map.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(NovaPalette.accent)
+                        Text("Open in Apple Maps")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .padding(.horizontal, 10)
+                    .novaGlassCard(radius: 14)
+                }
+            }
+            if let googleURL = googleMapsURL {
+                Link(destination: googleURL) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "globe")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.green)
+                        Text("Open in Google Maps")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 42)
+                    .padding(.horizontal, 10)
+                    .novaGlassCard(radius: 14)
+                }
+            }
+        }
+    }
+
+    private var attributionFooter: some View {
+        var sources: [String] = [selection.provider.displayName]
+        if let enriched = enrichment.details {
+            for attr in enriched.attributions {
+                let label = attr.detail ?? attr.provider.displayName
+                if !sources.contains(label) { sources.append(label) }
+            }
+        }
+        return Text(sources.joined(separator: " · "))
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .padding(.horizontal, 4)
+    }
+
     private func infoRow(icon: String, tint: Color, text: Text, showsChevron: Bool = false) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon)
@@ -334,12 +619,36 @@ struct PlaceDetailView: View {
         .contentShape(Rectangle())
     }
 
-    private var shareURL: URL? {
+    private func weekdayTitle(_ index: Int) -> String {
+        let symbols = Calendar.current.shortWeekdaySymbols // Sunday = 0 ... Saturday = 6
+        let gregIndex = (index + 1) % 7
+        guard symbols.indices.contains(gregIndex) else { return "" }
+        return symbols[gregIndex].capitalized
+    }
+
+    private var shareURL: URL? { appleMapsURL }
+
+    private var appleMapsURL: URL? {
         var components = URLComponents()
         components.scheme = "https"
         components.host = "maps.apple.com"
         components.path = "/"
-        components.queryItems = [URLQueryItem(name: "ll", value: selection.point.copyText)]
+        components.queryItems = [
+            URLQueryItem(name: "ll", value: selection.point.copyText),
+            URLQueryItem(name: "q", value: selection.title)
+        ]
+        return components.url
+    }
+
+    private var googleMapsURL: URL? {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "www.google.com"
+        components.path = "/maps/search/"
+        components.queryItems = [
+            URLQueryItem(name: "api", value: "1"),
+            URLQueryItem(name: "query", value: "\(selection.title) \(selection.point.copyText)")
+        ]
         return components.url
     }
 
@@ -363,6 +672,128 @@ struct PlaceDetailView: View {
             guard !Task.isCancelled else { return }
             imagery = .failed
             Diagnostics.map.debug("Look Around failed, error code \((error as NSError).code, privacy: .public)")
+        }
+    }
+}
+
+@MainActor
+private struct SavePlaceSheet: View {
+    let selection: MapSelection
+    let library: LocalLibrary
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String = ""
+    @State private var note: String = ""
+    @State private var role: SavedPinRole = .favorite
+    @State private var collectionID: UUID? = nil
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Place") {
+                    TextField("Name (optional)", text: $name)
+                    TextField("Note (optional)", text: $note, axis: .vertical)
+                        .lineLimit(2...4)
+                }
+                Section("Category") {
+                    Picker("Role", selection: $role) {
+                        ForEach(SavedPinRole.allCases, id: \.self) { item in
+                            Label(item.title, systemImage: item.symbol).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    if role == .favorite && !library.collections.isEmpty {
+                        Picker("Collection", selection: $collectionID) {
+                            Text("None").tag(UUID?.none)
+                            ForEach(library.collections) { collection in
+                                Label(collection.name, systemImage: collection.icon).tag(UUID?.some(collection.id))
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Save place")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        if let reference = selection.reference {
+                            library.save(
+                                reference: reference,
+                                name: name,
+                                role: role,
+                                coordinate: selection.point,
+                                note: note,
+                                collectionID: collectionID,
+                                provider: selection.provider
+                            )
+                            NovaHaptics.success()
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                name = selection.title
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
+@MainActor
+private struct PlacePhotoLightboxView: View {
+    let photo: PlacePhoto
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 14) {
+                Spacer()
+                AsyncImage(url: photo.fullURL) { phase in
+                    switch phase {
+                    case .empty:
+                        ProgressView()
+                    case let .success(image):
+                        image
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    case .failure:
+                        Image(systemName: "photo")
+                            .font(.largeTitle)
+                            .foregroundStyle(.secondary)
+                    @unknown default:
+                        EmptyView()
+                    }
+                }
+                .padding(.horizontal)
+                Spacer()
+                VStack(spacing: 6) {
+                    Text(photo.author)
+                        .font(.subheadline.weight(.semibold))
+                    Text(photo.license)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let source = photo.sourceURL {
+                        Link("Wikimedia Commons", destination: source)
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .padding(.bottom, 16)
+            }
+            .navigationTitle("Photo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }

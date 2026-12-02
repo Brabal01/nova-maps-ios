@@ -95,6 +95,8 @@ struct ExplorerView: View {
                           routeContent: routes.mapContent(settings: settings), routeCamera: routes.isOpen ? routes.session.camera : searchCamera,
                           awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
                           searchPlaces: searchPlaces, onSearchPlace: selectSearchPlace,
+                          savedPins: library.mapVisiblePins, savedCollections: library.collections,
+                          onSavedPin: openSavedPin,
                           pickingMeasurement: presentation.context == .measurement,
                           onRoutingFix: routes.session.locationBecameAvailable,
                           onDrop: handleMapDrop, onFeature: openFeature,
@@ -601,6 +603,7 @@ struct ExplorerView: View {
                               showMap: { resize(.compact) }, startNavigation: startGuidance)
         } else if presentation.context == .place, let selection = map.selection {
             PlaceDetailView(selection: selection, map: map, library: library, units: settings.units,
+                            settings: settings, isOffline: connectivity.isOffline,
                             onRoute: { openRoutePlanner(destination: RouteWaypoint(selection: selection)) },
                             onMeasure: { beginMeasurement(at: selection.point) })
                 .id(selection.id)

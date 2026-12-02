@@ -192,8 +192,10 @@ struct FloatingLayersPanel: View {
 
             VStack(spacing: 8) {
                 if showsTrafficControl {
-                    layerToggleRow(title: "Traffic", icon: "car.2.fill", tint: .orange, isOn: $settings.traffic)
+                    layerToggleRow(title: "Surrounding roads traffic", icon: "car.2.fill", tint: .orange, isOn: $settings.traffic)
                 }
+                layerToggleRow(title: "Route traffic", icon: "road.lanes.curved.right", tint: NovaPalette.accent,
+                               isOn: $settings.integrateTrafficIntoRoute)
                 layerToggleRow(title: "Terrain relief", icon: "mountain.2.fill", tint: .green, isOn: $settings.terrain)
                 if settings.style != .satellite {
                     layerToggleRow(title: "Points of Interest", icon: "mappin.and.ellipse", tint: .pink, isOn: $settings.showPOIs)

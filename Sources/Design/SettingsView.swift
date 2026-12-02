@@ -11,6 +11,7 @@ struct SettingsView: View {
     let onSimulation: (RouteMode) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var preferredProvider: RoutingProviderKind = RoutingSettingsStore.preferredProvider()
+    @State private var confirmingReset = false
 
     private var versionText: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.0"
@@ -90,7 +91,25 @@ struct SettingsView: View {
                         }
                     }
 
-                    sectionGroup("Routing and transit") {
+                    sectionGroup("Traffic") {
+                        NavigationLink {
+                            TrafficSettingsView(settings: settings)
+                        } label: {
+                            dashboardRow("Traffic display", icon: "car.2.fill", tint: .orange,
+                                         value: Text(LocalizedStringKey(settings.integrateTrafficIntoRoute ? "Route active" : "Off")))
+                        }
+                        .accessibilityIdentifier("trafficSettingsLink")
+                    }
+
+                    sectionGroup("Data providers") {
+                        NavigationLink {
+                            DataProvidersSettingsView(settings: settings)
+                        } label: {
+                            dashboardRow("Search and POI data", icon: "magnifyingglass.circle.fill", tint: .blue,
+                                         value: Text(settings.searchProvider.title))
+                        }
+                        .accessibilityIdentifier("dataProvidersSettingsLink")
+                        Divider().padding(.leading, 56)
                         NavigationLink {
                             AdvancedRoutingSettingsView()
                         } label: {
@@ -144,11 +163,28 @@ struct SettingsView: View {
 
                     sectionGroup("Advanced") {
                         NavigationLink {
-                            NavigationDiagnosticsView(log: log, onSimulation: onSimulation)
+                            NavigationDiagnosticsView(log: log, settings: settings, onSimulation: onSimulation)
                         } label: {
                             dashboardRow("Diagnostics", icon: "testtube.2", tint: .secondary, value: nil)
                         }
                         .accessibilityIdentifier("openDiagnostics")
+                        Divider().padding(.leading, 56)
+                        Button(role: .destructive) {
+                            confirmingReset = true
+                        } label: {
+                            HStack(spacing: 12) {
+                                iconBadge("arrow.counterclockwise", tint: .red)
+                                Text("Reset to defaults")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(NovaPalette.critical)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 52)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("resetSettingsButton")
                     }
 
                     Text("Saved places and search history stay in this app’s local storage.")
@@ -172,6 +208,18 @@ struct SettingsView: View {
             }
             .onAppear {
                 preferredProvider = RoutingSettingsStore.preferredProvider()
+            }
+            .alert("Reset settings?", isPresented: $confirmingReset) {
+                Button("Cancel", role: .cancel) {}
+                Button("Reset", role: .destructive) {
+                    settings.resetToDefaults()
+                    RoutingSettingsStore.setPreferredProvider(.automatic)
+                    RoutingSettingsStore.setFallbackEnabled(true)
+                    preferredProvider = .automatic
+                    NovaHaptics.success(enabled: settings.haptics)
+                }
+            } message: {
+                Text("Map layers, traffic options, and data provider preferences will return to their defaults. Saved places will not be deleted.")
             }
         }
         .tint(NovaPalette.accent)
@@ -442,5 +490,87 @@ private struct AdvancedRoutingSettingsView: View {
             }
         }
         .navigationTitle("Routing provider")
+    }
+}
+
+@MainActor
+private struct TrafficSettingsView: View {
+    @Bindable var settings: MapSettings
+
+    var body: some View {
+        Form {
+            Section("Active and planned route") {
+                Toggle("Integrate traffic into active route", isOn: $settings.integrateTrafficIntoRoute)
+                Toggle("Show traffic incidents", isOn: $settings.showTrafficIncidents)
+                Toggle("Show traffic delays", isOn: $settings.showTrafficDelays)
+                Toggle("Auto-show driving traffic", isOn: $settings.autoTrafficInDriving)
+                Text("Traffic on your planned and active route stays enabled independently of the surrounding-roads traffic switch. When a provider does not supply per-segment data, Nova Maps uses Apple MapKit’s native traffic layer inside a clear blue route corridor without inventing congestion.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Surrounding roads") {
+                Toggle("Surrounding roads traffic", isOn: $settings.traffic)
+                Text("Controls traffic visibility on roads outside your active route.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Traffic")
+    }
+}
+
+@MainActor
+private struct DataProvidersSettingsView: View {
+    @Bindable var settings: MapSettings
+    private var tracker = OpenDataRequestTracker.shared
+
+    var body: some View {
+        Form {
+            Section("Search provider") {
+                Picker("Search provider", selection: $settings.searchProvider) {
+                    ForEach(PlaceProviderPreference.allCases, id: \.self) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                Text(settings.searchProvider.subtitle)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Points of Interest") {
+                Picker("POI provider", selection: $settings.poiProvider) {
+                    ForEach(POIProviderMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            }
+
+            Section("Map basemap") {
+                LabeledContent("Active basemap", value: "Apple MapKit")
+                Text("Apple MapKit is used as the default basemap. No paid services or API keys are required.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Zero-cost open data usage") {
+                Toggle("Low-data mode", isOn: $settings.lowDataMode)
+                LabeledContent("Photon requests", value: "\(tracker.photonRequests)")
+                LabeledContent("OpenStreetMap requests", value: "\(tracker.overpassRequests)")
+                LabeledContent("Wikimedia & Wikidata requests", value: "\(tracker.wikimediaRequests)")
+                LabeledContent("Cache hits", value: "\(tracker.cacheHits)")
+                Button("Reset counters", role: .destructive) {
+                    tracker.resetCounts()
+                }
+                .disabled(tracker.totalRequests == 0 && tracker.cacheHits == 0)
+            }
+
+            Section("Attribution") {
+                Text("Apple Maps · © OpenStreetMap contributors (ODbL) · Photon by Komoot · Wikimedia Commons · Wikidata (CC0) · Transitous")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Data providers")
     }
 }

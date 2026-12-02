@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 @MainActor
 struct NavigationDiagnosticsView: View {
     @Bindable var log: NavigationEventLog
+    var settings: MapSettings? = nil
     let onSimulation: (RouteMode) -> Void
     @State private var document: Report?
     @State private var exporting = false
@@ -39,6 +40,9 @@ struct NavigationDiagnosticsView: View {
                 LabeledContent("Missing renderer hits", value: "\(rd.missingRendererHits)")
                 LabeledContent("Invalid geometry segments", value: "\(rd.invalidGeometrySegments)")
                 LabeledContent("Overlay desync repairs", value: "\(rd.desyncRepairs)")
+                LabeledContent("Traffic render state", value: rd.trafficRenderState)
+                LabeledContent("Traffic segments", value: "\(rd.trafficSegmentCount)")
+                LabeledContent("Traffic source", value: rd.trafficSource)
                 if let removal = rd.lastRemovalReason {
                     LabeledContent("Last removal reason", value: removal)
                 }
@@ -53,6 +57,11 @@ struct NavigationDiagnosticsView: View {
                     .accessibilityIdentifier("openNavigationSimulation")
                 Button("Simulate walking") { onSimulation(.walking) }
                     .accessibilityIdentifier("openWalkingSimulation")
+                if let settings {
+                    @Bindable var settings = settings
+                    Toggle("Demo traffic preview", isOn: $settings.debugTrafficPreview)
+                        .accessibilityIdentifier("debugTrafficPreviewToggle")
+                }
             }
             #endif
         }

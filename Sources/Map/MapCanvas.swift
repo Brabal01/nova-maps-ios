@@ -13,6 +13,9 @@ struct MapCanvas: UIViewRepresentable {
     let awaitingRoutingFix: Bool
     var searchPlaces: [PlaceResult] = []
     var onSearchPlace: ((PlaceResult) -> Void)?
+    var savedPins: [SavedPin] = []
+    var savedCollections: [SavedCollection] = []
+    var onSavedPin: ((SavedPin) -> Void)? = nil
     var pickingMeasurement = false
     var onRoutingFix: () -> Void
     var onDrop: (GeoPoint) -> Void
@@ -149,6 +152,8 @@ struct MapCanvas: UIViewRepresentable {
         }
         coordinator.searchMarkers.update(on: map, results: searchPlaces,
                                          selected: searchSelection ? engine.selection?.searchResultID : nil)
+        coordinator.savedMarkers.update(on: map, pins: savedPins, collections: savedCollections,
+                                        visible: !navigationActive && !planningRoute && searchPlaces.isEmpty)
         coordinator.updateSelection(on: map, selection: navigationActive || planningRoute || searchSelection ? nil : engine.selection,
                                     origin: navigationActive ? nil : engine.measurementOrigin)
         coordinator.routeOverlays.update(on: map, content: routeContent, mapStyle: settings.style,
@@ -185,6 +190,7 @@ struct MapCanvas: UIViewRepresentable {
         var routeTap: UITapGestureRecognizer?
         let routeOverlays = RouteOverlayManager()
         let searchMarkers = SearchMapMarkers()
+        let savedMarkers = SavedMapMarkers()
         let navigationCamera = NavigationCameraController()
         private var viewportTask: Task<Void, Never>?
         private var manualViewportPending = false
@@ -310,10 +316,16 @@ struct MapCanvas: UIViewRepresentable {
                 parent.onSearchPlace?(result.place)
                 return
             }
+            if let saved = annotation as? SavedPinAnnotation {
+                mapView.deselectAnnotation(saved, animated: false)
+                parent.onSavedPin?(saved.pin)
+                return
+            }
             if let cluster = annotation as? MKClusterAnnotation {
                 mapView.deselectAnnotation(cluster, animated: false)
                 let points = cluster.memberAnnotations.compactMap { GeoPoint(coordinate: $0.coordinate) }
-                RouteCameraController.apply(RouteCameraRequest(points: points), to: mapView)
+                RouteCameraController.apply(RouteCameraRequest(points: points), to: mapView,
+                                            animated: !UIAccessibility.isReduceMotionEnabled)
                 return
             }
             if let marker = annotation as? RouteMarkerAnnotation {
@@ -340,6 +352,9 @@ struct MapCanvas: UIViewRepresentable {
             }
             if let result = annotation as? SearchResultAnnotation {
                 return searchMarkers.view(for: result, on: mapView)
+            }
+            if let saved = annotation as? SavedPinAnnotation {
+                return savedMarkers.view(for: saved, on: mapView)
             }
             if let cluster = annotation as? MKClusterAnnotation {
                 return searchMarkers.view(for: cluster, on: mapView)
