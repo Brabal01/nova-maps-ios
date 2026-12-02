@@ -74,7 +74,7 @@ On a physical iPhone, repeat the complete explorer and place-to-route journey in
 ## V3.2 acceptance
 
 - In Olomouc, type **Restaurace** before submitting. Suggestions belong only in the list. Tap the keyboard Search key and check that the keyboard dismisses, the sheet lowers and the native map fits colored Apple restaurant pins without another action.
-- Tap a pin, compare its name with the selected place, and tap Back. The query and the earlier result height should remain. Open Directions, choose a real route and start navigation. Run the same journey in the simulator with labeled Debug results and guidance playback, and on an iPhone with actual Apple data and location.
+- Tap a pin, compare its name with the selected place, and tap Back. Check the query, panel height and map viewport against the earlier results. Open Directions, choose a real route and start navigation. Run the same journey in the simulator with labeled Debug results and guidance playback, and on an iPhone with actual Apple data and location.
 - Pan across the city. Existing results should remain until tapping **Search this area**. Check that the earlier pins leave once the new result batch is committed. A small motion should leave the refresh action hidden.
 - Try **Restaurace v Praze**, **Čerpací stanice** in Brno, **Parkoviště** in Valašské Meziříčí, and a specific address completion. The typed city-qualified text remains a text search. Results depend on Apple coverage.
 - Compare light, dark and satellite map configurations. Check Apple attribution at the edge, hit targets on a compact device, fit around the keyboard and safe areas, orientation, Dynamic Type, VoiceOver, Reduce Motion and Reduce Transparency.
