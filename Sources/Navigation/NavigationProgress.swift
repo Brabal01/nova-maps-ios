@@ -65,7 +65,7 @@ struct DeviationDetector {
             state = .uncertain
         }
 
-        let requiredDuration: TimeInterval = profile.walking ? 5.0 : profile.cycling ? 4.5 : 3.5
+        let requiredDuration: TimeInterval = profile.walking ? 5.0 : profile.cycling ? 4.5 : 4.0
         let fastDivergence = increasingCount >= 2 && distance > threshold * 1.6
         if let offSince, offCount >= 3, (time.timeIntervalSince(offSince) >= requiredDuration || fastDivergence) {
             state = .confirmedOffRoute
@@ -276,8 +276,10 @@ struct NavigationTracker {
         }
         smoothedRemainingTime = finalRemainingTime
 
-        let remainingDistance = max(0, (active.to - lastOffset)) + later.reduce(0) { $0 + ($1.to - $1.from) }
-        let traveled = (index?.legs.prefix(leg).reduce(0) { $0 + ($1.to - $1.from) } ?? 0) + max(0, lastOffset - active.from)
+        let remainingDistance = active.route.option.distance * remainingFraction +
+            later.reduce(0) { $0 + $1.route.option.distance }
+        let traveled = (index?.legs.prefix(leg).reduce(0) { $0 + $1.route.option.distance } ?? 0) +
+            active.route.option.distance * (1 - remainingFraction)
         let maneuvers = active.maneuvers.dropFirst(maneuverIndex)
         let current = maneuvers.first
         let following = maneuvers.dropFirst().first

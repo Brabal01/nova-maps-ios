@@ -6,7 +6,7 @@ enum RouteValidator {
         let warnings: [String]
     }
 
-    static func normalize(_ option: LegOption, start: GeoPoint, end: GeoPoint) -> ValidationResult {
+    static func normalize(_ option: LegOption, start: GeoPoint, end: GeoPoint, rejectStraightLine: Bool = false) -> ValidationResult {
         guard option.distance.isFinite, option.distance >= 0,
               option.duration.isFinite, option.duration >= 0 else {
             return ValidationResult(option: nil, warnings: ["Non-finite route metrics"])
@@ -24,7 +24,7 @@ enum RouteValidator {
 
         var warnings: [String] = []
         let straightLine = start.distance(to: end)
-        if straightLine > 250 && cleanedGeometry.count == 2 && option.transitLegs.isEmpty {
+        if rejectStraightLine && straightLine > 250 && cleanedGeometry.count == 2 && option.transitLegs.isEmpty {
             return ValidationResult(option: nil, warnings: ["Rejected straight-line non-road geometry"])
         }
 

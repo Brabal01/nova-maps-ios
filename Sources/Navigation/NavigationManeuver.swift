@@ -123,7 +123,7 @@ enum ManeuverResolver {
                 kind = .fork
             }
             confidence = .providerOnly
-        } else if matches(words, #"^(go straight|continue straight|continue|proceed|head|projedte rovne|pokracujte|jedte)\b"#) {
+        } else if matches(words, #"^(go straight|continue straight|projedte rovne|pokracujte rovne|jedte rovne)\b"#) {
             if let angle {
                 confidence = abs(angle) <= 28 ? .confirmed : .conflict
                 if confidence == .confirmed { kind = .straight }

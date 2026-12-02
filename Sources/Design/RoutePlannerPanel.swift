@@ -242,26 +242,6 @@ struct RoutePlannerPanel: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private var schedule: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Picker("Route time", selection: Binding(get: { scheduleChoice }, set: { choice in selectSchedule(choice) })) {
-                ForEach(ScheduleChoice.allCases, id: \.self) { choice in
-                    Text(choice.title).tag(choice)
-                }
-            }
-            .pickerStyle(.menu)
-            .frame(minHeight: 44)
-
-            if let date = session.draft.schedule.date {
-                DatePicker(scheduleChoice.title, selection: Binding(
-                    get: { session.draft.schedule.date ?? date },
-                    set: { session.setSchedule(scheduleChoice == .arrive ? .arrive($0) : .depart($0)) }
-                ), displayedComponents: [.date, .hourAndMinute])
-                Text("Times use \(timeZone.identifier).").font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-    }
-
     private var scheduleChoice: ScheduleChoice {
         switch session.draft.schedule {
         case .now: .now
@@ -276,15 +256,6 @@ struct RoutePlannerPanel: View {
         case .now: session.setSchedule(.now)
         case .depart: session.setSchedule(.depart(date))
         case .arrive: session.setSchedule(.arrive(date))
-        }
-    }
-
-    private var preferences: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle("Avoid highways", isOn: preference(\.avoidHighways))
-            Toggle("Avoid tolls", isOn: preference(\.avoidTolls))
-            Text("Apple can still return routes with tolls or highways.")
-                .font(.footnote).foregroundStyle(.secondary)
         }
     }
 

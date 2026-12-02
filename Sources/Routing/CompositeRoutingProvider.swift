@@ -37,7 +37,7 @@ final class CompositeRoutingProvider: RoutingProvider {
             do {
                 let rawOptions = try await provider(for: kind).options(for: request)
                 let normalized = rawOptions.compactMap { option -> LegOption? in
-                    let validated = RouteValidator.normalize(option, start: request.start, end: request.end)
+                    let validated = RouteValidator.normalize(option, start: request.start, end: request.end, rejectStraightLine: true)
                     guard var clean = validated.option else { return nil }
                     if index > 0 {
                         clean.providerMetadata = RouteProviderMetadata(
