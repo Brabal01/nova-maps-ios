@@ -1,5 +1,9 @@
 # Nova Maps agent guide
 
+## V5.1
+
+V5.1 interface work uses `feature/v5-1-pure-ui-redesign`. Read [the V5.1 review](docs/V5_1_UI_REDESIGN.md) before changing a map viewport or panel.
+
 - V5 Routing, Navigation Engine & UI/UX Reconstruction lives on `feature/v5-ui-ux-overhaul` (branched from `feature/v4-1-navigation-accuracy` at `88f7e7f`). Review [HANDOVER.md](HANDOVER.md), [docs/ROUTING_ARCHITECTURE.md](docs/ROUTING_ARCHITECTURE.md), [docs/ROUTING_PROVIDER_MATRIX.md](docs/ROUTING_PROVIDER_MATRIX.md), and [docs/UI_STATE_MATRIX.md](docs/UI_STATE_MATRIX.md) before changing routing, navigation, or UI.
 - Never mix geometry from one routing provider with maneuver steps from another. Keep Apple route context and independent road data isolated. Review [data licensing](docs/DATA_LICENSING.md) before extending cross-provider use.
 

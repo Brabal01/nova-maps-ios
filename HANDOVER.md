@@ -1,5 +1,9 @@
 # Nova Maps — Cross-AI Handover (`feature/v5-ui-ux-overhaul`)
 
+## V5.1
+
+V5.1 starts from V5 commit `3e4b59d`. The candidate moves the mode picker and coordinates map and panel geometry in portrait and landscape. See [the screen-by-screen review and verification status](docs/V5_1_UI_REDESIGN.md).
+
 ## Current State
 - **Repository**: `https://github.com/Brabal01/nova-maps-ios`
 - **Base Commit**: `88f7e7f` (`origin/feature/v4-1-navigation-accuracy`, V4.1 Navigation Accuracy)

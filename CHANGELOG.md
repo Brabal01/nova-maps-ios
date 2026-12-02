@@ -1,5 +1,9 @@
 # Changelog
 
+## V5.1
+
+1.3.2 (9) introduces adaptive explorer and navigation layouts, a pinned travel-mode selector, revised search and place actions, transit timelines, map style tiles and dedicated active-travel guidance.
+
 ## 1.4.0 V5 Routing, Navigation Engine & UI/UX Reconstruction (`feature/v5-ui-ux-overhaul`)
 
 - Reconstructed routing architecture with multi-provider orchestration (`CompositeRoutingProvider`): Apple MapKit default for driving/walking with automatic Valhalla and OSRM fallback, Valhalla default for cycling across iOS 18+, and Transitous (MOTIS) for public transit (bus, tram, metro, rail, ferry).
