@@ -3,11 +3,13 @@ import Foundation
 import OSLog
 
 @MainActor
-final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate {
+final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     private let audio = AVAudioSession.sharedInstance()
     private var interruption: (any NSObjectProtocol)?
     private var current: AVSpeechUtterance?
+    private var player: AVAudioPlayer?
+    private var speechAfterTone: NavigationSettings.Values?
     private var activeAudio = false
     private var interrupted = false
     private(set) var lastPrompt: String?
@@ -41,19 +43,39 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate {
     func speak(_ text: String, settings: NavigationSettings.Values, paused: Bool) {
         guard settings.voice != .muted, !paused, !interrupted, !text.isEmpty else { return }
         if let current { retire(current, deactivate: false) }
+        stopTone()
+        speak(text, settings: settings, remember: true)
+    }
+
+    func overspeed(settings: NavigationSettings.Values, options: NavigationSettings.RoadValues) {
+        guard current == nil, player == nil, settings.voice != .muted, !interrupted else { return }
+        if options.soundOverspeed, let url = Bundle.main.url(forResource: "RoadSpeedWarning", withExtension: "wav") {
+            do {
+                let player = try AVAudioPlayer(contentsOf: url)
+                try beginAudio(settings)
+                player.delegate = self
+                self.player = player
+                speechAfterTone = options.speakOverspeed ? settings : nil
+                if player.play() { return }
+                stopTone()
+                releaseAudio()
+            } catch {
+                releaseAudio()
+            }
+        }
+        if options.speakOverspeed { speak(String(localized: "Speed limit exceeded"), settings: settings, remember: false) }
+    }
+
+    private func speak(_ text: String, settings: NavigationSettings.Values, remember: Bool) {
         let utterance = AVSpeechUtterance(string: text)
         let voices = Self.languages(settings.language)
         utterance.voice = voices.first { $0.identifier == settings.voiceIdentifier }
             ?? AVSpeechSynthesisVoice(language: settings.language.code ??
                 ((Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("cs") ? "cs-CZ" : "en-US"))
         do {
-            let options: AVAudioSession.CategoryOptions = settings.duckAudio
-                ? [.duckOthers, .interruptSpokenAudioAndMixWithOthers] : [.mixWithOthers]
-            try audio.setCategory(.playback, mode: .voicePrompt, options: options)
-            try audio.setActive(true)
-            activeAudio = true
+            try beginAudio(settings)
             current = utterance
-            lastPrompt = text
+            if remember { lastPrompt = text }
             synthesizer.speak(utterance)
         } catch {
             releaseAudio()
@@ -66,6 +88,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func stop(clearLast: Bool = true) {
+        stopTone()
         if let current { retire(current, deactivate: true) } else { releaseAudio() }
         if clearLast { lastPrompt = nil }
     }
@@ -75,6 +98,35 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate {
         current = nil
         synthesizer.stopSpeaking(at: .immediate)
         if deactivate { releaseAudio() }
+    }
+
+    private func beginAudio(_ settings: NavigationSettings.Values) throws {
+        let options: AVAudioSession.CategoryOptions = settings.duckAudio
+            ? [.duckOthers, .interruptSpokenAudioAndMixWithOthers] : [.mixWithOthers]
+        try audio.setCategory(.playback, mode: .voicePrompt, options: options)
+        try audio.setActive(true)
+        activeAudio = true
+    }
+
+    private func stopTone() {
+        let obsolete = player
+        player = nil
+        speechAfterTone = nil
+        obsolete?.stop()
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        let identity = ObjectIdentifier(player)
+        Task { @MainActor [weak self] in
+            guard let self, let active = self.player, ObjectIdentifier(active) == identity else { return }
+            let speech = self.speechAfterTone
+            self.stopTone()
+            if let speech, !self.interrupted {
+                self.speak(String(localized: "Speed limit exceeded"), settings: speech, remember: false)
+            } else {
+                self.releaseAudio()
+            }
+        }
     }
 
     private func releaseAudio() {

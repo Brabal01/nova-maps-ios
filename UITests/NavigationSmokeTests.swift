@@ -68,6 +68,51 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testRoadLimitOverspeedAndSignalLossInLabeledSimulation() {
+        let app = launchNova(arguments: ["--ui-test-road-intelligence"])
+        openSimulation("openNavigationSimulation", in: app)
+
+        let limit = app.descendants(matching: .any)["roadSpeedLimit"].firstMatch
+        let speed = app.descendants(matching: .any)["navigationSpeed"].firstMatch
+        XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(limit.waitForExistence(timeout: 12))
+        XCTAssertEqual(limit.value as? String, "30 km/h")
+        capture("28-v4-speed-limit")
+        let exceeded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Speed limit exceeded"), object: speed)
+        XCTAssertEqual(XCTWaiter.wait(for: [exceeded], timeout: 8), .completed)
+        capture("29-v4-overspeed")
+        let simulation = app.buttons["simulationControls"]
+        XCTAssertTrue(simulation.waitForExistence(timeout: 5))
+        simulation.tap()
+        let noGPS = app.buttons["Simulate GPS loss"].firstMatch
+        XCTAssertTrue(noGPS.waitForExistence(timeout: 5))
+        noGPS.tap()
+        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: limit)
+        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 9), .completed)
+        capture("30-v4-unavailable-road-data")
+    }
+
+    @MainActor
+    func testRoadIntelligencePrivacySettingAndAttribution() {
+        let app = launchNova()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let link = app.descendants(matching: .any)["roadIntelligenceSettings"].firstMatch
+        reveal(link, in: app)
+        link.tap()
+        let toggle = app.switches["roadDataEnabled"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        let initialValue = toggle.value as? String
+        toggle.tap()
+        XCTAssertNotEqual(toggle.value as? String, initialValue)
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, initialValue)
+        capture("31-v4-road-settings")
+        reveal(app.descendants(matching: .any)["osmAttribution"].firstMatch, in: app)
+    }
+
+    @MainActor
     private func openSimulation(_ id: String, in app: XCUIApplication) {
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))

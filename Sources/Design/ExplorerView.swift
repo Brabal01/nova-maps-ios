@@ -173,7 +173,7 @@ struct ExplorerView: View {
             switch sheet {
             case .settings:
                 SettingsView(settings: settings, library: library, routes: routes.session.library,
-                             navigation: navigation.settings, onSimulation: prepareSimulation)
+                             navigation: navigation.settings, road: navigation.road, onSimulation: prepareSimulation)
             case .layers: LayersView(settings: settings)
             case .savedPlaces: SavedPlacesSheet(library: library, onSelect: { pin in
                 presentation.sheet = nil

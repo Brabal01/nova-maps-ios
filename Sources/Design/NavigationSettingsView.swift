@@ -5,6 +5,7 @@ import SwiftUI
 struct NavigationSettingsView: View {
     @Bindable var settings: NavigationSettings
     let appearance: MapSettings
+    var road: NavigationRoadIntelligence? = nil
     var voiceOnly = false
     @State private var voices: [AVSpeechSynthesisVoice] = []
 
@@ -52,6 +53,12 @@ struct NavigationSettingsView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if !voiceOnly {
+                if let road {
+                    NavigationLink("Road intelligence") {
+                        RoadIntelligenceSettingsView(settings: settings, road: road)
+                    }
+                    .accessibilityIdentifier("roadIntelligenceSettings")
+                }
                 Section("Map and camera") {
                     Picker("Speed units", selection: $settings.value.speedUnits) {
                         ForEach(NavigationSettings.SpeedUnits.allCases, id: \.self) { Text($0.label).tag($0) }

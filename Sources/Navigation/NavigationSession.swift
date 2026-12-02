@@ -39,6 +39,7 @@ final class NavigationSession {
     let along = AlongRouteSearchEngine(provider: ApplePlaceSearchProvider())
     let search = SearchEngine(provider: ApplePlaceSearchProvider())
     let store: NavigationSessionStore
+    let road: NavigationRoadIntelligence
 
     private(set) var state: NavigationState = .idle
     private(set) var message: NavigationMessage?
@@ -89,8 +90,9 @@ final class NavigationSession {
     @ObservationIgnored private var recentAutomatic = [Date]()
 
     init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard, roadProvider: (any RoadIntelligenceProvider)? = nil) {
         self.settings = NavigationSettings(defaults: defaults)
+        self.road = NavigationRoadIntelligence(provider: roadProvider)
         self.store = NavigationSessionStore(defaults: defaults)
         self.location = location ?? NavigationLocationProvider()
         self.router = RoutePlanningEngine(provider: provider ?? AppleRoutingProvider())
@@ -166,6 +168,7 @@ final class NavigationSession {
 
     func setForeground(_ active: Bool) {
         self.active = active
+        if !active && !guided { road.stop() }
         location.setForeground(active)
         if active && visible { tick() }
     }
@@ -173,6 +176,10 @@ final class NavigationSession {
     func settingsChanged() {
         if !simulated { location.updateBackground(guided && settings.value.background) }
         if settings.value.voice == .muted { voice.stop(clearLast: false) }
+    }
+
+    func roadSettingsChanged() {
+        if !settings.road.enabled && !simulated { road.stop() }
     }
 
     func pauseVoice() {
@@ -191,6 +198,7 @@ final class NavigationSession {
         location.stop()
         voice.stop()
         state = .paused
+        road.stop()
         persist(force: true)
     }
 
@@ -351,6 +359,12 @@ final class NavigationSession {
                 requestRoute(to: remainingTargets, purpose: .alternative, manual: false)
             }
         }
+        if mode == .driving, active || (guided && settings.value.background) {
+            let alert = road.receive(input, now: now, options: settings.road, guided: guided)
+            if alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
+                voice.overspeed(settings: settings.value, options: settings.road)
+            }
+        }
         if let origin = blockOrigin, origin.distance(to: update.raw) > 400 {
             automaticBlocked = false
             consecutiveReroutes = 0
@@ -361,6 +375,7 @@ final class NavigationSession {
 
     func tick(now: Date = Date()) {
         guard visible, state != .paused, state != .arrived, !holdsForWaypoint else { return }
+        road.expire(now: now)
         let profile = NavigationProfile(mode: mode)
         let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
         if stale && state != .recalculating && state != .startMismatch {
@@ -473,9 +488,11 @@ final class NavigationSession {
     private func accessChanged() {
         guard visible, !simulated else { return }
         if location.denied {
+            road.stop()
             state = .gpsUnavailable
             message = .permission
         } else if location.approximate {
+            road.stop()
             message = .approximate
         }
     }
@@ -489,6 +506,7 @@ final class NavigationSession {
     }
 
     private func reach(_ arrival: NavigationUpdate.Arrival) {
+        road.invalidateFix()
         switch arrival {
         case .destination:
             state = .arrived
@@ -544,6 +562,7 @@ final class NavigationSession {
     }
 
     private func stopServices() {
+        road.stop()
         cancelRouteTask()
         clockTask?.cancel()
         parkingTask?.cancel()

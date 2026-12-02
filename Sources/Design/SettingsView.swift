@@ -5,6 +5,7 @@ struct SettingsView: View {
     let library: LocalLibrary
     @Bindable var routes: RouteLibrary
     let navigation: NavigationSettings
+    let road: NavigationRoadIntelligence
     let onSimulation: (RouteMode) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -35,10 +36,16 @@ struct SettingsView: View {
                 }
                 Section("Routes and navigation") {
                     NavigationLink {
-                        NavigationSettingsView(settings: navigation, appearance: settings)
+                        NavigationSettingsView(settings: navigation, appearance: settings, road: road)
                     } label: {
                         settingsRow("Navigation settings", icon: "location.north.circle", tint: .blue)
                     }
+                    NavigationLink {
+                        RoadIntelligenceSettingsView(settings: navigation, road: road)
+                    } label: {
+                        settingsRow("Road intelligence", icon: "road.lanes", tint: .blue)
+                    }
+                    .accessibilityIdentifier("roadIntelligenceSettings")
                     NavigationLink {
                         Form {
                             Toggle("Avoid highways", isOn: $routes.preferences.avoidHighways)
