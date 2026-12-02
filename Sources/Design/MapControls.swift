@@ -102,7 +102,7 @@ struct MapControls: View {
                 Button(action: onPitch) {
                     Text(pitched ? "2D" : "3D")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(pitched ? NovaPalette.accent : .primary)
+                        .foregroundStyle(pitched ? NovaPalette.accent : Color.primary)
                         .novaHitTarget()
                 }
                 .buttonStyle(.plain)
@@ -114,7 +114,7 @@ struct MapControls: View {
                     Button {
                         onTracking(tracking == .off ? .position : .off)
                     } label: {
-                        Label(tracking == .off ? "Follow my location" : "Stop following",
+                        Label(LocalizedStringKey(tracking == .off ? "Follow my location" : "Stop following"),
                               systemImage: tracking == .off ? "location.fill" : "location.slash")
                     }
                     Button("Follow compass heading", systemImage: "location.north.line") { onTracking(.compass) }
@@ -225,7 +225,7 @@ struct FloatingLayersPanel: View {
             HStack(spacing: 10) {
                 Image(systemName: icon)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isOn.wrappedValue ? .white : tint)
+                    .foregroundStyle(isOn.wrappedValue ? Color.white : tint)
                     .frame(width: 30, height: 30)
                     .background(isOn.wrappedValue ? tint : tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 Text(title)
@@ -234,7 +234,7 @@ struct FloatingLayersPanel: View {
                 Spacer(minLength: 4)
                 Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isOn.wrappedValue ? NovaPalette.accent : .secondary.opacity(0.45))
+                    .foregroundStyle(isOn.wrappedValue ? NovaPalette.accent : Color.secondary.opacity(0.45))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -284,7 +284,7 @@ struct MapStylePreviewCard: View {
 
                 Text(style.title)
                     .font(.caption.weight(selected ? .bold : .semibold))
-                    .foregroundStyle(selected ? NovaPalette.accent : .primary)
+                    .foregroundStyle(selected ? NovaPalette.accent : Color.primary)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)

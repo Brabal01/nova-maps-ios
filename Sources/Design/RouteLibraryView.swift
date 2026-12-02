@@ -103,7 +103,7 @@ struct RouteLibraryView: View {
                         }
                         Text("\(waypointTitle(record.itinerary.waypoints.first)) → \(waypointTitle(record.itinerary.waypoints.last))")
                             .font(.subheadline.weight(record.name.isEmpty ? .semibold : .regular))
-                            .foregroundStyle(record.name.isEmpty ? .primary : .secondary)
+                            .foregroundStyle(record.name.isEmpty ? Color.primary : Color.secondary)
                             .lineLimit(1)
                         Text("\(record.itinerary.mode.title) · \(RouteText.date(record.lastUsedAt, locale: locale))")
                             .font(.caption).foregroundStyle(.secondary)

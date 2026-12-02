@@ -281,7 +281,7 @@ struct NavigationScreen: View {
                                 .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                         }
 
-                        if let towards = step.signpost?.towards, !towards.isEmpty {
+                        if let towards = step.signpost?.primaryLabel, !towards.isEmpty {
                             Text(towards)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.76))
@@ -440,7 +440,7 @@ struct NavigationScreen: View {
                 } label: {
                     Image(systemName: session.voicePaused ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(session.voicePaused ? NovaPalette.critical : .primary)
+                        .foregroundStyle(session.voicePaused ? NovaPalette.critical : Color.primary)
                         .novaGlassCircle(size: 46)
                 }
                 .buttonStyle(.plain)
@@ -453,7 +453,7 @@ struct NavigationScreen: View {
             } label: {
                 Text(pitch ? "2D" : "3D")
                     .font(.caption.weight(.heavy))
-                    .foregroundStyle(pitch ? NovaPalette.accent : .primary)
+                    .foregroundStyle(pitch ? NovaPalette.accent : Color.primary)
                     .novaGlassCircle(size: 46)
             }
             .buttonStyle(.plain)
@@ -467,7 +467,7 @@ struct NavigationScreen: View {
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(camera == .overview ? NovaPalette.accent : .primary)
+                        .foregroundStyle(camera == .overview ? NovaPalette.accent : Color.primary)
                         .novaGlassCircle(size: 46)
                 }
                 .buttonStyle(.plain)
@@ -672,7 +672,7 @@ struct NavigationScreen: View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value)
                 .font(.system(.headline, design: .rounded).weight(.bold).monospacedDigit())
-                .foregroundStyle(highlight ? NovaPalette.startFill : .primary)
+                .foregroundStyle(highlight ? NovaPalette.startFill : Color.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(label)
@@ -815,8 +815,11 @@ struct NavigationScreen: View {
             }
             if abs(offer.distanceChange) > 25 {
                 let difference = mapSettings.units.navigationDistance(meters: abs(offer.distanceChange), locale: locale)
-                Text(offer.distanceChange > 0 ? "\(difference) farther" : "\(difference) shorter")
-                    .font(.caption).foregroundStyle(.secondary)
+                if offer.distanceChange > 0 {
+                    Text("\(difference) farther").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("\(difference) shorter").font(.caption).foregroundStyle(.secondary)
+                }
             }
             HStack(spacing: 8) {
                 Button("Preview") { showOverview() }.buttonStyle(.bordered)

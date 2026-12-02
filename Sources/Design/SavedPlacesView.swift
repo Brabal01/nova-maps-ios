@@ -184,7 +184,7 @@ struct SavedPlacesSheet: View {
                             .novaGlassCard(radius: 14)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(displayMode == .list ? "Map view" : "List view")
+                    .accessibilityLabel(LocalizedStringKey(displayMode == .list ? "Map view" : "List view"))
                 }
             }
             .padding(.horizontal, NovaLayout.gutter)
@@ -200,7 +200,7 @@ struct SavedPlacesSheet: View {
                         } label: {
                             Text(option.title)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(selected ? .white : .primary)
+                                .foregroundStyle(selected ? Color.white : Color.primary)
                                 .padding(.horizontal, 14)
                                 .frame(height: 34)
                                 .background(selected ? NovaPalette.accent : NovaPalette.card, in: Capsule())
@@ -411,7 +411,7 @@ private struct SavedPinCard: View {
         options.region = MKCoordinateRegion(center: point.coordinate,
                                             latitudinalMeters: 700, longitudinalMeters: 700)
         options.size = CGSize(width: 108, height: 108)
-        options.showsBuildings = true
+        options.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: .realistic)
         let snapshotter = MKMapSnapshotter(options: options)
         if let result = try? await snapshotter.start() {
             snapshot = result.image

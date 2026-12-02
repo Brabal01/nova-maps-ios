@@ -98,7 +98,7 @@ struct RoutePlannerPanel: View {
                 } label: {
                     Image(systemName: mode.symbol)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(selected ? .white : .secondary)
+                        .foregroundStyle(selected ? Color.white : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 38)
                         .background {
                             if selected {

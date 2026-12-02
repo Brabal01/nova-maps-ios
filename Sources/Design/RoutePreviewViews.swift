@@ -211,10 +211,9 @@ struct RoutePreviewContents: View {
                             metaBadge("Highways", icon: "road.lanes", tint: NovaPalette.accent)
                         }
                     }
-                    if let fallback = route.providerMetadata.fallbackFrom {
+                    if route.providerMetadata.fallbackFrom != nil {
                         metaBadge(LocalizedStringKey(route.providerMetadata.provider.shortName),
                                   icon: "arrow.triangle.branch", tint: .secondary)
-                        let _ = fallback
                     }
                 }
             }
@@ -467,7 +466,7 @@ struct RouteManeuversView: View {
 
     private func stepLabel(_ step: RouteManeuver) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: step.kind.symbol)
+            Image(systemName: maneuverSymbol(for: step))
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(NovaPalette.accent)
                 .frame(width: 30, height: 30)
@@ -493,6 +492,24 @@ struct RouteManeuversView: View {
         .frame(minHeight: 48)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    private func maneuverSymbol(for step: RouteManeuver) -> String {
+        switch step.structuredKind {
+        case .depart, .straight: "arrow.up"
+        case .left, .sharpLeft: "arrow.turn.up.left"
+        case .right, .sharpRight: "arrow.turn.up.right"
+        case .slightLeft, .keepLeft: "arrow.up.left"
+        case .slightRight, .keepRight: "arrow.up.right"
+        case .merge: "arrow.merge"
+        case .rampOn, .rampOff, .exit: "arrow.up.right.square"
+        case .uTurn: "arrow.uturn.down"
+        case .roundaboutEnter, .roundaboutExit: "arrow.triangle.2.circlepath"
+        case .ferry: "ferry.fill"
+        case .waypoint: "flag"
+        case .destination: "flag.checkered"
+        case nil: "arrow.turn.up.right"
+        }
     }
 }
 

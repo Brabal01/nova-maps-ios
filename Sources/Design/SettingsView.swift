@@ -73,7 +73,7 @@ struct SettingsView: View {
                             RoadIntelligenceSettingsView(settings: navigation, road: road)
                         } label: {
                             dashboardRow("Road intelligence", icon: "road.lanes", tint: .cyan,
-                                         value: Text(navigation.road.enabled ? "On" : "Off"))
+                                         value: Text(LocalizedStringKey(navigation.road.enabled ? "On" : "Off")))
                         }
                         .accessibilityIdentifier("roadIntelligenceSettings")
                         Divider().padding(.leading, 56)
@@ -131,7 +131,7 @@ struct SettingsView: View {
                                 iconBadge("trash.fill", tint: .red)
                                 Text("Clear search history")
                                     .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(library.history.isEmpty ? .secondary : NovaPalette.critical)
+                                    .foregroundStyle(library.history.isEmpty ? Color.secondary : NovaPalette.critical)
                                 Spacer()
                             }
                             .padding(.horizontal, 14)
@@ -236,7 +236,7 @@ struct SettingsView: View {
                             appearanceGlyph(mode, selected: selected)
                             Text(mode.title)
                                 .font(.caption2.weight(selected ? .bold : .semibold))
-                                .foregroundStyle(selected ? NovaPalette.accent : .primary)
+                                .foregroundStyle(selected ? NovaPalette.accent : Color.primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                         }
@@ -272,7 +272,7 @@ struct SettingsView: View {
         }
         return Image(systemName: icon)
             .font(.subheadline.weight(.bold))
-            .foregroundStyle(selected ? .white : tint)
+            .foregroundStyle(selected ? Color.white : tint)
             .frame(width: 32, height: 32)
             .background(selected ? tint : tint.opacity(0.14), in: Circle())
     }
