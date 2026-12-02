@@ -469,3 +469,13 @@
 "Public transit" = "Public transit";
 "Transit provider" = "Transit provider";
 "Show live diagnostics overlay" = "Show live diagnostics overlay";
+
+"Calculating route" = "Calculating route";
+
+"Previous leg" = "Previous leg";
+
+"Next leg" = "Next leg";
+
+"Scheduled" = "Scheduled";
+
+"Travel times are estimates." = "Travel times are estimates.";
