@@ -378,3 +378,22 @@
 "© OpenStreetMap contributors" = "© OpenStreetMap contributors";
 "Off" = "Off";
 "Speed" = "Speed";
+"Mapped speed camera" = "Mapped speed camera";
+"Mapped red-light camera" = "Mapped red-light camera";
+"Mapped average speed zone" = "Mapped average speed zone";
+"Estimated average %@ %@" = "Estimated average %@ %@";
+"Limit %lld %@" = "Limit %lld %@";
+"Enforcement cameras" = "Enforcement cameras";
+"Fixed speed cameras" = "Fixed speed cameras";
+"Red-light cameras" = "Red-light cameras";
+"Average speed zones" = "Average speed zones";
+"Show camera alerts" = "Show camera alerts";
+"Play camera warning sound" = "Play camera warning sound";
+"Speak camera warnings" = "Speak camera warnings";
+"Camera warning distance %lld m" = "Camera warning distance %lld m";
+"Camera alerts need a confirmed location in a supported country." = "Camera alerts need a confirmed location in a supported country.";
+"Mapped camera alerts are permitted here. Coverage varies." = "Mapped camera alerts are permitted here. Coverage varies.";
+"Camera alerts are disabled for this location." = "Camera alerts are disabled for this location.";
+
+"Show mapped camera markers" = "Show mapped camera markers";
+"Show estimated average speed" = "Show estimated average speed";

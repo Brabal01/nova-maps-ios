@@ -104,12 +104,30 @@ final class NavigationSmokeTests: XCTestCase {
         let toggle = app.switches["roadDataEnabled"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 6))
         let initialValue = toggle.value as? String
-        toggle.tap()
-        XCTAssertNotEqual(toggle.value as? String, initialValue)
-        toggle.tap()
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", initialValue ?? ""), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         XCTAssertEqual(toggle.value as? String, initialValue)
         capture("31-v4-road-settings")
         reveal(app.descendants(matching: .any)["osmAttribution"].firstMatch, in: app)
+    }
+
+    @MainActor
+    func testLabeledFreeDriveFixedCameraAndAverageSpeed() {
+        let app = launchNova(arguments: ["--ui-test-free-drive-road"])
+        let freeDrive = app.buttons["openFreeDrive"]
+        XCTAssertTrue(freeDrive.waitForExistence(timeout: 10))
+        freeDrive.tap()
+        XCTAssertTrue(app.staticTexts["freeDriveTitle"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.exists)
+        let camera = app.descendants(matching: .any)["roadCameraWarning"].firstMatch
+        XCTAssertTrue(camera.waitForExistence(timeout: 12))
+        capture("32-v4-fixed-camera-free-drive")
+        let average = app.descendants(matching: .any)["roadAverageSpeed"].firstMatch
+        XCTAssertTrue(average.waitForExistence(timeout: 15))
+        capture("33-v4-average-speed-free-drive")
+        XCTAssertFalse(app.buttons["navigationOverview"].exists)
     }
 
     @MainActor

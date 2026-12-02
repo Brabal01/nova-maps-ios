@@ -378,3 +378,22 @@
 "© OpenStreetMap contributors" = "© Přispěvatelé OpenStreetMap";
 "Off" = "Vypnuto";
 "Speed" = "Rychlost";
+"Mapped speed camera" = "Stacionární měření v mapě";
+"Mapped red-light camera" = "Kamera na červenou v mapě";
+"Mapped average speed zone" = "Úsekové měření v mapě";
+"Estimated average %@ %@" = "Odhadovaný průměr %@ %@";
+"Limit %lld %@" = "Limit %lld %@";
+"Enforcement cameras" = "Radary a kamery";
+"Fixed speed cameras" = "Stacionární měření";
+"Red-light cameras" = "Kamery na červenou";
+"Average speed zones" = "Úseková měření";
+"Show camera alerts" = "Zobrazovat upozornění na měření";
+"Play camera warning sound" = "Přehrát zvuk upozornění na měření";
+"Speak camera warnings" = "Oznamovat měření hlasem";
+"Camera warning distance %lld m" = "Vzdálenost upozornění %lld m";
+"Camera alerts need a confirmed location in a supported country." = "Upozornění vyžadují potvrzenou polohu v podporované zemi.";
+"Mapped camera alerts are permitted here. Coverage varies." = "Upozornění na zmapované kamery jsou zde povolena. Pokrytí se liší.";
+"Camera alerts are disabled for this location." = "Upozornění na měření jsou v této oblasti vypnutá.";
+
+"Show mapped camera markers" = "Zobrazovat měření na mapě";
+"Show estimated average speed" = "Zobrazovat odhad průměrné rychlosti";

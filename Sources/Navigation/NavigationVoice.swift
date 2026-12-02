@@ -9,7 +9,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private var interruption: (any NSObjectProtocol)?
     private var current: AVSpeechUtterance?
     private var player: AVAudioPlayer?
-    private var speechAfterTone: NavigationSettings.Values?
+    private var speechAfterTone: (String, NavigationSettings.Values)?
     private var activeAudio = false
     private var interrupted = false
     private(set) var lastPrompt: String?
@@ -47,15 +47,15 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         speak(text, settings: settings, remember: true)
     }
 
-    func overspeed(settings: NavigationSettings.Values, options: NavigationSettings.RoadValues) {
+    func roadAlert(_ message: String, settings: NavigationSettings.Values, tone: Bool, spoken: Bool) {
         guard current == nil, player == nil, settings.voice != .muted, !interrupted else { return }
-        if options.soundOverspeed, let url = Bundle.main.url(forResource: "RoadSpeedWarning", withExtension: "wav") {
+        if tone, let url = Bundle.main.url(forResource: "RoadSpeedWarning", withExtension: "wav") {
             do {
                 let player = try AVAudioPlayer(contentsOf: url)
                 try beginAudio(settings)
                 player.delegate = self
                 self.player = player
-                speechAfterTone = options.speakOverspeed ? settings : nil
+                speechAfterTone = spoken ? (message, settings) : nil
                 if player.play() { return }
                 stopTone()
                 releaseAudio()
@@ -63,7 +63,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 releaseAudio()
             }
         }
-        if options.speakOverspeed { speak(String(localized: "Speed limit exceeded"), settings: settings, remember: false) }
+        if spoken { speak(message, settings: settings, remember: false) }
     }
 
     private func speak(_ text: String, settings: NavigationSettings.Values, remember: Bool) {
@@ -121,8 +121,8 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             guard let self, let active = self.player, ObjectIdentifier(active) == identity else { return }
             let speech = self.speechAfterTone
             self.stopTone()
-            if let speech, !self.interrupted {
-                self.speak(String(localized: "Speed limit exceeded"), settings: speech, remember: false)
+            if let (message, settings) = speech, !self.interrupted {
+                self.speak(message, settings: settings, remember: false)
             } else {
                 self.releaseAudio()
             }

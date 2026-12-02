@@ -101,6 +101,19 @@ final class NavigationSession {
         self.location.onAccessChanged = { [weak self] in self?.accessChanged() }
     }
 
+    var roadOptions: NavigationSettings.RoadValues {
+        var options = settings.road
+        #if DEBUG
+        if simulated && DebugRoadFixture.freeDrive {
+            options.enabled = true
+            options.fixedCameras = true
+            options.averageSpeedZones = true
+            options.cameraVisual = true
+        }
+        #endif
+        return options
+    }
+
     var visible: Bool { state != .idle && state != .ended }
     var departure: GeoPoint? { pendingRoute?.waypoints.first?.point }
     var destination: RouteWaypoint? { targets.last }
@@ -131,6 +144,12 @@ final class NavigationSession {
     }
 
     func beginFreeDrive() {
+        #if DEBUG
+        if DebugRoadFixture.freeDrive {
+            prepare(mode: .driving, guided: false, simulated: true)
+            return
+        }
+        #endif
         prepare(mode: .driving, guided: false, simulated: false)
         location.start(mode: mode, background: false)
         accessChanged()
@@ -168,7 +187,10 @@ final class NavigationSession {
 
     func setForeground(_ active: Bool) {
         self.active = active
-        if !active && !guided { road.stop() }
+        if !active {
+            road.resetZone()
+            if !guided { road.stop() }
+        }
         location.setForeground(active)
         if active && visible { tick() }
     }
@@ -360,9 +382,16 @@ final class NavigationSession {
             }
         }
         if mode == .driving, active || (guided && settings.value.background) {
-            let alert = road.receive(input, now: now, options: settings.road, guided: guided)
-            if alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
-                voice.overspeed(settings: settings.value, options: settings.road)
+            let alert = road.receive(input, now: now, options: roadOptions, guided: guided)
+            if let alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
+                switch alert {
+                case .overspeed:
+                    voice.roadAlert(String(localized: "Speed limit exceeded"), settings: settings.value,
+                                    tone: settings.road.soundOverspeed, spoken: settings.road.speakOverspeed)
+                case .camera(let kind):
+                    voice.roadAlert(kind.title, settings: settings.value,
+                                    tone: settings.road.cameraSound, spoken: settings.road.cameraVoice)
+                }
             }
         }
         if let origin = blockOrigin, origin.distance(to: update.raw) > 400 {

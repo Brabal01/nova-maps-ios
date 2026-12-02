@@ -5,14 +5,16 @@ struct RoadTile: Codable, Hashable, Sendable {
     private static let scale = 50.0
     let row: Int
     let column: Int
+    let includesEnforcement: Bool
 
-    init?(at point: GeoPoint) {
+    init?(at point: GeoPoint, includesEnforcement: Bool = false) {
         guard abs(point.latitude) < 80, abs(point.longitude) < 179.97 else { return nil }
         row = Int(floor(point.latitude * Self.scale))
         column = Int(floor(point.longitude * Self.scale))
+        self.includesEnforcement = includesEnforcement
     }
 
-    var key: String { "\(row)_\(column)" }
+    var key: String { "\(row)_\(column)" + (includesEnforcement ? "_enforcement" : "") }
 
     var bounds: RoadBounds {
         let south = Double(row) / Self.scale
@@ -256,6 +258,8 @@ struct RoadGraph: Sendable {
 
 
 extension RoadGraph {
+    func edges(at node: Int64) -> [RoadEdge] { incident[node] ?? [] }
+
     func forwardEdges(after match: RoadMatch) -> [(RoadEdge, RoadDirection)] {
         let node = match.edge.exit(match.direction)
         return (incident[node] ?? []).compactMap { edge in

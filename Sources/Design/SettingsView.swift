@@ -14,7 +14,7 @@ struct SettingsView: View {
             Form {
                 Section("Map and appearance") {
                     NavigationLink {
-                        LayersView(settings: settings, embedded: true)
+                        LayersView(settings: settings, embedded: true, navigation: navigation)
                     } label: {
                         settingsRow("Map layers", icon: "square.3.layers.3d", tint: .blue)
                     }
@@ -125,6 +125,7 @@ struct LayersView: View {
     @Bindable var settings: MapSettings
     var showsTrafficControl = true
     var embedded = false
+    var navigation: NavigationSettings?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -162,6 +163,12 @@ struct LayersView: View {
                 Toggle("Terrain relief", isOn: $settings.terrain)
                 Text("Traffic, relief and 3D imagery depend on Apple Maps coverage.")
                     .font(.footnote)
+            }
+            if let navigation, navigation.road.camerasEnabled {
+                Section("Road intelligence") {
+                    @Bindable var navigation = navigation
+                    Toggle("Show mapped camera markers", isOn: $navigation.road.showCameraMarkers)
+                }
             }
         }
     }

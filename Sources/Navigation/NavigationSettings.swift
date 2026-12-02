@@ -48,6 +48,25 @@ final class NavigationSettings {
         var showRoadName = true
         var showStructures = true
         var showToll = true
+        var fixedCameras = false
+        var redLightCameras = false
+        var averageSpeedZones = false
+        var cameraVisual = true
+        var showCameraMarkers = true
+        var showAverageSpeed = true
+        var cameraSound = false
+        var cameraVoice = false
+        var cameraDistance = 150.0
+
+        var camerasEnabled: Bool { fixedCameras || redLightCameras || averageSpeedZones }
+
+        func cameraEnabled(_ kind: SpeedCameraEncounter.Kind) -> Bool {
+            switch kind {
+            case .fixedSpeed: fixedCameras
+            case .redLight: redLightCameras
+            case .averageSpeed: averageSpeedZones
+            }
+        }
     }
 
     var road: RoadValues {

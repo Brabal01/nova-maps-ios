@@ -35,11 +35,20 @@ struct OverpassClient: Sendable {
     }
 
     static func query(_ tile: RoadTile) -> String {
-        """
+        let base = """
         [out:json][timeout:12][maxsize:33554432];
         way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|track|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](\(tile.bounds.overpass))->.roads;
         .roads out body geom;
         rel(bw.roads)[type=restriction]; out body;
+        """
+        guard tile.includesEnforcement else { return base }
+        return base + """
+
+        node(w.roads)(\(tile.bounds.overpass))->.roadNodes;
+        (rel(bn.roadNodes)[type=enforcement][enforcement~"^(maxspeed|average_speed|traffic_signals)$"];
+         rel(bw.roads)[type=enforcement][enforcement=average_speed];)->.enforcement;
+        .enforcement out body;
+        node(r.enforcement:"device"); out body;
         """
     }
 

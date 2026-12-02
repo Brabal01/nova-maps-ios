@@ -25,6 +25,7 @@ final class NavigationSimulation {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var offset = 0.0
     @ObservationIgnored private var lateral = 0.0
+    @ObservationIgnored private var freeDriveGeometry: RouteGeometryIndex?
 
     func start(on session: NavigationSession) {
         stop()
@@ -32,6 +33,7 @@ final class NavigationSimulation {
         offset = 0
         lateral = 0
         paused = false
+        freeDriveGeometry = DebugRoadFixture.freeDrive && !session.guided ? RouteGeometryIndex(Self.fixture().alternative) : nil
         task = Task { [weak self, weak session] in
             while !Task.isCancelled {
                 guard let self, let session, session.simulated, session.state != .arrived else { return }
@@ -47,7 +49,7 @@ final class NavigationSimulation {
     }
 
     private func emit(to session: NavigationSession) {
-        guard scenario != .signalLoss, let geometry = session.geometry else { return }
+        guard scenario != .signalLoss, let geometry = session.geometry ?? freeDriveGeometry else { return }
         let speed = session.mode == .walking ? 2 * playbackRate : 11 * playbackRate
         let moving = scenario != .stopped
         let reverse = scenario == .reverse

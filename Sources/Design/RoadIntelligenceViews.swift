@@ -27,16 +27,20 @@ struct RoadSpeedSign: View {
     }
 }
 
+@MainActor
 struct RoadContextView: View {
     let info: RoadDrivingInfo
     let options: NavigationSettings.RoadValues
     let units: DistanceUnits
     let locale: Locale
 
+    let navigation: NavigationSettings
+
     private var hasDetails: Bool {
         options.showRoadName && info.roadName != nil || options.showStructures && info.structure != nil ||
             options.showLimit && info.limit?.numeric != nil || options.warnOverspeed && info.overspeed ||
-            options.showToll && info.toll || options.upcomingLimit && info.upcoming != nil
+            options.showToll && info.toll || options.upcomingLimit && info.upcoming != nil ||
+            camera != nil || average != nil
     }
 
     var body: some View {
@@ -58,6 +62,19 @@ struct RoadContextView: View {
                     Label("\(limit.value) \(limit.symbol) in \(distance)", systemImage: "arrow.up")
                         .font(.caption.weight(.medium)).accessibilityIdentifier("roadUpcomingLimit")
                 }
+                if let camera {
+                    Label(camera.kind.title, systemImage: "camera.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .accessibilityIdentifier("roadCameraWarning")
+                    eventMetrics(distance: camera.distance, limit: camera.limit)
+                }
+                if let average {
+                    let speed = navigation.speedPresentation(average.meanSpeed, locale: locale)
+                    Label("Estimated average \(speed.amount) \(speed.unit)", systemImage: "gauge.with.dots.needle.50percent")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                        .accessibilityIdentifier("roadAverageSpeed")
+                    eventMetrics(distance: average.remaining, limit: average.limit)
+                }
                 OSMAttribution().font(.caption2).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
@@ -65,6 +82,23 @@ struct RoadContextView: View {
             .fixedSize(horizontal: true, vertical: false)
             .novaSurface(radius: 12)
         }
+    }
+    private var camera: SpeedCameraEncounter? {
+        guard options.cameraVisual, let camera = info.camera, options.cameraEnabled(camera.kind) else { return nil }
+        return camera
+    }
+
+    private var average: AverageSpeedZoneTracker.Reading? {
+        options.averageSpeedZones && options.cameraVisual && options.showAverageSpeed ? info.average : nil
+    }
+
+    @ViewBuilder private func eventMetrics(distance: Double, limit: RoadSpeedLimit?) -> some View {
+        let measure = units.format(meters: (distance / 10).rounded() * 10, locale: locale)
+        HStack(spacing: 5) {
+            Text(verbatim: measure)
+            if let numeric = limit?.numeric { Text("Limit \(numeric.value) \(numeric.symbol)") }
+        }
+        .font(.caption2.weight(.medium))
     }
 }
 
@@ -102,6 +136,23 @@ struct RoadIntelligenceSettingsView: View {
                 }
                 Toggle("Show upcoming limit in Free Drive", isOn: $settings.road.upcomingLimit)
             }
+            Section("Enforcement cameras") {
+                Toggle("Fixed speed cameras", isOn: $settings.road.fixedCameras)
+                    .accessibilityIdentifier("roadFixedCameras")
+                Toggle("Red-light cameras", isOn: $settings.road.redLightCameras)
+                Toggle("Average speed zones", isOn: $settings.road.averageSpeedZones)
+                if settings.road.camerasEnabled {
+                    Toggle("Show camera alerts", isOn: $settings.road.cameraVisual)
+                    if settings.road.averageSpeedZones {
+                        Toggle("Show estimated average speed", isOn: $settings.road.showAverageSpeed)
+                    }
+                    Toggle("Play camera warning sound", isOn: $settings.road.cameraSound)
+                    Toggle("Speak camera warnings", isOn: $settings.road.cameraVoice)
+                    Stepper("Camera warning distance \(Int(settings.road.cameraDistance)) m",
+                            value: $settings.road.cameraDistance, in: 75...300, step: 25)
+                }
+                Text(cameraPolicy).font(.footnote).foregroundStyle(.secondary)
+            }
             Section("Current road") {
                 Toggle("Show road name or number", isOn: $settings.road.showRoadName)
                 Toggle("Show tunnels and bridges", isOn: $settings.road.showStructures)
@@ -124,6 +175,12 @@ struct RoadIntelligenceSettingsView: View {
         }
         .navigationTitle("Road intelligence")
         .task(id: road.coverage) { bytes = await road.cacheBytes() }
+    }
+
+    private var cameraPolicy: LocalizedStringKey {
+        guard let country = road.cameraCountry else { return "Camera alerts need a confirmed location in a supported country." }
+        if JurisdictionPolicy.permitsMappedEnforcement(in: country) { return "Mapped camera alerts are permitted here. Coverage varies." }
+        return "Camera alerts are disabled for this location."
     }
 
     private var status: LocalizedStringKey {

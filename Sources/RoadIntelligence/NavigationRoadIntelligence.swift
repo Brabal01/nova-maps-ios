@@ -14,6 +14,8 @@ struct RoadDrivingInfo: Equatable {
     let upcoming: UpcomingLimit?
     let toll: Bool
     let overspeed: Bool
+    let camera: SpeedCameraEncounter?
+    let average: AverageSpeedZoneTracker.Reading?
 }
 
 @MainActor @Observable
@@ -22,11 +24,20 @@ final class NavigationRoadIntelligence {
         case idle, loading, available, unavailable, stale
     }
 
+    enum Alert {
+        case overspeed, camera(SpeedCameraEncounter.Kind)
+    }
+
+    private(set) var cameraCountry: String?
     private(set) var details: RoadDrivingInfo?
     private(set) var coverage: Coverage = .idle
     @ObservationIgnored private let provider: any RoadIntelligenceProvider
     @ObservationIgnored private let regions = RoadRegionIndex()
     @ObservationIgnored private var recentRegion: (GeoPoint, String?)?
+    @ObservationIgnored private var cameraWay: Int64?
+    @ObservationIgnored private var cameras: SpeedCameraProvider?
+    @ObservationIgnored private var averageSpeed = AverageSpeedZoneTracker()
+    @ObservationIgnored private var alertedCameras = [Int64: ContinuousClock.Instant]()
     @ObservationIgnored private var matcher = RoadNetworkMatcher()
     @ObservationIgnored private var alerts = RoadAlertCoordinator()
     @ObservationIgnored private var graph: RoadGraph?
@@ -40,16 +51,23 @@ final class NavigationRoadIntelligence {
         self.provider = provider ?? OSMRoadDataProvider()
     }
 
-    func receive(_ fix: NavigationFix, now: Date, options: NavigationSettings.RoadValues, guided: Bool) -> Bool {
+    func receive(_ fix: NavigationFix, now: Date, options: NavigationSettings.RoadValues, guided: Bool) -> Alert? {
         #if DEBUG
         let allowedSource = !fix.simulated || DebugRoadFixture.enabled
         #else
         let allowedSource = !fix.simulated
         #endif
         guard (options.enabled || fix.simulated), allowedSource, abs(now.timeIntervalSince(fix.time)) <= 4,
-              (0.01...22).contains(fix.accuracy), let tile = RoadTile(at: fix.point) else {
+              (0.01...22).contains(fix.accuracy) else {
             invalidateFix()
-            return false
+            return nil
+        }
+        let country = country(at: fix.point)
+        cameraCountry = country
+        let permitted = JurisdictionPolicy.permitsMappedEnforcement(in: country)
+        guard let tile = RoadTile(at: fix.point, includesEnforcement: permitted && options.camerasEnabled) else {
+            invalidateFix()
+            return nil
         }
         lastReliableFix = fix.time
         #if DEBUG
@@ -59,19 +77,12 @@ final class NavigationRoadIntelligence {
               now.timeIntervalSince(graph.osmBase) < OSMRoadDataProvider.sourceLifetime else {
             invalidateDetails()
             if !fix.simulated { requestTile(tile, now: now) }
-            return false
+            return nil
         }
         coverage = .available
         guard let match = matcher.receive(fix, graph: graph, now: now), let way = graph.ways[match.edge.wayID] else {
             invalidateDetails()
-            return false
-        }
-        let country: String?
-        if let recentRegion, recentRegion.0.distance(to: match.position) < 400 {
-            country = recentRegion.1
-        } else {
-            country = regions.country(at: match.position)
-            recentRegion = (match.position, country)
+            return nil
         }
         let zone = RoadRegionIndex.timeZone(for: country)
         let limit = SpeedLimitResolver.resolve(way, direction: match.direction, at: fix.time, zone: zone)
@@ -85,11 +96,13 @@ final class NavigationRoadIntelligence {
                                                                        current: limit, at: fix.time, zone: zone) : nil
         let origin = RoadOrigin(wayID: way.id, fetchedAt: graph.fetchedAt, osmBase: graph.osmBase,
                                 tile: graph.tile, direction: match.direction)
+        let enforcement = cameraEvents(graph: graph, match: match, way: way, options: options, guided: guided, permitted: permitted)
         let locale = Bundle.main.preferredLocalizations.first ?? "en"
         details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), structure: way.structure(),
                                   limit: limit, upcoming: upcoming, toll: toll(on: way, direction: match.direction),
-                                  overspeed: alerts.overspeed)
-        return alert
+                                  overspeed: alerts.overspeed, camera: enforcement.camera, average: enforcement.average)
+        if alert { return .overspeed }
+        return enforcement.alert.map(Alert.camera)
     }
 
     func expire(now: Date) {
@@ -98,6 +111,7 @@ final class NavigationRoadIntelligence {
 
     func invalidateFix() {
         lastReliableFix = nil
+        cameraCountry = nil
         matcher = RoadNetworkMatcher()
         invalidateDetails()
     }
@@ -109,6 +123,9 @@ final class NavigationRoadIntelligence {
         request = nil
         pendingTile = nil
         graph = nil
+        cameraWay = nil
+        cameras = nil
+        alertedCameras.removeAll()
         recentRegion = nil
         tryAfter = .distantPast
         coverage = .idle
@@ -126,6 +143,55 @@ final class NavigationRoadIntelligence {
     private func invalidateDetails() {
         details = nil
         alerts.clear()
+        averageSpeed.clear()
+    }
+
+    private func country(at point: GeoPoint) -> String? {
+        if let recentRegion, recentRegion.0.distance(to: point) < 400 { return recentRegion.1 }
+        let code = regions.country(at: point)
+        recentRegion = (point, code)
+        return code
+    }
+
+    func resetZone() { invalidateFix() }
+
+    private func cameraEvents(graph: RoadGraph, match: RoadMatch, way: RoadWay, options: NavigationSettings.RoadValues,
+                              guided: Bool, permitted: Bool)
+        -> (camera: SpeedCameraEncounter?, average: AverageSpeedZoneTracker.Reading?, alert: SpeedCameraEncounter.Kind?) {
+        guard graph.tile.includesEnforcement, permitted, options.camerasEnabled else {
+            averageSpeed.clear()
+            return (nil, nil, nil)
+        }
+        if cameraWay != way.id {
+            averageSpeed.clear()
+            cameras = SpeedCameraProvider(graph: graph, way: way)
+            cameraWay = way.id
+        }
+        guard let cameras, let offset = cameras.offset(of: match) else { return (nil, nil, nil) }
+        let instant = ContinuousClock.now
+        let distance = min(300, max(75, options.cameraDistance))
+        let applicable = cameras.sections.filter { $0.direction == match.direction && options.cameraEnabled($0.kind) }
+        let zones = applicable.filter { $0.kind == .averageSpeed && ($0.start - distance ... $0.end).contains(offset) }
+        let reading = averageSpeed.update(section: zones.count == 1 ? zones.first : nil, offset: offset, time: instant)
+        // A planned Apple route is not used to predict enforcement. An observed zone entry can still be tracked.
+        guard !guided else { return (nil, reading, nil) }
+        let approach = applicable.compactMap { section -> SpeedCameraEncounter? in
+            let start = section.kind == .averageSpeed ? section.start : section.end
+            let remaining = start - offset
+            guard (6...distance).contains(remaining), offset >= section.start || section.kind == .averageSpeed else { return nil }
+            return .init(relationID: section.id, kind: section.kind,
+                         point: section.kind == .averageSpeed ? section.entryPoint : section.marker,
+                         distance: remaining, limit: section.limit)
+        }.min { $0.distance < $1.distance }
+        let alert: SpeedCameraEncounter.Kind?
+        alertedCameras = alertedCameras.filter { $0.value.duration(to: instant) < .seconds(300) }
+        if let approach, alertedCameras[approach.relationID] == nil {
+            alertedCameras[approach.relationID] = instant
+            alert = approach.kind
+        } else {
+            alert = nil
+        }
+        return (approach, reading, alert)
     }
 
     private func requestTile(_ tile: RoadTile, now: Date) {
@@ -147,6 +213,8 @@ final class NavigationRoadIntelligence {
                 let tileGraph = try await provider.load(tile)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 self.graph = tileGraph
+                self.cameraWay = nil
+                self.cameras = nil
                 self.coverage = .available
                 self.request = nil
             } catch {
@@ -191,11 +259,30 @@ final class NavigationRoadIntelligence {
 }
 
 #if DEBUG
-private enum DebugRoadFixture {
-    static let enabled = ProcessInfo.processInfo.arguments.contains("--ui-test-road-intelligence")
+enum DebugRoadFixture {
+    static let freeDrive = ProcessInfo.processInfo.arguments.contains("--ui-test-free-drive-road")
+    static let enabled = freeDrive || ProcessInfo.processInfo.arguments.contains("--ui-test-road-intelligence")
 
     static func graph(tile: RoadTile, now: Date) throws -> RoadGraph {
         let timestamp = ISO8601DateFormatter().string(from: now)
+        if freeDrive {
+            let json = """
+            {
+              "osm3s": {"timestamp_osm_base": "\(timestamp)"},
+              "elements": [
+                {"type":"way", "id":-1, "nodes":[-1,-2,-3,-4,-5,-6,-7], "tags":{"highway":"residential","name":"Simulation road","maxspeed":"50"},
+                 "geometry":[{"lat":49.591,"lon":17.247},{"lat":49.59122,"lon":17.24744},{"lat":49.59147,"lon":17.24794},
+                    {"lat":49.59155,"lon":17.24810},{"lat":49.59191,"lon":17.24882},{"lat":49.592,"lon":17.249},{"lat":49.594,"lon":17.249}]},
+                {"type":"relation", "id":-2, "tags":{"type":"enforcement","enforcement":"maxspeed","maxspeed":"50"},
+                 "members":[{"role":"from","type":"node","ref":-2},{"role":"device","type":"node","ref":-3}]},
+                {"type":"relation", "id":-3, "tags":{"type":"enforcement","enforcement":"average_speed","maxspeed":"50"},
+                 "members":[{"role":"from","type":"node","ref":-4},{"role":"to","type":"node","ref":-5},
+                    {"role":"device","type":"node","ref":-4},{"role":"device","type":"node","ref":-5}]}
+              ]
+            }
+            """
+            return try RoadGraph(data: Data(json.utf8), tile: tile, fetchedAt: now)
+        }
         let json = """
         {
           "osm3s": {"timestamp_osm_base": "\(timestamp)"},

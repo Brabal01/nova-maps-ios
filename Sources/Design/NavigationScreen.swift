@@ -33,7 +33,7 @@ struct NavigationScreen: View {
 
     var body: some View {
         MapCanvas(engine: map, settings: mapSettings, showLocation: false,
-                  planningRoute: false, selectingRoutePoint: false, routeContent: drawing, routeCamera: fit,
+                  planningRoute: false, selectingRoutePoint: false, routeContent: drawingWithRoadMarker, routeCamera: fit,
                   awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in }, onFeature: { _ in },
                   onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
                   navigationActive: true, forceTraffic: session.guided, navigationFrame: cameraFrame, onNavigationGesture: gesture)
@@ -68,7 +68,7 @@ struct NavigationScreen: View {
             .sheet(item: $sheet) { requested in
                 switch requested {
                 case .layers:
-                    LayersView(settings: mapSettings, showsTrafficControl: !session.guided)
+                    LayersView(settings: mapSettings, showsTrafficControl: !session.guided, navigation: session.settings)
                 case .configuration:
                     NavigationStack {
                         NavigationSettingsView(settings: session.settings, appearance: mapSettings, road: session.road)
@@ -87,6 +87,15 @@ struct NavigationScreen: View {
                 if session.simulated { simulator.start(on: session) }
             }
             #endif
+    }
+
+    private var drawingWithRoadMarker: RouteMapContent {
+        var content = drawing
+        if session.roadOptions.showCameraMarkers, let camera = session.road.details?.camera,
+           session.roadOptions.cameraEnabled(camera.kind) {
+            content.markers.append(.init(point: camera.point, title: camera.kind.title, kind: .roadCamera))
+        }
+        return content
     }
 
     private var dismissToolbar: some ToolbarContent {
@@ -422,7 +431,8 @@ struct NavigationScreen: View {
             let speed = session.state == .gpsUnavailable ? nil : session.frame?.speed
             VStack(alignment: .leading, spacing: 5) {
                 if let road = session.road.details {
-                    RoadContextView(info: road, options: session.settings.road, units: mapSettings.units, locale: locale)
+                    RoadContextView(info: road, options: session.roadOptions, units: mapSettings.units, locale: locale,
+                                    navigation: session.settings)
                 }
                 HStack(alignment: .bottom, spacing: 6) {
                     speedReadout(speed)
