@@ -10,7 +10,7 @@ enum AppleMapsHandoff {
                      modern: Bool, includeCurrentLocation: Bool) -> Link? {
         guard waypoints.count >= 2, let first = waypoints.first, let last = waypoints.last else { return nil }
         let stops = Array(waypoints.dropFirst().dropLast())
-        let supportsStops = modern && mode != .cycling
+        let supportsStops = modern && mode != .cycling && mode != .transit
         let origin = value(first, includeCurrentLocation: includeCurrentLocation)
         guard origin != nil || first.reference == .currentLocation,
               let destination = value(last, includeCurrentLocation: includeCurrentLocation) else { return nil }
@@ -36,8 +36,15 @@ enum AppleMapsHandoff {
         } else {
             guard mode != .cycling else { return nil }
             components.path = "/"
+            let flag: String
+            switch mode {
+            case .driving: flag = "d"
+            case .walking: flag = "w"
+            case .transit: flag = "r"
+            case .cycling: return nil
+            }
             var query = [URLQueryItem(name: "daddr", value: destination),
-                         URLQueryItem(name: "dirflg", value: mode == .driving ? "d" : "w")]
+                         URLQueryItem(name: "dirflg", value: flag)]
             if let origin { query.append(URLQueryItem(name: "saddr", value: origin)) }
             components.queryItems = query
         }

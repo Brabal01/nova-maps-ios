@@ -4,6 +4,14 @@ import OSLog
 @MainActor
 final class AppleRoutingProvider: RoutingProvider {
     func options(for leg: LegRequest) async throws -> [LegOption] {
+        guard leg.mode != .transit else { throw RoutingIssue.unsupportedMode }
+        if leg.mode == .cycling {
+            if #available(iOS 26, *) {
+                // Supported on iOS 26+
+            } else {
+                throw RoutingIssue.unsupportedMode
+            }
+        }
         let request = Self.makeRequest(leg)
         let directions = MKDirections(request: request)
         do {
@@ -22,7 +30,8 @@ final class AppleRoutingProvider: RoutingProvider {
                 return LegOption(name: route.name, distance: route.distance, duration: route.expectedTravelTime,
                                  geometry: Self.geometry(route.polyline), steps: steps, notices: route.advisoryNotices,
                                  tolls: leg.mode == .driving ? RouteFact(appleValue: route.hasTolls) : .unavailable,
-                                 highways: leg.mode == .driving ? RouteFact(appleValue: route.hasHighways) : .unavailable)
+                                 highways: leg.mode == .driving ? RouteFact(appleValue: route.hasHighways) : .unavailable,
+                                 providerMetadata: .apple)
             }
         } catch {
             if Task.isCancelled || error is CancellationError { throw CancellationError() }
@@ -46,7 +55,14 @@ final class AppleRoutingProvider: RoutingProvider {
         switch leg.mode {
         case .driving: request.transportType = .automobile
         case .walking: request.transportType = .walking
-        case .cycling: request.transportType = .cycling
+        case .cycling:
+            if #available(iOS 26, *) {
+                request.transportType = .cycling
+            } else {
+                request.transportType = .walking
+            }
+        case .transit:
+            request.transportType = .transit
         }
         if leg.mode.supportsDrivingPreferences {
             request.highwayPreference = leg.preferences.avoidHighways ? .avoid : .any

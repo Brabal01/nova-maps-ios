@@ -1,13 +1,14 @@
 import Foundation
 
 enum RouteMode: String, CaseIterable, Codable, Hashable, Sendable {
-    case driving, walking, cycling
+    case driving, walking, cycling, transit
 
     var supportsDrivingPreferences: Bool { self == .driving }
+    var supportsIntermediateStops: Bool { self != .transit }
+    var supportsTurnByTurnGuidance: Bool { true }
 
     static var supported: [Self] {
-        if #available(iOS 26, *) { return allCases }
-        return [.driving, .walking]
+        [.driving, .walking, .cycling, .transit]
     }
 
     var title: String {
@@ -15,13 +16,171 @@ enum RouteMode: String, CaseIterable, Codable, Hashable, Sendable {
         case .driving: String(localized: "Driving")
         case .walking: String(localized: "Walking")
         case .cycling: String(localized: "Cycling")
+        case .transit: String(localized: "Transit")
         }
     }
+
+    var symbol: String {
+        switch self {
+        case .driving: "car.fill"
+        case .walking: "figure.walk"
+        case .cycling: "bicycle"
+        case .transit: "tram.fill"
+        }
+    }
+}
+
+enum RoutingProviderKind: String, CaseIterable, Codable, Hashable, Sendable {
+    case automatic, apple, valhalla, osrm, transitous
+
+    static var selectableForNavigation: [Self] {
+        [.automatic, .apple, .valhalla, .osrm]
+    }
+
+    var title: String {
+        switch self {
+        case .automatic: String(localized: "Automatic (Recommended)")
+        case .apple: String(localized: "Apple Maps")
+        case .valhalla: String(localized: "Valhalla (OpenStreetMap)")
+        case .osrm: String(localized: "OSRM (OpenStreetMap)")
+        case .transitous: String(localized: "Transitous (Public Transit)")
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .automatic: "Auto"
+        case .apple: "Apple Maps"
+        case .valhalla: "Valhalla"
+        case .osrm: "OSRM"
+        case .transitous: "Transitous"
+        }
+    }
+
+    var attribution: String {
+        switch self {
+        case .automatic, .apple: "Apple Maps"
+        case .valhalla: "Valhalla / © OpenStreetMap contributors"
+        case .osrm: "OSRM / © OpenStreetMap contributors"
+        case .transitous: "Transitous (MOTIS) / © OpenStreetMap contributors"
+        }
+    }
+
+    var capabilities: RoutingProviderCapabilities {
+        switch self {
+        case .automatic:
+            return RoutingProviderCapabilities(
+                supportedModes: [.driving, .walking, .cycling, .transit],
+                structuredManeuvers: true,
+                laneGuidance: true,
+                signposts: true,
+                roundaboutExitCounts: true,
+                alternatives: true,
+                waypoints: true,
+                trafficAwareETA: true,
+                headingAwareReroute: true
+            )
+        case .apple:
+            var modes: Set<RouteMode> = [.driving, .walking]
+            if #available(iOS 26, *) { modes.insert(.cycling) }
+            return RoutingProviderCapabilities(
+                supportedModes: modes,
+                structuredManeuvers: false,
+                laneGuidance: false,
+                signposts: false,
+                roundaboutExitCounts: false,
+                alternatives: true,
+                waypoints: true,
+                trafficAwareETA: true,
+                headingAwareReroute: false
+            )
+        case .valhalla:
+            return RoutingProviderCapabilities(
+                supportedModes: [.driving, .walking, .cycling],
+                structuredManeuvers: true,
+                laneGuidance: false,
+                signposts: true,
+                roundaboutExitCounts: true,
+                alternatives: true,
+                waypoints: true,
+                trafficAwareETA: false,
+                headingAwareReroute: true
+            )
+        case .osrm:
+            return RoutingProviderCapabilities(
+                supportedModes: [.driving, .walking, .cycling],
+                structuredManeuvers: true,
+                laneGuidance: true,
+                signposts: true,
+                roundaboutExitCounts: true,
+                alternatives: true,
+                waypoints: true,
+                trafficAwareETA: false,
+                headingAwareReroute: true
+            )
+        case .transitous:
+            return RoutingProviderCapabilities(
+                supportedModes: [.transit],
+                structuredManeuvers: true,
+                laneGuidance: false,
+                signposts: false,
+                roundaboutExitCounts: false,
+                alternatives: true,
+                waypoints: false,
+                trafficAwareETA: true,
+                headingAwareReroute: false
+            )
+        }
+    }
+}
+
+struct RoutingProviderCapabilities: Equatable, Sendable {
+    let supportedModes: Set<RouteMode>
+    let structuredManeuvers: Bool
+    let laneGuidance: Bool
+    let signposts: Bool
+    let roundaboutExitCounts: Bool
+    let alternatives: Bool
+    let waypoints: Bool
+    let trafficAwareETA: Bool
+    let headingAwareReroute: Bool
+}
+
+enum RouteDataQuality: String, Codable, Equatable, Sendable {
+    case structured, textInferred, transitLive, transitScheduled, fixture
+}
+
+struct RouteProviderMetadata: Equatable, Sendable {
+    let provider: RoutingProviderKind
+    let fallbackFrom: RoutingProviderKind?
+    let dataQuality: RouteDataQuality
+    let attribution: String
+
+    static let apple = Self(provider: .apple, fallbackFrom: nil, dataQuality: .textInferred, attribution: RoutingProviderKind.apple.attribution)
+    static let fixture = Self(provider: .apple, fallbackFrom: nil, dataQuality: .fixture, attribution: "Test Fixture")
 }
 
 struct RoutePreferences: Codable, Equatable, Sendable {
     var avoidHighways = false
     var avoidTolls = false
+    var avoidFerries = false
+
+    init(avoidHighways: Bool = false, avoidTolls: Bool = false, avoidFerries: Bool = false) {
+        self.avoidHighways = avoidHighways
+        self.avoidTolls = avoidTolls
+        self.avoidFerries = avoidFerries
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case avoidHighways, avoidTolls, avoidFerries
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        avoidHighways = try container.decodeIfPresent(Bool.self, forKey: .avoidHighways) ?? false
+        avoidTolls = try container.decodeIfPresent(Bool.self, forKey: .avoidTolls) ?? false
+        avoidFerries = try container.decodeIfPresent(Bool.self, forKey: .avoidFerries) ?? false
+    }
 }
 
 enum RouteSchedule: Codable, Equatable, Sendable {
@@ -70,7 +229,7 @@ struct RouteDraft: Equatable, Sendable {
     var schedule: RouteSchedule = .now
 
     var ordered: [RouteWaypoint] {
-        [start].compactMap { $0 } + stops + [destination].compactMap { $0 }
+        [start].compactMap { $0 } + (mode.supportsIntermediateStops ? stops : []) + [destination].compactMap { $0 }
     }
 
     mutating func insert(_ waypoint: RouteWaypoint, beforeStop index: Int) {
@@ -142,8 +301,27 @@ struct LaneGuidance: Equatable, Sendable {
     let confidence: Double?
 }
 
+enum StructuredManeuverKind: String, Codable, Hashable, Sendable {
+    case depart, straight, left, right, slightLeft, slightRight, sharpLeft, sharpRight
+    case keepLeft, keepRight, merge, rampOn, rampOff, exit, uTurn
+    case roundaboutEnter, roundaboutExit, ferry, waypoint, destination
+}
+
+struct RouteSignpost: Equatable, Sendable {
+    let exitNumber: String?
+    let branchNames: [String]
+    let towardNames: [String]
+    let roadNumbers: [String]
+
+    var primaryLabel: String? {
+        if let toward = towardNames.first, !toward.isEmpty { return toward }
+        if let branch = branchNames.first, !branch.isEmpty { return branch }
+        return nil
+    }
+}
+
 struct RouteManeuver: Identifiable, Equatable, Sendable {
-    enum Source: String, Sendable { case appleDirections, fixture }
+    enum Source: String, Sendable { case appleDirections, valhalla, osrm, transitous, fixture }
 
     let id = UUID()
     let instruction: String
@@ -152,9 +330,88 @@ struct RouteManeuver: Identifiable, Equatable, Sendable {
     let geometry: [GeoPoint]
     var lanes: LaneGuidance?
     var source: Source = .fixture
+    var structuredKind: StructuredManeuverKind? = nil
+    var maneuverPoint: GeoPoint? = nil
+    var shapeIndex: Int? = nil
+    var exitNumber: Int? = nil
+    var roadName: String? = nil
+    var roadRef: String? = nil
+    var signpost: RouteSignpost? = nil
+    var duration: TimeInterval? = nil
 
     var hasInstruction: Bool { !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var presentationInstruction: String { NavigationValueFormatter.instruction(instruction) }
+}
+
+enum TransitVehicleKind: String, Codable, Hashable, Sendable {
+    case walk, bus, tram, subway, rail, ferry, trolleybus, funicular, other
+
+    var symbol: String {
+        switch self {
+        case .walk: "figure.walk"
+        case .bus, .trolleybus: "bus.fill"
+        case .tram: "tram.fill"
+        case .subway: "tram.fill.tunnel"
+        case .rail: "train.side.front.car"
+        case .ferry: "ferry.fill"
+        case .funicular: "cablecar.fill"
+        case .other: "tram.fill"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .walk: String(localized: "Walk")
+        case .bus: String(localized: "Bus")
+        case .tram: String(localized: "Tram")
+        case .subway: String(localized: "Metro")
+        case .rail: String(localized: "Train")
+        case .ferry: String(localized: "Ferry")
+        case .trolleybus: String(localized: "Trolleybus")
+        case .funicular: String(localized: "Funicular")
+        case .other: String(localized: "Transit")
+        }
+    }
+}
+
+struct TransitStop: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let point: GeoPoint
+    let scheduledArrival: Date?
+    let arrival: Date?
+    let scheduledDeparture: Date?
+    let departure: Date?
+    let platform: String?
+
+    var effectiveTime: Date? { departure ?? arrival ?? scheduledDeparture ?? scheduledArrival }
+}
+
+struct TransitLegDetails: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    let kind: TransitVehicleKind
+    let lineName: String?
+    let shortName: String?
+    let headsign: String?
+    let agencyName: String?
+    let colorHex: String?
+    let textColorHex: String?
+    let boardingStop: TransitStop
+    let alightStop: TransitStop
+    let intermediateStops: [TransitStop]
+    let scheduledStart: Date
+    let start: Date
+    let scheduledEnd: Date
+    let end: Date
+    let distance: Double
+    let duration: TimeInterval
+    let isRealTime: Bool
+    let geometry: [GeoPoint]
+
+    var isTransitVehicle: Bool { kind != .walk }
+    var delaySeconds: TimeInterval { start.timeIntervalSince(scheduledStart) }
+    var delayMinutes: Int { Int((delaySeconds / 60).rounded()) }
+    var stopCount: Int { isTransitVehicle ? intermediateStops.count + 1 : 0 }
 }
 
 struct LegOption: Equatable, Sendable {
@@ -166,6 +423,8 @@ struct LegOption: Equatable, Sendable {
     let notices: [String]
     let tolls: RouteFact
     let highways: RouteFact
+    var providerMetadata: RouteProviderMetadata = .apple
+    var transitLegs: [TransitLegDetails] = []
 }
 
 struct RouteLeg: Identifiable, Equatable, Sendable {
@@ -187,6 +446,9 @@ struct RouteAlternative: Identifiable, Equatable, Sendable {
     var arrival: Date? { legs.last?.arrival }
     var tolls: RouteFact { .combine(legs.map(\.option.tolls)) }
     var highways: RouteFact { .combine(legs.map(\.option.highways)) }
+    var providerMetadata: RouteProviderMetadata { legs.first?.option.providerMetadata ?? .apple }
+    var transitLegs: [TransitLegDetails] { legs.flatMap(\.option.transitLegs) }
+    var isTransit: Bool { !transitLegs.isEmpty }
 
     var notices: [String] {
         var seen = Set<String>()

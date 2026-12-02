@@ -29,7 +29,7 @@ final class RouteFlow {
     @ObservationIgnored private var partialID = UUID()
 
     init(provider: (any RoutingProvider)? = nil, defaults: UserDefaults = .standard) {
-        let engine = RoutePlanningEngine(provider: provider ?? AppleRoutingProvider())
+        let engine = RoutePlanningEngine(provider: provider ?? CompositeRoutingProvider())
         session = RoutePlanningSession(engine: engine, library: RouteLibrary(defaults: defaults))
     }
 

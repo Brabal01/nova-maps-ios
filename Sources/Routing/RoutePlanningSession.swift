@@ -116,7 +116,11 @@ final class RoutePlanningSession {
     func setMode(_ mode: RouteMode) {
         guard draft.mode != mode else { return }
         draft.mode = mode
-        changed()
+        if draft.start != nil && draft.destination != nil && autoRecalculate {
+            schedule(delay: nil)
+        } else {
+            changed()
+        }
     }
 
     func setSchedule(_ schedule: RouteSchedule) {
