@@ -207,7 +207,7 @@ final class NavigationSession {
 
     func settingsChanged() {
         if !simulated { location.updateBackground(guided && settings.value.background) }
-        if settings.value.voice == .muted { voice.stop(clearLast: false) }
+        if settings.value.voice == .muted { voice.stop() }
     }
 
     func roadSettingsChanged() {
@@ -216,7 +216,7 @@ final class NavigationSession {
 
     func pauseVoice() {
         voicePaused.toggle()
-        if voicePaused { voice.stop(clearLast: false) }
+        if voicePaused { voice.stop() }
     }
 
     func repeatInstruction() {
@@ -436,7 +436,7 @@ final class NavigationSession {
             } else {
                 message = !simulated && location.approximate ? .approximate : .stale
             }
-            voice.stop(clearLast: false)
+            voice.stop()
         }
         if let offer, !offer.isFresh(at: now, current: latestReliable(now: now)?.raw.point) { self.offer = nil }
     }

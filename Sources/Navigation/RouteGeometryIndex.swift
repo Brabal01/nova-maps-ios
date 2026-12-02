@@ -70,7 +70,7 @@ struct RouteGeometryIndex {
             }
             guard first < segments.count else { return nil }
             let range = first..<segments.count
-            let maneuvers = Self.anchor(leg.option.steps, onto: segments, range: range, routeID: route.id,
+            let maneuvers = Self.anchor(leg.option.steps, onto: segments, grid: grid, range: range, routeID: route.id,
                                         legIndex: leg.index, finalLeg: legs.count == route.legs.count - 1)
             legs.append(Leg(route: leg, from: start, to: offset, segments: range, maneuvers: maneuvers))
         }
@@ -86,18 +86,7 @@ struct RouteGeometryIndex {
         guard legs.indices.contains(leg) else { return nil }
         let range = legs[leg].segments
         let radius = max(120, fix.raw.accuracy * 3)
-        let anchor = Self.cell(fix.point)
-        let xMeters = 333.6 * max(0.01, cos(fix.point.latitude * .pi / 180))
-        let xCount = min(30, 1 + Int(ceil(radius / xMeters)))
-        let yCount = 1 + Int(ceil(radius / 333.6))
-        var candidates = Set<Int>()
-        for y in -yCount...yCount {
-            for x in -xCount...xCount {
-                let longitude = (anchor.longitude + x + Self.longitudeCells) % Self.longitudeCells
-                let cell = Cell(latitude: anchor.latitude + y, longitude: longitude)
-                for index in grid[cell] ?? [] where range.contains(index) { candidates.insert(index) }
-            }
-        }
+        var candidates = Self.candidateSegments(near: fix.point, radius: radius, grid: grid).filter { range.contains($0) }
         if let previous, range.contains(previous.segment) {
             let start = max(range.lowerBound, previous.segment - 8)
             let end = min(range.upperBound, previous.segment + 20)
@@ -174,13 +163,28 @@ struct RouteGeometryIndex {
         }
     }
 
+    private static func candidateSegments(near point: GeoPoint, radius: Double, grid: [Cell: [Int]]) -> Set<Int> {
+        let origin = cell(point)
+        let xMeters = 333.6 * max(0.01, cos(point.latitude * .pi / 180))
+        let columns = min(30, 1 + Int(ceil(radius / xMeters)))
+        let rows = 1 + Int(ceil(radius / 333.6))
+        var result = Set<Int>()
+        for y in -rows...rows {
+            for x in -columns...columns {
+                let longitude = (origin.longitude + x + longitudeCells) % longitudeCells
+                result.formUnion(grid[Cell(latitude: origin.latitude + y, longitude: longitude)] ?? [])
+            }
+        }
+        return result
+    }
+
     private static func cell(_ point: GeoPoint) -> Cell {
         let latitude = min(latitudeCells - 1, max(0, Int((point.latitude + 90) / cellSize)))
         let longitude = min(longitudeCells - 1, max(0, Int((point.longitude + 180) / cellSize)))
         return Cell(latitude: latitude, longitude: longitude)
     }
 
-    private static func anchor(_ steps: [RouteManeuver], onto segments: [Segment], range: Range<Int>,
+    private static func anchor(_ steps: [RouteManeuver], onto segments: [Segment], grid: [Cell: [Int]], range: Range<Int>,
                                routeID: UUID, legIndex: Int, finalLeg: Bool) -> [NavigationManeuver] {
         let from = segments[range.lowerBound].start
         let to = segments[range.upperBound - 1].end
@@ -203,7 +207,8 @@ struct RouteGeometryIndex {
             let sampleIndices = Set([step.geometry.count / 3, step.geometry.count * 2 / 3, step.geometry.count - 1])
                 .filter { $0 > 0 }.sorted()
             var candidates: [(offset: Double, score: Double, segment: Int)] = []
-            for index in cursor..<range.upperBound {
+            let nearby = candidateSegments(near: start, radius: 25, grid: grid).sorted()
+            for index in nearby where index >= cursor && range.contains(index) {
                 let segment = segments[index]
                 let projection = NavigationMath.project(start, from: segment.a, to: segment.b)
                 let offset = segment.start + projection.fraction * segment.length

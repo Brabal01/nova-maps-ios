@@ -7,7 +7,7 @@ struct NavigationManeuver: Equatable, Sendable {
 
         var symbol: String {
             switch self {
-            case .unknown: "arrow.up.circle"
+            case .unknown: "location.fill"
             case .straight: "arrow.up"
             case .left, .sharpLeft: "arrow.turn.up.left"
             case .right, .sharpRight: "arrow.turn.up.right"
@@ -15,7 +15,7 @@ struct NavigationManeuver: Equatable, Sendable {
             case .slightRight: "arrow.up.right"
             case .fork: "arrow.triangle.branch"
             case .merge: "arrow.merge"
-            case .exit: "arrow.up.right.square"
+            case .exit: "arrow.up.square"
             case .uTurn: "arrow.uturn.down"
             case .roundabout: "arrow.triangle.2.circlepath"
             case .waypoint: "flag"
@@ -64,7 +64,7 @@ enum ManeuverResolver {
             if shape.circle {
                 kind = .roundabout
                 confidence = .confirmed
-                exit = exitNumber(words)
+                exit = exitNumber(text)
             } else {
                 // The original provider text stays visible while geometry cannot support its interpretation.
                 confidence = angle == nil ? .providerOnly : .conflict
@@ -116,16 +116,17 @@ enum ManeuverResolver {
     }
 
     private static func exitNumber(_ text: String) -> Int? {
-        let pattern = #"\b([1-9][0-9]?)(?:st|nd|rd|th)? (exit|vyjezd)\b|\b(exit|vyjezd) (?:number |cislo )?([1-9][0-9]?)\b"#
+        let pattern = #"(?<![\d.,])([1-9][0-9]?)(?:st|nd|rd|th|\.)?\s+(exit|vyjezd(?:em)?)\b|\b(exit|vyjezd)\s+(?:number |cislo )?([1-9][0-9]?)(?!(?:\d|[.,]\d))\b"#
         if let regex = try? NSRegularExpression(pattern: pattern),
            let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) {
             for group in [1, 4] {
                 if let range = Range(match.range(at: group), in: text) { return Int(text[range]) }
             }
         }
-        let ordinals = [["first", "prvni"], ["second", "druhy"], ["third", "treti"], ["fourth", "ctvrty"], ["fifth", "paty"]]
+        let ordinals = [["first", "prvni(?:m)?"], ["second", "druhy(?:m)?"], ["third", "treti(?:m)?"],
+                        ["fourth", "ctvrty(?:m)?"], ["fifth", "paty(?:m)?"]]
         for (index, pair) in ordinals.enumerated() {
-            if matches(text, "\\b(\(pair[0]) exit|\(pair[1]) vyjezd)\\b") { return index + 1 }
+            if matches(text, "\\b(\(pair[0]) exit|\(pair[1]) vyjezd(?:em)?)\\b") { return index + 1 }
         }
         return nil
     }

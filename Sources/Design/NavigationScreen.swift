@@ -190,10 +190,10 @@ struct NavigationScreen: View {
 
     private var instructionIcon: String {
         switch session.state {
-        case .gpsUnavailable: "location.slash"
-        case .recalculating: "arrow.clockwise"
-        case .arrived: "flag.checkered"
-        case .stoppedAtWaypoint: "checkmark"
+        case .gpsUnavailable: return "location.slash"
+        case .recalculating: return "arrow.clockwise"
+        case .arrived: return "flag.checkered"
+        case .stoppedAtWaypoint: return "checkmark"
         default:
             if session.validInstructions, let maneuver = session.progress?.current { return maneuver.kind.symbol }
             return session.mode == .walking ? "figure.walk" : NavigationManeuver.Kind.unknown.symbol

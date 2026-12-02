@@ -311,7 +311,7 @@ struct RouteManeuversView: View {
                 ForEach(leg.option.notices, id: \.self) { notice in
                     Label(notice, systemImage: "exclamationmark.triangle").font(.footnote)
                 }
-                if leg.option.steps.isEmpty {
+                if !leg.option.steps.contains(where: \.hasInstruction) {
                     Text("Apple Maps provided no maneuvers for this section.").font(.footnote)
                 }
                 ForEach(leg.option.steps.filter(\.hasInstruction)) { step in

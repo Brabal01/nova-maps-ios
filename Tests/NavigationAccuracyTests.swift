@@ -24,6 +24,8 @@ final class NavigationAccuracyTests: XCTestCase {
         XCTAssertEqual(valid.kind, .roundabout)
         XCTAssertEqual(valid.exitNumber, 2)
         XCTAssertEqual(valid.voiceInstruction, "Na kruhovém objezdu použijte 2. výjezd")
+        XCTAssertEqual(try cue("Na kruhovém objezdu vyjeďte druhým výjezdem", points: circle).exitNumber, 2)
+        XCTAssertNil(try cue("At the roundabout, take the 2.5 exit", points: circle).exitNumber)
         let unknown = try cue("Continue along River Road", points: circle)
         XCTAssertEqual(unknown.kind, .unknown)
         XCTAssertNil(unknown.exitNumber)

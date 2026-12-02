@@ -12,7 +12,6 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private var speechAfterTone: (String, NavigationSettings.Values)?
     private var activeAudio = false
     private var interrupted = false
-    private(set) var lastPrompt: String?
 
     override init() {
         super.init()
@@ -24,7 +23,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             Task { @MainActor [weak self] in
                 guard let self, let type else { return }
                 self.interrupted = type == AVAudioSession.InterruptionType.began.rawValue
-                if self.interrupted { self.stop(clearLast: false) }
+                if self.interrupted { self.stop() }
             }
         }
     }
@@ -44,7 +43,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         guard settings.voice != .muted, !paused, !interrupted, !text.isEmpty else { return }
         if let current { retire(current, deactivate: false) }
         stopTone()
-        speak(text, settings: settings, remember: true)
+        speak(text, settings: settings)
     }
 
     func roadAlert(_ message: String, settings: NavigationSettings.Values, tone: Bool, spoken: Bool) {
@@ -63,10 +62,10 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 releaseAudio()
             }
         }
-        if spoken { speak(message, settings: settings, remember: false) }
+        if spoken { speak(message, settings: settings) }
     }
 
-    private func speak(_ text: String, settings: NavigationSettings.Values, remember: Bool) {
+    private func speak(_ text: String, settings: NavigationSettings.Values) {
         let utterance = AVSpeechUtterance(string: text)
         let voices = Self.languages(settings.language)
         utterance.voice = voices.first { $0.identifier == settings.voiceIdentifier }
@@ -75,7 +74,6 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         do {
             try beginAudio(settings)
             current = utterance
-            if remember { lastPrompt = text }
             synthesizer.speak(utterance)
         } catch {
             releaseAudio()
@@ -83,14 +81,9 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         }
     }
 
-    func repeatPrompt(settings: NavigationSettings.Values, paused: Bool) {
-        if let lastPrompt { speak(lastPrompt, settings: settings, paused: paused) }
-    }
-
-    func stop(clearLast: Bool = true) {
+    func stop() {
         stopTone()
         if let current { retire(current, deactivate: true) } else { releaseAudio() }
-        if clearLast { lastPrompt = nil }
     }
 
     private func retire(_ utterance: AVSpeechUtterance, deactivate: Bool) {
@@ -122,7 +115,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             let speech = self.speechAfterTone
             self.stopTone()
             if let (message, settings) = speech, !self.interrupted {
-                self.speak(message, settings: settings, remember: false)
+                self.speak(message, settings: settings)
             } else {
                 self.releaseAudio()
             }
