@@ -9,7 +9,7 @@ struct TransitNavigationView: View {
     var body: some View {
         let leg = snapshot.activeLeg
         let badgeColor = leg.colorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? NovaPalette.accent
-        let badgeText = leg.textColorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? .white
+        let badgeText = leg.textColorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? Color.white
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {

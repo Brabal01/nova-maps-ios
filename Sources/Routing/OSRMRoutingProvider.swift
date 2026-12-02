@@ -100,12 +100,12 @@ final class OSRMRoutingProvider: RoutingProvider {
     }
 
     static func decode(_ data: Data, mode: RouteMode) throws -> [LegOption] {
-        let decoded = try JSONDecoder().decode(Response.self, from: data)
+        let decoded = try JSONDecoder().decode(OSRMResponse.self, from: data)
         guard decoded.code.lowercased() == "ok" else { throw RoutingIssue.noRoute }
         return decoded.routes.compactMap { convert($0, mode: mode) }
     }
 
-    private static func convert(_ route: Route, mode: RouteMode) -> LegOption? {
+    private static func convert(_ route: OSRMRoute, mode: RouteMode) -> LegOption? {
         guard let leg = route.legs.first else { return nil }
         let points = PolylineCodec.decode(route.geometry, precision: 6)
         guard points.count >= 2 else { return nil }
@@ -218,7 +218,7 @@ final class OSRMRoutingProvider: RoutingProvider {
         return "\(base) — \(roadName)"
     }
 
-    private static func parseLanes(from intersections: [Intersection]?, approachBearing: Double?) -> LaneGuidance? {
+    private static func parseLanes(from intersections: [OSRMIntersection]?, approachBearing: Double?) -> LaneGuidance? {
         guard let lanes = intersections?.first?.lanes, !lanes.isEmpty else { return nil }
         let parsed: [LaneGuidance.Lane] = lanes.compactMap { lane in
             let directions = lane.indications.compactMap(mapLaneDirection)
@@ -254,57 +254,57 @@ final class OSRMRoutingProvider: RoutingProvider {
         guard exitNumber != nil || !toward.isEmpty || !roads.isEmpty else { return nil }
         return RouteSignpost(exitNumber: exitNumber, branchNames: [], towardNames: toward, roadNumbers: roads)
     }
+}
 
-    private struct Response: Decodable {
-        let code: String
-        let routes: [Route]
+private struct OSRMResponse: Decodable {
+    let code: String
+    let routes: [OSRMRoute]
+}
+
+private struct OSRMRoute: Decodable {
+    let geometry: String
+    let distance: Double
+    let duration: Double
+    let legs: [OSRMLeg]
+}
+
+private struct OSRMLeg: Decodable {
+    let summary: String?
+    let steps: [OSRMStep]
+}
+
+private struct OSRMStep: Decodable {
+    let geometry: String
+    let distance: Double
+    let duration: Double
+    let name: String
+    let ref: String?
+    let destinations: String?
+    let exits: String?
+    let maneuver: OSRMManeuver
+    let intersections: [OSRMIntersection]?
+}
+
+private struct OSRMManeuver: Decodable {
+    let type: String
+    let modifier: String?
+    let location: [Double]
+    let bearingBefore: Double?
+    let bearingAfter: Double?
+    let exit: Int?
+
+    private enum CodingKeys: String, CodingKey {
+        case type, modifier, location, exit
+        case bearingBefore = "bearing_before"
+        case bearingAfter = "bearing_after"
     }
+}
 
-    private struct Route: Decodable {
-        let geometry: String
-        let distance: Double
-        let duration: Double
-        let legs: [Leg]
-    }
+private struct OSRMIntersection: Decodable {
+    let lanes: [OSRMLane]?
+}
 
-    private struct Leg: Decodable {
-        let summary: String?
-        let steps: [Step]
-    }
-
-    private struct Step: Decodable {
-        let geometry: String
-        let distance: Double
-        let duration: Double
-        let name: String
-        let ref: String?
-        let destinations: String?
-        let exits: String?
-        let maneuver: Maneuver
-        let intersections: [Intersection]?
-    }
-
-    private struct Maneuver: Decodable {
-        let type: String
-        let modifier: String?
-        let location: [Double]
-        let bearingBefore: Double?
-        let bearingAfter: Double?
-        let exit: Int?
-
-        private enum CodingKeys: String, CodingKey {
-            case type, modifier, location, exit
-            case bearingBefore = "bearing_before"
-            case bearingAfter = "bearing_after"
-        }
-    }
-
-    private struct Intersection: Decodable {
-        let lanes: [Lane]?
-    }
-
-    private struct Lane: Decodable {
-        let indications: [String]
-        let valid: Bool
-    }
+private struct OSRMLane: Decodable {
+    let indications: [String]
+    let valid: Bool
 }

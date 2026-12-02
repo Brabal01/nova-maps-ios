@@ -23,7 +23,7 @@ final class NavigationEventLog {
         let gps: String?
         let event: String?
 
-        static func == (lhs: Entry, rhs: Entry) -> Bool {
+        nonisolated static func == (lhs: Entry, rhs: Entry) -> Bool {
             lhs.state == rhs.state &&
                 lhs.provider == rhs.provider &&
                 lhs.routeID == rhs.routeID &&

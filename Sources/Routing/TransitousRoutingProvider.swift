@@ -87,11 +87,11 @@ final class TransitousRoutingProvider: RoutingProvider {
     }
 
     static func decode(_ data: Data) throws -> [LegOption] {
-        let decoded = try JSONDecoder().decode(Response.self, from: data)
+        let decoded = try JSONDecoder().decode(TransitousResponse.self, from: data)
         return decoded.itineraries.prefix(4).compactMap(convert)
     }
 
-    private static func convert(_ itinerary: Itinerary) -> LegOption? {
+    private static func convert(_ itinerary: TransitousItinerary) -> LegOption? {
         guard !itinerary.legs.isEmpty else { return nil }
         var combinedGeometry: [GeoPoint] = []
         var steps: [RouteManeuver] = []
@@ -252,53 +252,53 @@ final class TransitousRoutingProvider: RoutingProvider {
         standard.formatOptions = [.withInternetDateTime]
         return standard.date(from: raw)
     }
+}
 
-    private struct Response: Decodable {
-        let itineraries: [Itinerary]
-    }
+private struct TransitousResponse: Decodable {
+    let itineraries: [TransitousItinerary]
+}
 
-    private struct Itinerary: Decodable {
-        let duration: Double
-        let legs: [Leg]
-    }
+private struct TransitousItinerary: Decodable {
+    let duration: Double
+    let legs: [TransitousLeg]
+}
 
-    private struct Leg: Decodable {
-        let mode: String
-        let from: Place
-        let to: Place
-        let duration: Double
-        let distance: Double?
-        let startTime: String?
-        let endTime: String?
-        let scheduledStartTime: String?
-        let scheduledEndTime: String?
-        let realTime: Bool?
-        let headsign: String?
-        let routeShortName: String?
-        let routeLongName: String?
-        let displayName: String?
-        let routeColor: String?
-        let routeTextColor: String?
-        let agencyName: String?
-        let intermediateStops: [Place]?
-        let legGeometry: Geometry?
-    }
+private struct TransitousLeg: Decodable {
+    let mode: String
+    let from: TransitousPlace
+    let to: TransitousPlace
+    let duration: Double
+    let distance: Double?
+    let startTime: String?
+    let endTime: String?
+    let scheduledStartTime: String?
+    let scheduledEndTime: String?
+    let realTime: Bool?
+    let headsign: String?
+    let routeShortName: String?
+    let routeLongName: String?
+    let displayName: String?
+    let routeColor: String?
+    let routeTextColor: String?
+    let agencyName: String?
+    let intermediateStops: [TransitousPlace]?
+    let legGeometry: TransitousGeometry?
+}
 
-    private struct Place: Decodable {
-        let name: String
-        let stopId: String?
-        let lat: Double
-        let lon: Double
-        let arrival: String?
-        let departure: String?
-        let scheduledArrival: String?
-        let scheduledDeparture: String?
-        let track: String?
-        let scheduledTrack: String?
-    }
+private struct TransitousPlace: Decodable {
+    let name: String
+    let stopId: String?
+    let lat: Double
+    let lon: Double
+    let arrival: String?
+    let departure: String?
+    let scheduledArrival: String?
+    let scheduledDeparture: String?
+    let track: String?
+    let scheduledTrack: String?
+}
 
-    private struct Geometry: Decodable {
-        let points: String
-        let precision: Int?
-    }
+private struct TransitousGeometry: Decodable {
+    let points: String
+    let precision: Int?
 }

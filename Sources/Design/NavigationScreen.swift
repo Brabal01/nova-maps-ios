@@ -205,10 +205,10 @@ struct NavigationScreen: View {
                         Text(stateLabel).font(.headline)
                     }
                     if let message = session.message {
-                        Text(message.label).font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : .secondary)
+                        Text(message.label).font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
                     } else if offline {
                         Label("No internet connection", systemImage: "wifi.slash")
-                            .font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : .secondary)
+                            .font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
                     }
                     if session.state == .gpsUnavailable, let time = session.lastFixTime {
                         TimelineView(.periodic(from: .now, by: 2)) { context in

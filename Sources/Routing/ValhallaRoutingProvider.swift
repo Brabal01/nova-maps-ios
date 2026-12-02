@@ -131,7 +131,7 @@ final class ValhallaRoutingProvider: RoutingProvider {
     }
 
     static func decode(_ data: Data, mode: RouteMode) throws -> [LegOption] {
-        let decoded = try JSONDecoder().decode(Response.self, from: data)
+        let decoded = try JSONDecoder().decode(ValhallaResponse.self, from: data)
         var trips = [decoded.trip]
         if let alternates = decoded.alternates {
             trips.append(contentsOf: alternates.map(\.trip))
@@ -139,7 +139,7 @@ final class ValhallaRoutingProvider: RoutingProvider {
         return trips.compactMap { convert($0, mode: mode) }
     }
 
-    private static func convert(_ trip: Trip, mode: RouteMode) -> LegOption? {
+    private static func convert(_ trip: ValhallaTrip, mode: RouteMode) -> LegOption? {
         guard let leg = trip.legs.first else { return nil }
         let points = PolylineCodec.decode(leg.shape, precision: 6)
         guard points.count >= 2 else { return nil }
@@ -222,73 +222,73 @@ final class ValhallaRoutingProvider: RoutingProvider {
         default: return .straight
         }
     }
+}
 
-    private struct Response: Decodable {
-        let trip: Trip
-        let alternates: [Alternate]?
+private struct ValhallaResponse: Decodable {
+    let trip: ValhallaTrip
+    let alternates: [ValhallaAlternate]?
+}
+
+private struct ValhallaAlternate: Decodable {
+    let trip: ValhallaTrip
+}
+
+private struct ValhallaTrip: Decodable {
+    let legs: [ValhallaLeg]
+    let summary: ValhallaSummary
+}
+
+private struct ValhallaSummary: Decodable {
+    let length: Double
+    let time: Double
+    let hasToll: Bool?
+    let hasHighway: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case length, time
+        case hasToll = "has_toll"
+        case hasHighway = "has_highway"
     }
+}
 
-    private struct Alternate: Decodable {
-        let trip: Trip
+private struct ValhallaLeg: Decodable {
+    let shape: String
+    let maneuvers: [ValhallaManeuver]
+}
+
+private struct ValhallaManeuver: Decodable {
+    let type: Int
+    let instruction: String
+    let streetNames: [String]?
+    let beginStreetNames: [String]?
+    let time: Double
+    let length: Double
+    let beginShapeIndex: Int
+    let endShapeIndex: Int
+    let roundaboutExitCount: Int?
+    let sign: ValhallaSign?
+
+    private enum CodingKeys: String, CodingKey {
+        case type, instruction, time, length, sign
+        case streetNames = "street_names"
+        case beginStreetNames = "begin_street_names"
+        case beginShapeIndex = "begin_shape_index"
+        case endShapeIndex = "end_shape_index"
+        case roundaboutExitCount = "roundabout_exit_count"
     }
+}
 
-    private struct Trip: Decodable {
-        let legs: [Leg]
-        let summary: Summary
-    }
+private struct ValhallaSign: Decodable {
+    struct Element: Decodable { let text: String }
+    let exitNumberElements: [Element]?
+    let exitBranchElements: [Element]?
+    let exitTowardElements: [Element]?
+    let exitNameElements: [Element]?
 
-    private struct Summary: Decodable {
-        let length: Double
-        let time: Double
-        let hasToll: Bool?
-        let hasHighway: Bool?
-
-        private enum CodingKeys: String, CodingKey {
-            case length, time
-            case hasToll = "has_toll"
-            case hasHighway = "has_highway"
-        }
-    }
-
-    private struct Leg: Decodable {
-        let shape: String
-        let maneuvers: [Maneuver]
-    }
-
-    private struct Maneuver: Decodable {
-        let type: Int
-        let instruction: String
-        let streetNames: [String]?
-        let beginStreetNames: [String]?
-        let time: Double
-        let length: Double
-        let beginShapeIndex: Int
-        let endShapeIndex: Int
-        let roundaboutExitCount: Int?
-        let sign: Sign?
-
-        private enum CodingKeys: String, CodingKey {
-            case type, instruction, time, length, sign
-            case streetNames = "street_names"
-            case beginStreetNames = "begin_street_names"
-            case beginShapeIndex = "begin_shape_index"
-            case endShapeIndex = "end_shape_index"
-            case roundaboutExitCount = "roundabout_exit_count"
-        }
-    }
-
-    private struct Sign: Decodable {
-        struct Element: Decodable { let text: String }
-        let exitNumberElements: [Element]?
-        let exitBranchElements: [Element]?
-        let exitTowardElements: [Element]?
-        let exitNameElements: [Element]?
-
-        private enum CodingKeys: String, CodingKey {
-            case exitNumberElements = "exit_number_elements"
-            case exitBranchElements = "exit_branch_elements"
-            case exitTowardElements = "exit_toward_elements"
-            case exitNameElements = "exit_name_elements"
-        }
+    private enum CodingKeys: String, CodingKey {
+        case exitNumberElements = "exit_number_elements"
+        case exitBranchElements = "exit_branch_elements"
+        case exitTowardElements = "exit_toward_elements"
+        case exitNameElements = "exit_name_elements"
     }
 }

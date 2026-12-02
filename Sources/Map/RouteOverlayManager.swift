@@ -152,7 +152,7 @@ final class RouteOverlayManager {
         return renderer
     }
 
-    static func color(fromHex raw: String) -> UIColor? {
+    nonisolated static func color(fromHex raw: String) -> UIColor? {
         let cleaned = raw.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
         guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
         let r = CGFloat((value >> 16) & 0xFF) / 255.0

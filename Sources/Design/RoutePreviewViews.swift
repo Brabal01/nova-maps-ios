@@ -162,7 +162,7 @@ struct RoutePreviewContents: View {
                 ForEach(legs) { leg in
                     if leg.isTransitVehicle {
                         let bg = leg.colorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? NovaPalette.accent
-                        let fg = leg.textColorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? .white
+                        let fg = leg.textColorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? Color.white
                         HStack(spacing: 4) {
                             Image(systemName: leg.kind.symbol).font(.caption2)
                             Text(leg.shortName ?? leg.kind.title).font(.caption.bold())

@@ -79,7 +79,7 @@ struct RoutePlannerPanel: View {
                 } label: {
                     Image(systemName: mode.symbol)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(selected ? .primary : .secondary)
+                        .foregroundStyle(selected ? Color.primary : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .background(selected ? NovaPalette.card : Color.clear, in: Capsule())
                         .shadow(color: selected ? .black.opacity(0.08) : .clear, radius: 3, y: 1)
@@ -133,7 +133,7 @@ struct RoutePlannerPanel: View {
                         Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(hasAvoidPreferences ? NovaPalette.accent : .primary)
+                    .foregroundStyle(hasAvoidPreferences ? NovaPalette.accent : Color.primary)
                     .padding(.horizontal, 12)
                     .frame(minHeight: 36)
                     .background(NovaPalette.inset, in: Capsule())
