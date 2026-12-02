@@ -26,3 +26,17 @@ The baseline is V3 at `73d7ac6f656afe84fab2287058cb5b8dd6db9d70`, the head of op
 4. **Future place sources** remain on the roadmap. The app does not fetch business data on map movements.
 
 [Apple POI sample](https://developer.apple.com/documentation/mapkit/interacting-with-nearby-points-of-interest) · [Local search regions](https://developer.apple.com/documentation/mapkit/mklocalsearch/request/region) · [Apple material guidance](https://developer.apple.com/design/human-interface-guidelines/materials)
+
+## Simulator review after implementation
+
+The V3 capture showed a medium-height panel immediately. In the V3.1 startup capture on the large iPhone roughly four fifths of the screen is available above the compact dock. The map controls and attribution remain visible in the reviewed portrait and landscape captures. The devices and tile-loading times differ between the before and after frames. The comparison illustrates layout.
+
+| Journey | Verified or still pending |
+| --- | --- |
+| Search, map and place detail | XCTest submitted a search, switched to the map, opened the actual fixture annotation and restored the list and query with one back action. Cancel removed the fixture markers. Real restaurant results and opening a live route from a result still need the device journey |
+| Planning and waypoint editor | Fixture driving plan and alternative selection, maneuver list, and waypoint entry and return worked in XCTest. The earlier coordinate editor and route library regression passed. Manual route reordering and multi-stop on-road behavior remain device checks |
+| Driving and walking | Labeled guidance showed the expected instruction hierarchy. The tests exercised camera overview and return, voice selection, End and walking without a car speedometer |
+| Free Drive and measurement | The UI confirmed dedicated Free Drive controls, toggle and exit. The feed did not provide measured speed. The measurement test placed a second point, displayed a distance and returned to the detail |
+| Appearance and settings | The standard settings entry and dark launch passed. The explorer remained accessible on the three tested sizes. Full VoiceOver, large text, transparency and contrast need the signed-device run |
+
+CI exports the 20 original PNG frames. Apple Simulator may still be loading basemap tiles in an initial capture. Landscape frames from `XCUIScreen` use the device screen buffer orientation. The companion download rotates those frames for desktop viewing while keeping the app content intact. [Screenshot artifact](https://github.com/Brabal01/nova-maps-ios/actions/runs/46774268180/artifacts/15554708739)
