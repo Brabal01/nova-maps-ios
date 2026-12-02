@@ -33,7 +33,7 @@ struct RoutePreviewContents: View {
                             if let arrival = selected.arrival {
                                 Text("\(RouteText.clock(arrival, locale: locale)) ETA")
                             }
-                            Text("·")
+                            if selected.arrival != nil { Text("·") }
                             Text(units.navigationDistance(meters: selected.distance, locale: locale))
                         }
                         .font(.subheadline.monospacedDigit())
@@ -59,9 +59,9 @@ struct RoutePreviewContents: View {
                     .accessibilityLabel(Text("Start navigation"))
                     .accessibilityIdentifier("startGuidance")
                 }
-                .padding(14)
-                .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+                .padding(.vertical, 4)
+                if selected.isTransit { TransitTimeline(legs: selected.transitLegs) }
+                Divider()
 
                 Text("Route options").font(.caption.weight(.bold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
                 ForEach(session.alternatives) { route in
@@ -144,9 +144,11 @@ struct RoutePreviewContents: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(isSelected ? NovaPalette.accent.opacity(0.10) : NovaPalette.inset,
-                        in: RoundedRectangle(cornerRadius: NovaLayout.radius))
+            .padding(.leading, 12)
+            .padding(.vertical, 6)
+            .overlay(alignment: .leading) {
+                Capsule().fill(isSelected ? NovaPalette.accent : NovaPalette.inset).frame(width: 3)
+            }
             .foregroundStyle(.primary)
         }
         .buttonStyle(.plain)
@@ -236,7 +238,7 @@ struct RoutePreviewContents: View {
                     }
                 }
             }
-            Text("Times are estimates based on Apple’s travel durations.").font(.footnote).foregroundStyle(.secondary)
+            Text("Travel times are estimates.").font(.footnote).foregroundStyle(.secondary)
         }
     }
 

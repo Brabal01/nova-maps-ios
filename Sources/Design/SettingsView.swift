@@ -99,7 +99,9 @@ struct SettingsView: View {
                     }
                 }
             }
+            .listSectionSpacing(.compact)
             .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(NovaPalette.accent)
@@ -113,7 +115,7 @@ struct SettingsView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(tint)
                 .frame(width: 30, height: 30)
-                .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 9))
+                .background(tint.opacity(0.13), in: Circle())
         }
         .frame(minHeight: 34)
     }
@@ -142,19 +144,30 @@ struct LayersView: View {
     private var content: some View {
         Form {
             Section("Map style") {
-                ForEach(MapStyle.allCases, id: \.self) { style in
-                    Button {
-                        settings.style = style
-                    } label: {
-                        HStack {
-                            Label(style.title, systemImage: style.symbol)
-                            Spacer()
-                            if settings.style == style { Image(systemName: "checkmark").accessibilityHidden(true) }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 8)], spacing: 8) {
+                    ForEach(MapStyle.allCases, id: \.self) { style in
+                        let selected = settings.style == style
+                        Button {
+                            settings.style = style
+                        } label: {
+                            VStack(spacing: 8) {
+                                Image(systemName: style.symbol).font(.title2)
+                                Text(style.title).font(.caption.weight(.semibold))
+                                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                    .font(.caption)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(selected ? NovaPalette.accent.opacity(0.12) : NovaPalette.inset,
+                                        in: RoundedRectangle(cornerRadius: NovaLayout.radius))
                         }
-                        .novaHitTarget()
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(style.title))
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("mapStyle.\(style.rawValue)")
                     }
-                    .accessibilityAddTraits(settings.style == style ? .isSelected : [])
                 }
+                .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
             }
             Section("Overlays and elevation") {
                 if showsTrafficControl { Toggle("Traffic", isOn: $settings.traffic) }

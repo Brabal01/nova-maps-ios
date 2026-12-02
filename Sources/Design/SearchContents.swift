@@ -43,7 +43,7 @@ struct SearchContents: View {
                                    tint: NovaPalette.accent, action: onShowResults)
                         .accessibilityIdentifier("showSearchResultsOnMap")
                 }
-                .padding(.bottom, -6)
+                .padding(.bottom, 0)
                 resultRows(places, origin: map.routingLocation())
             case .empty:
                 NovaNotice(title: offline ? "No internet connection" : "No places found",
@@ -77,8 +77,7 @@ struct SearchContents: View {
                 if place.id != places.last?.id { Divider().padding(.leading, 48) }
             }
         }
-        .padding(.horizontal, 8)
-        .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
     }
 
     private var suggestions: some View {
@@ -93,8 +92,7 @@ struct SearchContents: View {
                 onSubmit(search.query)
             }
         }
-        .padding(.horizontal, 8)
-        .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
     }
 
     private var browse: some View {
@@ -105,6 +103,7 @@ struct SearchContents: View {
                     Spacer()
                     Button("Clear") { library.clearHistory() }
                         .font(.subheadline.weight(.medium))
+                        .frame(minHeight: NovaLayout.tap)
                         .foregroundStyle(NovaPalette.accent)
                 }
                 VStack(spacing: 0) {
@@ -114,8 +113,7 @@ struct SearchContents: View {
                         if query != recentItems.last { Divider().padding(.leading, 42) }
                     }
                 }
-                .padding(.horizontal, 8)
-                .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
             }
 
             if !library.pins.isEmpty {
@@ -129,7 +127,7 @@ struct SearchContents: View {
                                 }
                                 .font(.subheadline.weight(.medium))
                                 .padding(.horizontal, 12)
-                                .frame(minHeight: 38)
+                                .frame(minHeight: NovaLayout.tap)
                                 .background(NovaPalette.card, in: Capsule())
                             }
                             .buttonStyle(.plain)
@@ -139,9 +137,11 @@ struct SearchContents: View {
             }
 
             header("Find Nearby")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: 8)], spacing: 8) {
-                ForEach(PlaceCategory.allCases) { category in
-                    categoryButton(category)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(PlaceCategory.allCases) { category in
+                        categoryButton(category)
+                    }
                 }
             }
 
@@ -165,7 +165,7 @@ struct SearchContents: View {
             .font(.subheadline.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: NovaLayout.tap, alignment: .leading)
             .padding(.horizontal, 12)
-            .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: NovaLayout.radius, style: .continuous))
+            .background(NovaPalette.inset, in: Capsule())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -205,7 +205,7 @@ struct SearchContents: View {
                 }
             }
             .padding(.vertical, 6)
-            .frame(minHeight: NovaLayout.tap)
+            .frame(minHeight: isResult ? 52 : NovaLayout.tap)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

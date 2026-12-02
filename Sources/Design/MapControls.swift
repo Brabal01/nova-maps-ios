@@ -11,16 +11,6 @@ enum PanelHeight: Int, Equatable {
         }
     }
 
-    func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
-        // Account for panel header and safe keyboard headroom so scroll content never clips behind keyboard.
-        let safeAvailable = max(120, available - 110)
-        switch self {
-        case .compact: return 0
-        case .middle: return results ? min(safeAvailable * 0.32, 230) : min(safeAvailable * 0.44, 310)
-        case .expanded: return editing ? min(safeAvailable * 0.72, 360) : min(safeAvailable * 0.68, 520)
-        }
-    }
-
     func moved(_ step: Int) -> PanelHeight {
         PanelHeight(rawValue: min(Self.expanded.rawValue, max(Self.compact.rawValue, rawValue + step))) ?? self
     }
@@ -34,10 +24,10 @@ struct PanelHandle: View {
         Button {
             onChange(height == .expanded ? .compact : height.moved(1))
         } label: {
-            Capsule()
-                .fill(.secondary.opacity(0.55))
-                .frame(width: 34, height: 4)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            Image(systemName: height == .expanded ? "chevron.down" : "chevron.up")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .novaHitTarget()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

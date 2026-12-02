@@ -27,20 +27,20 @@ struct TransitNavigationView: View {
                 } else {
                     Image(systemName: "figure.walk")
                         .font(.title2.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(width: 40, height: 40)
-                        .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(snapshot.statusSummary)
                         .font(.headline.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .lineLimit(2)
                     if let headsign = leg.headsign, !headsign.isEmpty, leg.isTransitVehicle {
                         Text("Direction: \(headsign)")
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                 }
@@ -49,13 +49,14 @@ struct TransitNavigationView: View {
                 if let platform = leg.boardingStop.platform, !platform.isEmpty {
                     Text("Pl. \(platform)")
                         .font(.caption.bold())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.18), in: Capsule())
+                        .background(NovaPalette.inset, in: Capsule())
                 }
             }
 
+            TransitTimeline(legs: [leg])
             HStack(spacing: 12) {
                 if leg.isTransitVehicle {
                     Label("\(snapshot.remainingStops) stops left", systemImage: "mappin.and.ellipse")
@@ -68,14 +69,15 @@ struct TransitNavigationView: View {
                 Spacer(minLength: 0)
                 if snapshot.isEstimatedPosition {
                     Label("Estimated", systemImage: "clock")
-                        .foregroundStyle(.white.opacity(0.7))
-                } else if snapshot.isRealTimeSchedule {
+                        .foregroundStyle(.secondary)
+                }
+                if snapshot.isRealTimeSchedule {
                     Label("Live", systemImage: "dot.radiowaves.left.and.right")
                         .foregroundStyle(NovaPalette.positive)
-                }
+                } else { Text("Scheduled") }
             }
             .font(.caption.weight(.medium))
-            .foregroundStyle(.white.opacity(0.85))
+            .foregroundStyle(.secondary)
 
             if let next = snapshot.nextLeg {
                 HStack(spacing: 6) {
@@ -84,25 +86,60 @@ struct TransitNavigationView: View {
                     Text("Next: \(next.isTransitVehicle ? (next.shortName ?? next.kind.title) : next.alightStop.name)")
                         .font(.caption.weight(.semibold))
                     Spacer(minLength: 0)
+                }
+            }
+            if snapshot.activeLegIndex > 0 || snapshot.nextLeg != nil {
+                HStack {
                     Button { onStep(false) } label: {
-                        Image(systemName: "chevron.left").frame(width: 28, height: 28)
+                        Image(systemName: "chevron.left").novaHitTarget()
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Previous leg")
                     .disabled(snapshot.activeLegIndex == 0)
                     Button { onStep(true) } label: {
-                        Image(systemName: "chevron.right").frame(width: 28, height: 28)
+                        Image(systemName: "chevron.right").novaHitTarget()
                     }
+                    .accessibilityLabel("Next leg")
+                    .disabled(snapshot.nextLeg == nil)
                     .buttonStyle(.plain)
                 }
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(.primary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(NovaPalette.guidanceSecondaryFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
         }
         .padding(14)
-        .background(NovaPalette.guidanceFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .novaSurface(radius: NovaLayout.radius)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("transitNavigationCard")
+    }
+}
+
+struct TransitTimeline: View {
+    let legs: [TransitLegDetails]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(legs) { leg in
+                let color = leg.colorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? .secondary
+                HStack(spacing: 10) {
+                    Capsule().fill(color).frame(width: 3)
+                    VStack(alignment: .leading, spacing: 4) {
+                        stop(leg.boardingStop.name, time: leg.start)
+                        stop(leg.alightStop.name, time: leg.end)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func stop(_ name: String, time: Date) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(name).font(.subheadline)
+            Spacer(minLength: 8)
+            Text(time, style: .time).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }
     }
 }

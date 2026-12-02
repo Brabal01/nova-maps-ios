@@ -9,6 +9,7 @@ enum NovaPalette {
     static let panel = Color(uiColor: .secondarySystemGroupedBackground)
     static let card = Color(uiColor: .systemBackground)
     static let inset = Color(uiColor: .tertiarySystemFill)
+    static let signFill = Color(red: 0.06, green: 0.34, blue: 0.25)
     static let route = UIColor.systemBlue
     static let alternative = UIColor.systemGray
     static let traveled = UIColor { traits in
@@ -18,8 +19,8 @@ enum NovaPalette {
     // Apple Maps–inspired vibrant green GO / Start action with crisp white contrast.
     static let startFill = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.16, green: 0.72, blue: 0.34, alpha: 1)
-            : UIColor(red: 0.15, green: 0.74, blue: 0.35, alpha: 1)
+            ? UIColor(red: 0.16, green: 0.49, blue: 0.32, alpha: 1)
+            : UIColor(red: 0.15, green: 0.45, blue: 0.30, alpha: 1)
     })
 
     // High-contrast dark maneuver HUD inspired by Apple Maps.
@@ -46,9 +47,9 @@ extension PlaceCategory {
 enum NovaLayout {
     static let tap: CGFloat = 44
     static let gutter: CGFloat = 16
-    static let spacing: CGFloat = 10
+    static let spacing: CGFloat = 12
     static let radius: CGFloat = 14
-    static let panelRadius: CGFloat = 28
+    static let panelRadius: CGFloat = 20
 }
 
 enum NovaNoticeTone {
@@ -132,5 +133,22 @@ struct NovaIconButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(title))
+    }
+}
+
+/// A tall instruction or accessibility font can scroll without reserving that height for a short message.
+struct NovaFittingPanel<Content: View>: View {
+    let maximumHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(contentHeight ?? maximumHeight, maximumHeight))
     }
 }

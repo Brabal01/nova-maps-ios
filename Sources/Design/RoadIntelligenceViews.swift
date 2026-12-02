@@ -38,7 +38,7 @@ struct RoadContextView: View {
 
     private var hasDetails: Bool {
         options.showRoadName && info.roadName != nil || options.showStructures && info.structure != nil ||
-            options.showLimit && info.limit?.numeric != nil || options.warnOverspeed && info.overspeed ||
+
             options.showToll && info.toll || options.upcomingLimit && info.upcoming != nil ||
             camera != nil || average != nil
     }
@@ -81,7 +81,7 @@ struct RoadContextView: View {
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
             .frame(maxWidth: 210, alignment: .leading)
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: false, vertical: true)
             .novaSurface(radius: 12)
         }
     }

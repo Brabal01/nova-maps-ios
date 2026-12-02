@@ -79,13 +79,39 @@ enum InterfaceFixtures {
 
         private func route(_ request: LegRequest, through bend: GeoPoint, title: String,
                            duration: TimeInterval) -> LegOption {
-            let first = RouteManeuver(instruction: "Follow the fixture route.", notice: nil,
+            var first = RouteManeuver(instruction: "Follow the fixture route.", notice: nil,
                                       distance: request.start.distance(to: bend), geometry: [request.start, bend])
-            let next = RouteManeuver(instruction: "Continue to the fixture destination.", notice: nil,
+            var next = RouteManeuver(instruction: "Continue to the fixture destination.", notice: nil,
                                      distance: bend.distance(to: request.end), geometry: [bend, request.end])
-            return LegOption(name: title, distance: first.distance + next.distance, duration: duration,
+            if request.mode == .driving && ProcessInfo.processInfo.arguments.contains("--nova-uitest-signs") {
+                first.structuredKind = .roundaboutEnter
+                first.maneuverPoint = bend
+                next.maneuverPoint = request.end
+                first.exitNumber = 2
+                first.signpost = RouteSignpost(exitNumber: nil, branchNames: [], towardNames: ["Fixture Centrum"], roadNumbers: ["F2"])
+                first.lanes = LaneGuidance(lanesInTravelOrder: [.init(allowed: [.left], recommended: false),
+                                                                .init(allowed: [.straight], recommended: true)],
+                                           approachBearingDegrees: nil, appliesBeforeMeters: 500, source: "fixture", confidence: 1)
+            }
+            var option = LegOption(name: title, distance: first.distance + next.distance, duration: duration,
                              geometry: [request.start, bend, request.end], steps: [first, next],
                              notices: [], tolls: .unavailable, highways: .unavailable)
+            if request.mode == .transit {
+                let start = Date(), end = start.addingTimeInterval(duration)
+                let board = TransitStop(id: "fixture-board", name: "Fixture Park", point: request.start,
+                                        scheduledArrival: nil, arrival: nil, scheduledDeparture: start,
+                                        departure: nil, platform: "2")
+                let alight = TransitStop(id: "fixture-alight", name: "Fixture Station", point: request.end,
+                                         scheduledArrival: end, arrival: nil, scheduledDeparture: nil,
+                                         departure: nil, platform: nil)
+                option.transitLegs = [TransitLegDetails(kind: .tram, lineName: "Fixture Tram", shortName: "T2",
+                                                        headsign: alight.name, agencyName: nil, colorHex: "175E81",
+                                                        textColorHex: "FFFFFF", boardingStop: board, alightStop: alight,
+                                                        intermediateStops: [], scheduledStart: start, start: start,
+                                                        scheduledEnd: end, end: end, distance: option.distance,
+                                                        duration: duration, isRealTime: false, geometry: option.geometry)]
+            }
+            return option
         }
     }
 }

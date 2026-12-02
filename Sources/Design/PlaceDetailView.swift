@@ -34,6 +34,7 @@ struct PlaceDetailView: View {
                 HStack(spacing: 10) { actions }
                 VStack(alignment: .leading, spacing: 5) { actions }
             }
+            Divider()
             imageryContent
             DisclosureGroup("Place information") { information }
                 .font(.subheadline.weight(.semibold))
@@ -63,7 +64,7 @@ struct PlaceDetailView: View {
     private var heading: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(selection.title)
-                .font(.title.weight(.bold))
+                .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("placeTitle")
             if let category = selection.item.flatMap({ item in
@@ -93,7 +94,8 @@ struct PlaceDetailView: View {
         Button(action: onRoute) {
             Label("Directions", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 .font(.body.weight(.semibold))
-                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 8)
                 .novaHitTarget()
         }
         .buttonStyle(.borderedProminent)
@@ -146,7 +148,7 @@ struct PlaceDetailView: View {
                 Button("Look Around", systemImage: "binoculars") { sheet = .lookAround }.novaHitTarget()
             }
         case .noCoverage:
-            Text("No Look Around coverage here").font(.footnote).foregroundStyle(.secondary)
+            EmptyView()
         case .failed:
             Text("Look Around is unavailable").font(.footnote).foregroundStyle(.secondary)
         }

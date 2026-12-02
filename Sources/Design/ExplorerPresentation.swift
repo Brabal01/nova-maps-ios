@@ -18,12 +18,13 @@ enum AppUIState: Hashable {
     case cyclingNavigation
     case transitNavigation
     case freeDrive
+    case settings, layers, savedPlaces, transitPlanning
 
     var showsExplorerMapControls: Bool {
         switch self {
-        case .browse, .searchResults, .placeDetail, .routePlanning, .routeAlternatives:
+        case .transitPlanning, .browse, .searchResults, .placeDetail, .routePlanning, .routeAlternatives:
             return true
-        case .searchActive, .measurement, .drivingNavigation, .walkingNavigation, .cyclingNavigation, .transitNavigation, .freeDrive:
+        case .settings, .layers, .savedPlaces, .searchActive, .measurement, .drivingNavigation, .walkingNavigation, .cyclingNavigation, .transitNavigation, .freeDrive:
             return false
         }
     }
@@ -53,8 +54,15 @@ struct ExplorerPresentation: Equatable {
         context == .search || context == .place && placeReturn == .search
     }
 
-    func resolvedState(searchFocused: Bool, routeOpen: Bool, hasSelectedRoute: Bool) -> AppUIState {
+    func resolvedState(searchFocused: Bool, routeOpen: Bool, hasSelectedRoute: Bool, transit: Bool = false) -> AppUIState {
+        switch sheet {
+        case .settings: return .settings
+        case .layers: return .layers
+        case .savedPlaces: return .savedPlaces
+        case nil: break
+        }
         if routeOpen {
+            if transit { return .transitPlanning }
             return hasSelectedRoute ? .routeAlternatives : .routePlanning
         }
         switch context {

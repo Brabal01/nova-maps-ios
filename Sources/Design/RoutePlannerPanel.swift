@@ -44,13 +44,11 @@ struct RoutePlannerPanel: View {
                     session.addAlongRoute(RouteWaypoint(place: place.place), onLeg: place.proximity.legIndex)
                 }
             } else if session.selected != nil && !flow.showsDraft {
-                modePicker
                 RoutePreviewContents(flow: flow, units: units, showMap: showMap, startNavigation: startNavigation)
             } else {
                 if session.selected != nil {
                     Button("Route preview", systemImage: "map") { flow.showsDraft = false }.novaHitTarget()
                 }
-                modePicker
                 waypoints
                 preferenceBar
                 if scheduleChoice != .now, let date = session.draft.schedule.date {
@@ -68,33 +66,6 @@ struct RoutePlannerPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var modePicker: some View {
-        HStack(spacing: 4) {
-            ForEach(RouteMode.supported, id: \.self) { mode in
-                let selected = session.draft.mode == mode
-                Button {
-                    session.setMode(mode)
-                } label: {
-                    Image(systemName: mode.symbol)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .background(selected ? NovaPalette.card : Color.clear, in: Capsule())
-                        .shadow(color: selected ? .black.opacity(0.08) : .clear, radius: 3, y: 1)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(mode.title))
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .accessibilityIdentifier("routeMode.\(mode.rawValue)")
-            }
-        }
-        .padding(4)
-        .background(NovaPalette.inset, in: Capsule())
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("routeTravelMode")
     }
 
     private var preferenceBar: some View {
@@ -277,7 +248,7 @@ struct RoutePlannerPanel: View {
                 .font(.subheadline)
             calculateButton("Try again")
         case .loading:
-            ProgressView("Calculating with Apple Maps")
+            ProgressView("Calculating route")
             Button("Cancel calculation", role: .cancel) { session.cancel() }
                 .frame(minHeight: 44)
         case let .partial(failure), let .legFailed(failure):
@@ -334,4 +305,36 @@ private extension RoutingIssue {
         case .unsupportedMode: "This mode is unavailable on this version of iOS."
         }
     }
+}
+
+@MainActor
+struct RouteTravelModes: View {
+    let session: RoutePlanningSession
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(RouteMode.supported, id: \.self) { mode in
+                let selected = session.draft.mode == mode
+                Button {
+                    session.setMode(mode)
+                } label: {
+                    Image(systemName: mode.symbol)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? Color.white : Color.secondary)
+                        .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
+                        .background(selected ? NovaPalette.accent : Color.clear, in: Capsule())
+                        .shadow(color: selected ? .black.opacity(0.08) : .clear, radius: 3, y: 1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(mode.title))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("routeMode.\(mode.rawValue)")
+            }
+        }
+        .padding(4)
+        .background(NovaPalette.inset, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("routeTravelMode")
+    }
+
 }

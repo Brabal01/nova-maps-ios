@@ -31,17 +31,35 @@ struct NavigationScreen: View {
     @State private var simulator = NavigationSimulation()
     #endif
 
+    private var uiState: AppUIState {
+        guard session.guided else { return .freeDrive }
+        switch session.mode {
+        case .driving: return .drivingNavigation
+        case .walking: return .walkingNavigation
+        case .cycling: return .cyclingNavigation
+        case .transit: return .transitNavigation
+        }
+    }
+
     var body: some View {
-        MapCanvas(engine: map, settings: mapSettings, showLocation: false,
-                  planningRoute: false, selectingRoutePoint: false, routeContent: drawingWithRoadMarker, routeCamera: fit,
-                  awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in }, onFeature: { _ in },
-                  onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
-                  navigationActive: true, forceTraffic: session.guided, navigationFrame: cameraFrame, onNavigationGesture: gesture)
-            .ignoresSafeArea(.container, edges: .horizontal)
-            .overlay(alignment: .bottomTrailing) { mapControls.padding(.trailing, 14).padding(.bottom, 28) }
-            .overlay(alignment: .bottomLeading) { speedIndicator.padding(.leading, 14).padding(.bottom, 28) }
-            .safeAreaInset(edge: .top, spacing: 0) { topPanel }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
+        GeometryReader { proxy in
+            let sidePanel = proxy.size.width >= 580 && proxy.size.width > proxy.size.height
+            let layout = sidePanel ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                if !sidePanel {
+                    NovaFittingPanel(maximumHeight: proxy.size.height * 0.34) { topPanel }
+                }
+                navigationMap
+                if sidePanel {
+                    ScrollView {
+                        VStack(spacing: 8) { topPanel; bottomPanel }
+                    }
+                    .frame(width: min(proxy.size.width * 0.42, 380))
+                } else {
+                    NovaFittingPanel(maximumHeight: proxy.size.height * 0.35) { bottomPanel }
+                }
+            }
+        }
             .onAppear {
                 pitch = session.mode == .driving && session.settings.value.startsIn3D
                 camera = .following
@@ -89,6 +107,25 @@ struct NavigationScreen: View {
             #endif
     }
 
+    private var navigationMap: some View {
+        MapCanvas(engine: map, settings: mapSettings, showLocation: false,
+                  planningRoute: false, selectingRoutePoint: false, routeContent: drawingWithRoadMarker, routeCamera: fit,
+                  awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in }, onFeature: { _ in },
+                  onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
+                  navigationActive: true, forceTraffic: session.guided, navigationFrame: cameraFrame, onNavigationGesture: gesture)
+            .ignoresSafeArea(.container, edges: .horizontal)
+            .overlay(alignment: .bottom) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    speedIndicator
+                    Spacer(minLength: 0)
+                    mapControls
+                }
+                .padding(.horizontal, NovaLayout.gutter)
+                .padding(.bottom, 28)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     private var drawingWithRoadMarker: RouteMapContent {
         var content = drawing
         if session.roadOptions.showCameraMarkers, let camera = session.road.details?.camera,
@@ -115,7 +152,6 @@ struct NavigationScreen: View {
                                      mode: session.mode)
     }
 
-
     private var topPanel: some View {
         VStack(alignment: .leading, spacing: 5) {
             if session.simulated {
@@ -127,6 +163,8 @@ struct NavigationScreen: View {
                     TransitNavigationView(snapshot: transit, locale: locale) { forward in
                         session.stepTransitLeg(forward: forward)
                     }
+                } else if uiState == .walkingNavigation || uiState == .cyclingNavigation {
+                    activeTravelInstruction
                 } else {
                     instructionPanel
                 }
@@ -144,17 +182,38 @@ struct NavigationScreen: View {
         .padding(.bottom, 6)
     }
 
+    private var activeTravelInstruction: some View {
+        let walking = uiState == .walkingNavigation
+        let tint = walking ? NovaPalette.accent : Color.teal
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(session.mode.title, systemImage: session.mode.symbol)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(tint)
+                Spacer()
+                if session.validInstructions, let distance = session.progress?.maneuverDistance {
+                    Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
+                        .font(.headline.monospacedDigit())
+                }
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: instructionIcon).font(.title2.bold()).foregroundStyle(tint)
+                if session.validInstructions, let current = session.progress?.current {
+                    Text(current.presentationInstruction).font(.headline)
+                        .accessibilityIdentifier("navigationCurrentManeuver.\(current.kind.rawValue)")
+                } else { Text(stateLabel).font(.headline) }
+            }
+            if let message = session.message { Text(message.label).font(.footnote) }
+            if offline { Label("No internet connection", systemImage: "wifi.slash").font(.footnote) }
+        }
+        .padding(12)
+        .novaSurface(radius: NovaLayout.radius)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("navigationInstruction")
+    }
+
     private var instructionPanel: some View {
         let showsDarkHUD = session.validInstructions
         return VStack(spacing: 0) {
-            // Lane guidance strip at top of HUD (driving only, disappears automatically after maneuver).
-            if session.mode == .driving, let lanes = session.progress?.activeLanes {
-                laneStrip(lanes)
-                    .padding(.horizontal, 14)
-                    .padding(.top, 10)
-                    .padding(.bottom, 4)
-            }
-
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: instructionIcon)
                     .font(.system(size: 28, weight: .bold))
@@ -198,7 +257,7 @@ struct NavigationScreen: View {
                             }
                             Text(step.presentationInstruction)
                                 .font(.title3.weight(.semibold))
-                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                         }
                     } else {
@@ -226,6 +285,20 @@ struct NavigationScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(14)
+
+            if showsDarkHUD, uiState.showsDrivingHUD, let step = session.progress?.current {
+                if let destination = step.signpost?.primaryLabel {
+                    Label(destination, systemImage: instructionIcon)
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(NovaPalette.signFill)
+                }
+                if let lanes = session.progress?.activeLanes {
+                    ScrollView(.horizontal, showsIndicators: false) { laneStrip(lanes) }
+                        .padding(.horizontal, 12).padding(.bottom, 8)
+                }
+            }
 
             if showsDarkHUD, let next = session.progress?.following,
                let current = session.progress?.current, next.offset - current.offset <= 500 {
@@ -256,7 +329,7 @@ struct NavigationScreen: View {
         .background(showsDarkHUD ? NovaPalette.guidanceFill : NovaPalette.panel)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("navigationInstruction")
     }
 
@@ -267,9 +340,12 @@ struct NavigationScreen: View {
                     ForEach(lane.allowed, id: \.self) { direction in
                         Image(systemName: laneIcon(direction))
                             .font(.title3.weight(.bold))
-                            .foregroundStyle(lane.recommended ? Color.white : Color.white.opacity(0.32))
+                            .foregroundStyle(lane.recommended ? Color.white : Color.white.opacity(0.5))
                     }
                 }
+                .padding(4)
+                .background(lane.recommended ? Color.white.opacity(0.2) : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 5))
             }
         }
         .frame(maxWidth: .infinity)
@@ -289,9 +365,10 @@ struct NavigationScreen: View {
     }
 
     private func liveDiagnosticsBar(_ progress: NavigationProgress) -> some View {
-        let conf = Int((progress.matchConfidence * 100).rounded())
-        let dist = progress.distanceFromRoute.isFinite ? "\(Int(progress.distanceFromRoute.rounded()))m" : "–"
-        return Text("\(session.activeProvider.shortName) · \(progress.offRouteState.rawValue) · conf \(conf)% · d=\(dist) · off=\(Int(progress.offset))m")
+        func number(_ value: Double) -> String {
+            value.isFinite ? value.formatted(.number.precision(.fractionLength(0))) : "–"
+        }
+        return Text(verbatim: "\(session.activeProvider.shortName) · \(progress.offRouteState.rawValue) · \(number(progress.matchConfidence * 100))% · \(number(progress.distanceFromRoute)) m · \(number(progress.offset)) m")
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
@@ -336,7 +413,6 @@ struct NavigationScreen: View {
         case .freeDrive: return "Free Drive"
         }
     }
-
 
     private var bottomPanel: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -510,16 +586,15 @@ struct NavigationScreen: View {
         .accessibilityIdentifier("navigationOptions")
     }
 
-
     private var mapControls: some View {
-        VStack(spacing: 1) {
-            if session.mode == .walking, let frame = session.frame {
+        HStack(spacing: 0) {
+            if session.mode == .walking, let frame = session.frame, frame.heading.isFinite, abs(frame.heading) > 8 {
                 Image(systemName: "location.north.circle")
                     .rotationEffect(.degrees(-frame.heading))
                     .foregroundStyle(.secondary)
                     .novaHitTarget()
                     .accessibilityLabel("Compass heading")
-                    .accessibilityValue(Text(verbatim: "\(Int(frame.heading.rounded()) % 360)°"))
+                    .accessibilityValue(Text(verbatim: "\(Int(frame.heading.truncatingRemainder(dividingBy: 360).rounded()) % 360)°"))
             }
             Button(pitch ? "2D" : "3D") { pitch.toggle() }
                 .font(.caption.bold())
@@ -541,7 +616,7 @@ struct NavigationScreen: View {
 
     @ViewBuilder
     private var speedIndicator: some View {
-        if session.mode == .driving, session.state != .arrived {
+        if uiState.showsRoadIntelligenceOverlays, session.state != .arrived {
             let speed = session.state == .gpsUnavailable ? nil : session.frame?.speed
             VStack(alignment: .leading, spacing: 5) {
                 if let road = session.road.details {
