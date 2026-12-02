@@ -25,6 +25,10 @@ struct MapCanvas: UIViewRepresentable {
     var forceTraffic = true
     var navigationFrame: NavigationCameraFrame?
     var onNavigationGesture: ((Bool) -> Void)?
+    var topOverlayInset: CGFloat = 0
+    var bottomOverlayInset: CGFloat = 0
+    var activeProvider: RoutingProviderKind? = nil
+    var onRenderDiagnostics: ((RouteRenderDiagnostics) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -76,21 +80,36 @@ struct MapCanvas: UIViewRepresentable {
 
         let pitched = navigationFrame?.pitch ?? engine.isPitched
         let terrain = settings.terrain || pitched
-        if coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain {
+        let muted = settings.mutedMap || navigationActive
+        let pois = settings.showPOIs
+        let configChanged = coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain ||
+            coordinator.lastPOIs != pois || coordinator.lastMuted != muted
+        if configChanged {
             coordinator.lastStyle = settings.style
             coordinator.lastTerrain = terrain
+            coordinator.lastPOIs = pois
+            coordinator.lastMuted = muted
             let elevation: MKMapConfiguration.ElevationStyle = terrain ? .realistic : .flat
+            let poiFilter: MKPointOfInterestFilter = pois ? .includingAll : .excludingAll
             switch settings.style {
             case .standard:
-                let configuration = MKStandardMapConfiguration(elevationStyle: elevation)
-                configuration.pointOfInterestFilter = .includingAll
+                let emphasis: MKStandardMapConfiguration.EmphasisStyle = muted ? .muted : .default
+                let configuration = MKStandardMapConfiguration(elevationStyle: elevation, emphasisStyle: emphasis)
+                configuration.pointOfInterestFilter = poiFilter
                 map.preferredConfiguration = configuration
-            case .satellite: map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: elevation)
+            case .satellite:
+                map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: elevation)
             case .hybrid:
                 let configuration = MKHybridMapConfiguration(elevationStyle: elevation)
-                configuration.pointOfInterestFilter = .includingAll
+                configuration.pointOfInterestFilter = poiFilter
                 map.preferredConfiguration = configuration
             }
+        }
+        let targetMargins = UIEdgeInsets(top: max(0, topOverlayInset), left: 0,
+                                         bottom: max(0, bottomOverlayInset), right: 0)
+        if abs(map.layoutMargins.top - targetMargins.top) > 1 ||
+            abs(map.layoutMargins.bottom - targetMargins.bottom) > 1 {
+            map.layoutMargins = targetMargins
         }
         let traffic = navigationActive && forceTraffic || settings.traffic
         if map.showsTraffic != traffic { map.showsTraffic = traffic }
@@ -125,7 +144,21 @@ struct MapCanvas: UIViewRepresentable {
                                          selected: searchSelection ? engine.selection?.searchResultID : nil)
         coordinator.updateSelection(on: map, selection: navigationActive || planningRoute || searchSelection ? nil : engine.selection,
                                     origin: navigationActive ? nil : engine.measurementOrigin)
-        coordinator.routeOverlays.update(on: map, content: routeContent)
+        coordinator.routeOverlays.update(on: map, content: routeContent, mapStyle: settings.style, provider: activeProvider)
+        if configChanged {
+            coordinator.routeOverlays.verifySynchronization(on: map)
+        }
+        let summary = coordinator.routeOverlays.overlayAccessibilitySummary
+        if map.accessibilityValue != summary {
+            map.accessibilityValue = summary
+        }
+        if let onRenderDiagnostics {
+            let snapshot = coordinator.routeOverlays.diagnostics
+            if coordinator.lastReportedDiagnostics != snapshot {
+                coordinator.lastReportedDiagnostics = snapshot
+                Task { @MainActor in onRenderDiagnostics(snapshot) }
+            }
+        }
         coordinator.updateRouteCamera(on: map, request: routeCamera)
         coordinator.navigationCamera.update(on: map, frame: navigationFrame)
     }
@@ -135,7 +168,10 @@ struct MapCanvas: UIViewRepresentable {
         var parent: MapCanvas
         var lastStyle: MapStyle?
         var lastTerrain: Bool?
+        var lastPOIs: Bool?
+        var lastMuted: Bool?
         var lastCommand: UUID?
+        var lastReportedDiagnostics: RouteRenderDiagnostics?
         var routeTap: UITapGestureRecognizer?
         let routeOverlays = RouteOverlayManager()
         let searchMarkers = SearchMapMarkers()
@@ -271,9 +307,15 @@ struct MapCanvas: UIViewRepresentable {
                 return
             }
             if let marker = annotation as? RouteMarkerAnnotation {
-                if case let .nearby(id) = marker.descriptor.kind {
+                switch marker.descriptor.kind {
+                case let .nearby(id):
                     mapView.deselectAnnotation(marker, animated: false)
                     parent.onRoutePlaceTap(id)
+                case let .routeBubble(routeID, _, _, _):
+                    mapView.deselectAnnotation(marker, animated: false)
+                    parent.onRouteTap(routeID)
+                default:
+                    break
                 }
                 return
             }

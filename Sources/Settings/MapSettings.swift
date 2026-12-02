@@ -82,6 +82,8 @@ final class MapSettings {
     var style: MapStyle { didSet { defaults.set(style.rawValue, forKey: "map.style") } }
     var traffic: Bool { didSet { defaults.set(traffic, forKey: "map.traffic") } }
     var terrain: Bool { didSet { defaults.set(terrain, forKey: "map.terrain") } }
+    var showPOIs: Bool { didSet { defaults.set(showPOIs, forKey: "map.pois") } }
+    var mutedMap: Bool { didSet { defaults.set(mutedMap, forKey: "map.muted") } }
     var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "map.appearance") } }
     var units: DistanceUnits { didSet { defaults.set(units.rawValue, forKey: "map.units") } }
     var haptics: Bool { didSet { defaults.set(haptics, forKey: "map.haptics") } }
@@ -91,6 +93,8 @@ final class MapSettings {
         style = defaults.string(forKey: "map.style").flatMap(MapStyle.init(rawValue:)) ?? .standard
         traffic = defaults.object(forKey: "map.traffic") as? Bool ?? false
         terrain = defaults.object(forKey: "map.terrain") as? Bool ?? true
+        showPOIs = defaults.object(forKey: "map.pois") as? Bool ?? true
+        mutedMap = defaults.object(forKey: "map.muted") as? Bool ?? false
         appearance = defaults.string(forKey: "map.appearance").flatMap(Appearance.init(rawValue:)) ?? .system
         units = defaults.string(forKey: "map.units").flatMap(DistanceUnits.init(rawValue:)) ?? .system
         haptics = defaults.object(forKey: "map.haptics") as? Bool ?? true

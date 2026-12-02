@@ -43,6 +43,13 @@ final class NavigationEventLog {
     }
     var showLiveOverlay = false
     private(set) var entries: [Entry] = []
+    private(set) var renderDiagnostics = RouteRenderDiagnostics()
+
+    func recordRenderDiagnostics(_ snapshot: RouteRenderDiagnostics) {
+        if renderDiagnostics != snapshot {
+            renderDiagnostics = snapshot
+        }
+    }
 
     func note(state: NavigationState, progress: NavigationProgress?, accuracy: Double? = nil,
               event: String? = nil, provider: RoutingProviderKind? = nil, routeID: UUID? = nil) {
@@ -85,12 +92,14 @@ final class NavigationEventLog {
             let version: String
             let build: String
             let anonymized: Bool
+            let routeRendering: RouteRenderDiagnostics
             let events: [Entry]
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(Report(version: version, build: build, anonymized: true, events: entries))
+        return try encoder.encode(Report(version: version, build: build, anonymized: true,
+                                         routeRendering: renderDiagnostics, events: entries))
     }
 }
