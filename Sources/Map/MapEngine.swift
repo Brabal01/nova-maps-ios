@@ -35,7 +35,7 @@ struct MapSelection: Identifiable {
 final class MapEngine {
     struct CameraCommand {
         enum Action {
-            case north, focus(GeoPoint), pitch(Bool)
+            case north, focus(GeoPoint), pitch(Bool), viewport(MKCoordinateRegion)
         }
         let id = UUID()
         let action: Action
@@ -90,6 +90,11 @@ final class MapEngine {
     }
 
     func stopFocusingSelection() { followsSelection = false }
+
+    func restoreViewport(_ region: MKCoordinateRegion) {
+        tracking = .off
+        command = CameraCommand(action: .viewport(region))
+    }
 
     func reframeSelection() {
         guard followsSelection, let selection else { return }

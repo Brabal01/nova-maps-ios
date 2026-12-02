@@ -6,6 +6,7 @@
 | V2 Route Planning | Modular route requests, alternatives, intermediate stops, ETA, route fitting and search along route | Cover automotive and walking first. Verify provider support per mode and option |
 | V3 Navigation | Driving and walking guidance, voice, background location, recovery, rerouting, camera, basic Free Drive and parking | Test real automotive and pedestrian trips with supervised device use |
 | V3.1 UI and UX | Map-first explorer, contextual panels, search markers, route preview, guidance surfaces and accessibility | Verify on the iPhone simulator and record physical checks separately |
+| V3.2 Map search and guidance UI | Confirmed search with automatic fit, contextual area refresh, category markers, compact panels and a clearer guidance hierarchy | Review the actual simulator frames and confirm live device acceptance separately |
 | V4 Road data | Verified speed limits and overspeed warnings, lane guidance, signs, signals, stop signs, rail crossings and roundabout exits | Verify data licenses, coverage, freshness and directed segment matching |
 | V5 Driving and parking | Advanced Free Drive and parking assistance | Validate nearby road identity and parking data before making claims |
 | V6 Place search | Google Places search, Apple/Google switch, reviews, photos and hours | Validate EEA rules, Places UI Kit, attribution and costs |

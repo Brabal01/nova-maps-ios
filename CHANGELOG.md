@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2 Map search and guidance rebuild
+
+- Confirming a search lowers the sheet, stops location following, displays the resolved places and fits the map to the result distribution. A scoped refresh retains the old batch until a new response is available.
+- Added category-colored icons, structured short addresses, selected pins, an adaptive edge-connected sheet and a compact area search control.
+- Redesigned place actions, the route preview, instruction and speed displays, Free Drive and Settings. Existing route and guidance engines remain the live sources.
+- Added the restaurant journey with Debug fixtures, a live Apple MapKit probe, an area refresh regression and light and dark simulator captures.
+
 ## 1.2.1 Map-first interface
 
 - Added a compact standard explorer, task-specific panel heights, map-linked search results, a clearer place card and a dedicated measurement context.

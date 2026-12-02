@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-SCREENSHOT = re.compile(r"V31-(\d{2}-[a-z0-9-]+)")
+SCREENSHOT = re.compile(r"V32-(\d{2}-[a-z0-9-]+)")
 BUILD = Path("build")
 BUNDLES = {
     "standard": "NovaMapsTests",

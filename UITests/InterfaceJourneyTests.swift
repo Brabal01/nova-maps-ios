@@ -9,42 +9,63 @@ final class InterfaceJourneyTests: XCTestCase {
         capture("01-explorer")
         search.tap()
         XCTAssertTrue(app.buttons["cancelPlaceSearch"].waitForExistence(timeout: 5))
+        XCTAssertFalse(markers(in: app).firstMatch.exists)
         capture("02-search")
-        search.typeText("Olomouc\n")
+        search.typeText("Restaurace\n")
+
         let results = app.buttons.matching(identifier: "searchResultRow")
         XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
-        XCTAssertEqual(results.count, 3)
-        capture("03-search-results")
-
-        app.buttons["showSearchResultsOnMap"].tap()
-        let marker = app.descendants(matching: .any).matching(identifier: "searchPlaceMarker").firstMatch
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
+        let marker = markers(in: app).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 8))
+        XCTAssertTrue(marker.isHittable)
+        capture("03-search-results")
+        app.buttons["panelHandle"].tap()
+        app.buttons["panelHandle"].tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        capture("17-results-on-map")
+        app.buttons["panelHandle"].tap()
+
         marker.tap()
         let place = app.staticTexts["placeTitle"]
         XCTAssertTrue(place.waitForExistence(timeout: 5))
-        XCTAssertTrue(place.label.hasPrefix("Fixture "))
+        let selectedName = place.label
+        XCTAssertTrue(selectedName.hasPrefix("Fixture "))
+        capture("19-selected-place")
+        app.buttons["panelHandle"].tap()
         capture("04-place-detail")
         app.buttons["closePlaceDetail"].tap()
         XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(search.value as? String, "Olomouc")
-        app.buttons["cancelPlaceSearch"].tap()
-        XCTAssertFalse(marker.exists)
+        XCTAssertEqual(search.value as? String, "Restaurace")
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
+        XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["panelHandle"].tap()
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Expanded")
+        XCTAssertEqual(results.count, 3)
+        capture("18-expanded-results")
 
-        app.buttons["openRoutePlanner"].tap()
-        enterWaypoint("49.5903, 17.2460", id: "routeStart", in: app)
-        enterWaypoint("49.5983, 17.2591", id: "routeDestination", in: app)
-        capture("05-driving-planner")
-        let calculate = app.buttons["calculateRoute"]
-        reveal(calculate, in: app)
-        calculate.tap()
+        let selectedRow = results.matching(NSPredicate(format: "label CONTAINS %@", selectedName)).firstMatch
+        reveal(selectedRow, in: app)
+        selectedRow.tap()
+        let directions = app.buttons["directionsForPlace"]
+        XCTAssertTrue(directions.waitForExistence(timeout: 5))
+        directions.tap()
         let alternatives = app.buttons.matching(identifier: "routeAlternative")
         XCTAssertTrue(alternatives.firstMatch.waitForExistence(timeout: 8))
         XCTAssertEqual(alternatives.count, 2)
         let second = alternatives.element(boundBy: 1)
         reveal(second, in: app)
         second.tap()
-        XCTAssertTrue(app.buttons["startGuidance"].exists)
         capture("06-route-alternatives")
+        let start = app.buttons["startGuidance"]
+        if !start.isHittable { app.scrollViews["explorerPanelScroll"].firstMatch.swipeDown() }
+        XCTAssertTrue(start.isHittable)
+        start.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
+        capture("23-restaurant-to-guidance")
+        app.buttons["endNavigation"].tap()
 
         let steps = app.buttons["previewRouteSteps"]
         reveal(steps, in: app)
@@ -55,6 +76,7 @@ final class InterfaceJourneyTests: XCTestCase {
         let edit = app.buttons["editRouteDraft"]
         reveal(edit, in: app)
         edit.tap()
+        capture("05-driving-planner")
         let add = app.buttons["routeAddStop"]
         reveal(add, in: app)
         add.tap()
@@ -62,32 +84,83 @@ final class InterfaceJourneyTests: XCTestCase {
         capture("07-waypoint-editor")
         app.buttons["routeBack"].tap()
         app.buttons["closeRoutePlanner"].tap()
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        app.buttons["closePlaceDetail"].tap()
+        app.buttons["cancelPlaceSearch"].tap()
+        XCTAssertFalse(marker.exists)
+    }
+
+    @MainActor
+    func testAreaSearchKeepsResultsUntilExplicitRefresh() {
+        let app = launchNova(arguments: ["--nova-uitest-fixtures"])
+        submit("Restaurace", in: app)
+        let rows = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        let area = app.buttons["mapAreaSearch"]
+        XCTAssertFalse(area.exists)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.36))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.31))
+        start.press(forDuration: 0.08, thenDragTo: end)
+        XCTAssertTrue(area.waitForExistence(timeout: 7))
+        XCTAssertTrue(rows.firstMatch.label.contains("Fixture Bistro"))
+        capture("20-search-this-area")
+        area.tap()
+        let refreshed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Fixture Area Bistro")).firstMatch
+        XCTAssertTrue(refreshed.waitForExistence(timeout: 7))
+        XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "Fixture Bistro")).firstMatch.exists)
+        XCTAssertFalse(area.exists)
     }
 
     @MainActor
     func testSearchFailureCanReturnToCompactExplorer() {
         let app = launchNova(arguments: ["--nova-uitest-fixtures"])
-        let search = app.textFields["placeSearch"]
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("fixture-error\n")
+        submit("fixture-error", in: app)
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 7))
         app.buttons["cancelPlaceSearch"].tap()
         XCTAssertTrue(app.buttons["openFreeDrive"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Try again"].exists)
+        submit("fixture-empty", in: app)
+        XCTAssertTrue(app.staticTexts["No places found"].waitForExistence(timeout: 5))
+        XCTAssertFalse(markers(in: app).firstMatch.exists)
     }
 
     @MainActor
-    private func enterWaypoint(_ coordinate: String, id: String, in app: XCUIApplication) {
-        let button = app.buttons[id]
-        reveal(button, in: app)
-        button.tap()
-        let input = app.textFields["routeWaypointSearch"]
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
-        input.tap()
-        input.typeText(coordinate + "\n")
-        XCTAssertTrue(button.waitForExistence(timeout: 5))
+    func testDarkRestaurantSearch() {
+        let app = launchNova(arguments: ["--nova-uitest-fixtures", "-map.appearance", "dark"])
+        submit("Restaurace", in: app)
+        XCTAssertTrue(app.buttons.matching(identifier: "searchResultRow").firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 8))
+        capture("22-dark-restaurant-search")
+    }
+
+    @MainActor
+    func testLiveAppleRestaurantSearchWhenServiceResponds() throws {
+        let app = launchNova(arguments: ["--nova-uitest-apple-search"])
+        submit("Restaurace", in: app)
+        let row = app.buttons.matching(identifier: "searchResultRow").firstMatch
+        if !row.waitForExistence(timeout: 18) {
+            if app.buttons["Try again"].exists || app.staticTexts["No places found"].exists {
+                throw XCTSkip("Apple MapKit returned an empty or unavailable response in this simulator run.")
+            }
+            return XCTFail("Search did not reach a visible result, empty or error state.")
+        }
+        XCTAssertFalse(row.label.contains("Fixture"))
+        XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 8))
+        capture("21-live-apple-restaurant-search")
+    }
+
+    @MainActor
+    private func submit(_ value: String, in app: XCUIApplication) {
+        let field = app.textFields["placeSearch"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText(value + "\n")
+    }
+
+    @MainActor
+    private func markers(in app: XCUIApplication) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(identifier: "searchPlaceMarker")
     }
 }
 
@@ -103,7 +176,7 @@ extension XCTestCase {
     @MainActor
     func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        attachment.name = "V31-" + name
+        attachment.name = "V32-" + name
         attachment.lifetime = .keepAlways
         add(attachment)
     }

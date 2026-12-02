@@ -11,10 +11,10 @@ enum PanelHeight: Int, Equatable {
         }
     }
 
-    func contentHeight(in available: CGFloat, editing: Bool) -> CGFloat {
+    func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
         switch self {
         case .compact: 0
-        case .middle: min(available * 0.36, 290)
+        case .middle: results ? min(available * 0.245, 220) : min(available * 0.36, 290)
         case .expanded: min(available * (editing ? 0.62 : 0.53), 540)
         }
     }
@@ -87,7 +87,7 @@ struct MapControls: View {
                 Button("Follow compass heading", systemImage: "location.north.line") { onTracking(.compass) }
                 Button("Follow direction of travel", systemImage: "location.north.line.fill") { onTracking(.course) }
             } label: {
-                Image(systemName: "square.2.layers.3d").foregroundStyle(.primary).novaHitTarget()
+                Image(systemName: "square.3.layers.3d").foregroundStyle(.primary).novaHitTarget()
             }
             .accessibilityLabel("Map controls")
 
@@ -98,6 +98,6 @@ struct MapControls: View {
             .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
         }
         .font(.body.weight(.semibold))
-        .novaSurface(floatingControl: true, radius: 19)
+        .novaSurface(floatingControl: true, radius: 24)
     }
 }

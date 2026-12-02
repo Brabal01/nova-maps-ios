@@ -73,7 +73,7 @@ struct RouteWaypointEditor: View {
     @ViewBuilder
     private var results: some View {
         switch flow.search.state {
-        case .idle:
+        case .idle, .typing, .suggesting:
             ForEach(flow.search.suggestions) { suggestion in
                 Button {
                     focused = false

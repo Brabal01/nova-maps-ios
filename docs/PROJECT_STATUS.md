@@ -1,5 +1,21 @@
 # Project status
 
+## V3.2 Map search and guidance interface
+
+Nova Maps 1.2.2 build 5 is on [feature/v3-2-apple-ui](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-2-apple-ui). [Draft PR #4](https://github.com/Brabal01/nova-maps-ios/pull/4) targets the V3.1 branch from PR #3.
+
+V3.2 adds automatic search camera fitting, a compact result sheet, shared map and list selection, a viewport-based area action, category artwork from SF Symbols, shorter postal addresses, revised guidance and a larger speed readout. Closing a place detail restores the previous search viewport. [Visual direction](V3_2_VISUAL_DIRECTION.md) · [Design system](DESIGN_SYSTEM.md) · [Interface flow](UI_NAVIGATION_FLOW.md) · [UI audit](UI_UX_AUDIT.md)
+
+### V3.2 verification
+
+GitHub Actions built commit [`6c315d1a22ae04f41dbd2294d5064d61c632950b`](https://github.com/Brabal01/nova-maps-ios/commit/6c315d1a22ae04f41dbd2294d5064d61c632950b) with Xcode 27.2. All 45 unit tests and 13 UI tests passed on iPhone 17 with iOS 27.2. The explorer layout test also passed on iPhone 17e and iPhone 18 Pro Max. The live MapKit query `Restaurace` in Olomouc returned real places and visible annotations. A separate labeled fixture ran from the search through pin selection, place detail, an alternate route and Start with simulated guidance. [CI run](https://github.com/Brabal01/nova-maps-ios/actions/runs/46815638759) · [Diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/46815638759/artifacts/15572539695)
+
+CI exported 27 simulator frames covering the three sizes, portrait and landscape, light and dark exploration, the search and route journeys, guidance, Free Drive, measurement and settings. The final visual review confirmed category-colored restaurant clusters, a settled compact results panel and a separate area refresh action. [Screenshots](https://github.com/Brabal01/nova-maps-ios/actions/runs/46815638759/artifacts/15572784203)
+
+Both unsigned device configurations built successfully. The SideStore IPA has one app payload, an executable iPhoneOS arm64 Mach-O, minimum iOS 18.0, bundle ID `cz.novamaps.ios`, version 1.2.2 build 5, Czech and English localizations, a privacy manifest, location and audio background modes, and localized When In Use prompts. It has no embedded signature or profile and excludes Debug fixture entry points. The downloaded IPA matches the CI SHA-256 `876be645b70112c24b6c6d9dbc8cb98317a7d9d0e09c114610324fb81d762629`. [SideStore IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/46815638759/artifacts/15572199824)
+
+The physical SideStore installation, iOS 18 material fallback, device accessibility, real navigation with GPS and background audio, and energy profiling are pending. Apple data coverage and map tile loading depend on service availability and location. The Free Drive capture uses the simulator position and shows unavailable speed. V4 camera alerts are documented in the roadmap. [Device acceptance](../TESTING.md#v32-acceptance) · [Roadmap](../ROADMAP.md)
+
 ## V3.1 Map-first interface
 
 Nova Maps 1.2.1 build 4 is on [feature/v3-ui-ux-redesign](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-ui-ux-redesign). [Draft PR #3](https://github.com/Brabal01/nova-maps-ios/pull/3) targets the V3 branch from PR #2. V2 and V3 are both included in the branch ancestry.
@@ -62,6 +78,6 @@ The downloaded `NovaMaps-v1.2.0-SideStore.ipa` has one app payload, an executabl
 
 ## Device verification and future work
 
-Physical installation and coverage remain pending for all three milestones. V3 still requires real GPS and deviation tests, locked-screen and background delivery, Czech voice quality, Spotify and other audio, phone calls, Bluetooth, energy profiling and SideStore refresh. The guided V2 selection, stop edit and recovery flows have deterministic session checks. The new UI smoke uses Debug simulation for the panel, camera, voice settings and teardown. Live UI flows need the hardware checklist. See [TESTING.md](../TESTING.md) and [BUILD.md](../BUILD.md).
+Physical installation and coverage remain pending. Active guidance still requires real GPS and deviation tests, locked-screen and background delivery, Czech voice quality, Spotify and other audio, phone calls, Bluetooth, energy profiling and SideStore refresh. The guided V2 selection, stop edit and recovery flows have deterministic session checks. Guidance UI tests use Debug simulation for the panel, camera, voice settings and teardown. Follow the hardware checklist for live flows. See [TESTING.md](../TESTING.md) and [BUILD.md](../BUILD.md).
 
 Structured maneuver directions, current-road names, speed limits, lanes, signs and legal-direction data require a verified source. Advanced parking, active cycling, transit, offline regions and optional location history remain in the [roadmap](../ROADMAP.md).

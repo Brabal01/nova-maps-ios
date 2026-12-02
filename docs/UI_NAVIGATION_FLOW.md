@@ -25,3 +25,11 @@ Bottom and top safe-area insets resize the native map view itself. The camera fi
 `SearchMapMarkers` reconciles result IDs into MapKit annotations. It clusters inactive results and unclusters the chosen item. List and map use the same result ID and place detail. Markers stay available while reviewing a result and leave when search is cancelled or another map context owns the surface. The visible-area action reuses the original query. Camera movement creates no search request.
 
 `InterfaceFixtures` is a Debug-only screenshot aid. It requires a UI-testing launch argument, uses a dedicated preferences suite for fixture search and route history and marks synthetic provider output on screen. Navigation playback remains separately labeled and isolated in Diagnostics.
+
+## V3.2 confirmed search and area refresh
+
+Typing schedules a cancellable `MKLocalSearchCompleter` call. Completions appear as suggestions without geographic pins. Submitting a general category uses `MKLocalPointsOfInterestRequest` and an appropriate region. Other text uses a natural-language request and a chosen completion uses `MKLocalSearch.Request(completion:)`. Each path accepts real `MKMapItem` coordinates through the provider and commits one deduplicated batch. Selection belongs to the explorer and preserves that batch.
+
+A new general submission stops tracking, cancels pending location-follow intent, lowers the sheet and replaces old results when the response arrives. The camera fits a robust geographic group drawn from up to 40 ranked results, and the complete returned list remains available. The fitting geometry excludes an isolated distant point only when a clear majority forms a group. Native map businesses still use MapKit’s own filters and density.
+
+After manual movement, MapKit’s region completion event can surface a single floating area action. Search remains explicit and retains the old batch during the scoped refresh. Pending camera adjustments cancel when the user takes over. A camera move made by the app does not trigger a network request.

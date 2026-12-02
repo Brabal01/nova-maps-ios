@@ -119,7 +119,7 @@ struct NavigationStopEditor: View {
                 Button("Search", systemImage: "magnifyingglass", action: submit)
             }
             switch session.search.state {
-            case .idle:
+            case .idle, .typing, .suggesting:
                 ForEach(session.search.suggestions) { item in
                     Button(item.title) { session.search.run(.suggestion(item), region: searchRegion) }
                 }

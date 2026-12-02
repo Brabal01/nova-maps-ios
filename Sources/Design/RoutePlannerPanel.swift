@@ -76,6 +76,7 @@ struct RoutePlannerPanel: View {
     private var waypoints: some View {
         VStack(alignment: .leading, spacing: 4) {
             waypoint("Start", target: .start, icon: "location.circle", identifier: "routeStart")
+            Divider().padding(.leading, 32)
             ForEach(Array(session.draft.stops.enumerated()), id: \.element.id) { index, stop in
                 HStack(spacing: 4) {
                     waypoint("Stop \(index + 1)", target: .stop(stop.id), icon: "\((index + 1)).circle",
@@ -116,7 +117,10 @@ struct RoutePlannerPanel: View {
                 HStack(spacing: 14) { waypointActions }
                 VStack(alignment: .leading, spacing: 0) { waypointActions }
             }
+            .padding(.horizontal, 12)
         }
+        .padding(.vertical, 4)
+        .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: 19))
     }
 
     @ViewBuilder
@@ -153,7 +157,7 @@ struct RoutePlannerPanel: View {
             }
             .padding(.horizontal, 12)
             .frame(minHeight: 48)
-            .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

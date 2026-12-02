@@ -22,6 +22,21 @@ xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
   -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
   test 2>&1 | tee build/logs/simulator-tests.log
 
+if [[ ${CI:-} == true ]]; then
+  # Keep a single active simulator while switching device profiles on the runner.
+  xcrun simctl shutdown "$simulator_id" || true
+fi
+
+test_profile() {
+  local device_id="$1" result="$2" log="$3"
+  xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
+    -destination "id=$device_id" -destination-timeout 180 \
+    -derivedDataPath build/simulator -resultBundlePath "$result" \
+    -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
+    -only-testing:NovaMapsUITests/ExplorerSmokeTests/testCompactExplorerAtCurrentSize \
+    test-without-building 2>&1 | tee "$log"
+}
+
 for profile in compact large; do
   if device_id="$(python3 scripts/select-simulator.py "$profile" < build/logs/simulators.json)"; then
     echo "Checking the explorer on the $profile simulator $device_id"
@@ -31,11 +46,17 @@ for profile in compact large; do
     if [[ -e "$profile_result" ]]; then
       profile_result="build/NovaMaps-$profile-$(date +%Y%m%d-%H%M%S).xcresult"
     fi
-    xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
-      -destination "id=$device_id" -destination-timeout 180 \
-      -derivedDataPath build/simulator -resultBundlePath "$profile_result" \
-      -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
-      -only-testing:NovaMapsUITests/ExplorerSmokeTests/testCompactExplorerAtCurrentSize \
-      test-without-building 2>&1 | tee "build/logs/simulator-$profile-tests.log"
+    if test_profile "$device_id" "$profile_result" "build/logs/simulator-$profile-tests.log"; then
+      :
+    else
+      status=$?
+      if [[ $status != 134 ]]; then exit "$status"; fi
+      echo "CoreSimulator aborted before the $profile test. Rebooting that device for one retry."
+      xcrun simctl shutdown "$device_id" || true
+      xcrun simctl bootstatus "$device_id" -b 2>&1 | tee -a "build/logs/simulator-$profile-boot.log"
+      xcrun simctl status_bar "$device_id" override --time '9:41'
+      test_profile "$device_id" "${profile_result%.xcresult}-retry.xcresult" "build/logs/simulator-$profile-retry.log"
+    fi
+    if [[ ${CI:-} == true ]]; then xcrun simctl shutdown "$device_id" || true; fi
   fi
 done

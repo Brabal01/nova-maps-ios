@@ -13,9 +13,9 @@ The standard macOS runner draws from the private repository owner's GitHub Actio
 
 ## Actions
 
-Pushes to `main` start **iOS build**. Use **Actions > iOS build > Run workflow** and select `feature/v3-ui-ux-redesign` for V3.1. Enable **verify_full** to compile Full in the same run. The hosted `xcode-27` runner is pinned to stable Xcode 27.2. XcodeGen creates the project from `project.yml`. CI runs the simulator suite, captures XCTest screenshots, compiles arm64 device builds and uploads the validated IPA, screenshots and diagnostics.
+Pushes to `main` start **iOS build**. Use **Actions > iOS build > Run workflow** and select `feature/v3-2-apple-ui` for V3.2. Enable **verify_full** to compile Full in the same run. The hosted `xcode-27` runner uses Xcode 27.2. XcodeGen creates the project from `project.yml`. CI runs the simulator suite, captures XCTest screenshots, compiles arm64 device builds and uploads the validated IPA, screenshots and diagnostics.
 
-Download **NovaMaps-SideStore** from a successful run and extract its outer ZIP. The local V3.1 filename is `NovaMaps-v1.2.1-SideStore.ipa`. Transfer it to Files on the iPhone, then use **SideStore > My Apps > +** to select it. SideStore signs it with your configured Apple account. Version 1.2.1 build 4 retains `cz.novamaps.ios`, the existing preference keys and the iOS 18 minimum. [SideStore documentation](https://docs.sidestore.io/) · [Apple account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
+Download **NovaMaps-SideStore** from a successful run and extract its outer ZIP. The local V3.2 filename is `NovaMaps-v1.2.2-SideStore.ipa`. Transfer it to Files on the iPhone, then use **SideStore > My Apps > +** to select it. SideStore signs it with your configured Apple account. Version 1.2.2 build 5 retains `cz.novamaps.ios`, existing preference keys and the iOS 18 minimum. [SideStore documentation](https://docs.sidestore.io/) · [Apple account overview](https://developer.apple.com/help/account/basics/about-your-developer-account)
 
 | Xcode configuration | Use |
 | --- | --- |

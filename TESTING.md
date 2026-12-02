@@ -71,6 +71,16 @@ Fixture-backed screenshots use Debug place and route providers with a visible te
 
 On a physical iPhone, repeat the complete explorer and place-to-route journey in Czech and English. Compare Standard, Hybrid and Satellite at a city zoom. Check native POI handling, result markers, keyboard dismissal and saved-place return. Test Reduce Motion, Reduce Transparency, Increase Contrast, VoiceOver and the largest Dynamic Type sizes on iOS 18 and on an iOS version with native Liquid Glass when available. Run logging-free SideStore update and on-road checks from the V3 sections.
 
+## V3.2 acceptance
+
+- In Olomouc, type **Restaurace** before submitting. Suggestions belong only in the list. Tap the keyboard Search key and check that the keyboard dismisses, the sheet lowers and the native map fits colored Apple restaurant pins without another action.
+- Tap a pin, compare its name with the selected place, and tap Back. Check the query, panel height and map viewport against the earlier results. Open Directions, choose a real route and start navigation. Run the same journey in the simulator with labeled Debug results and guidance playback, and on an iPhone with actual Apple data and location.
+- Pan across the city. Existing results should remain until tapping **Search this area**. Check that the earlier pins leave once the new result batch is committed. A small motion should leave the refresh action hidden.
+- Try **Restaurace v Praze**, **Čerpací stanice** in Brno, **Parkoviště** in Valašské Meziříčí, and a specific address completion. The typed city-qualified text remains a text search. Results depend on Apple coverage.
+- Compare light, dark and satellite map configurations. Check Apple attribution at the edge, hit targets on a compact device, fit around the keyboard and safe areas, orientation, Dynamic Type, VoiceOver, Reduce Motion and Reduce Transparency.
+
+The simulator also attempts a live generic restaurant search in the Olomouc viewport with the production Apple provider. When the provider confirms an empty or unavailable response, XCTest records a skip. A live response with rows and missing visible markers fails the test. The labeled Debug suite separately controls restaurant responses, tests the area action and drives the route selection and Start journey.
+
 ## V3 physical iPhone checks
 
 These are pending hardware scenarios. Start as a passenger with a conventional navigation app available. Have the passenger operate Nova Maps during road tests and stop safely to edit a route. Record iOS version, app build, expected behavior, observed timestamps and whether location was precise. Keep raw coordinates and personal destinations out of GitHub.

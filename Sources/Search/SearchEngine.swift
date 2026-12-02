@@ -5,7 +5,12 @@ import OSLog
 @MainActor @Observable
 final class SearchEngine {
     enum State {
-        case idle, loading, results([PlaceResult]), empty, failed
+        case idle, typing, suggesting, loading, results([PlaceResult]), empty, failed
+    }
+
+    struct ResultBatch {
+        let id = UUID()
+        let places: [PlaceResult]
     }
 
     @ObservationIgnored private let provider: any PlaceSearchProvider
@@ -13,25 +18,34 @@ final class SearchEngine {
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var requestID = UUID()
     @ObservationIgnored private var lastQuery: SearchQuery?
+    @ObservationIgnored private var lastScope = false
 
     var query = ""
     var inVisibleRegion = false
     private(set) var suggestions: [PlaceSuggestion] = []
     private(set) var state: State = .idle
+    private(set) var batch: ResultBatch?
 
     init(provider: any PlaceSearchProvider) {
         self.provider = provider
     }
 
-    var places: [PlaceResult] {
-        guard case let .results(places) = state else { return [] }
-        return places
+    var places: [PlaceResult] { batch?.places ?? [] }
+
+    var canSearchArea: Bool {
+        guard batch != nil, let lastQuery else { return false }
+        switch lastQuery {
+        case .category, .text: return true
+        case .suggestion: return false
+        }
     }
 
     func queryChanged(region: MKCoordinateRegion) {
         resetWork()
-        state = .idle
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        batch = nil
+        lastQuery = nil
+        state = text.isEmpty ? .idle : .typing
         guard text.count >= 2, GeoPoint.parse(text) == nil else { return }
         let id = requestID
         let restrictToRegion = inVisibleRegion
@@ -41,27 +55,33 @@ final class SearchEngine {
             self.provider.suggest(text, region: region, inVisibleRegion: restrictToRegion) { [weak self] suggestions in
                 guard let self, self.requestID == id else { return }
                 self.suggestions = suggestions
+                self.state = suggestions.isEmpty ? .typing : .suggesting
             }
         }
     }
 
-    func run(_ query: SearchQuery, region: MKCoordinateRegion) {
+    func run(_ query: SearchQuery, region: MKCoordinateRegion, inArea: Bool = false,
+             retainingResults: Bool = false) {
         resetWork()
+        if !retainingResults { batch = nil }
         lastQuery = query
         state = .loading
         let id = requestID
-        let restrictToRegion = inVisibleRegion
+        let restrictToRegion = inArea || inVisibleRegion
+        lastScope = restrictToRegion
         searchTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
             do {
                 let places = try await self.provider.results(for: query, region: region, inVisibleRegion: restrictToRegion)
                 guard !Task.isCancelled, self.requestID == id else { return }
                 let unique = PlaceResult.unique(places)
+                self.batch = ResultBatch(places: unique)
                 self.state = unique.isEmpty ? .empty : .results(unique)
             } catch {
                 guard !Task.isCancelled, self.requestID == id else { return }
                 let failure = error as NSError
                 if failure.domain == MKError.errorDomain, failure.code == MKError.Code.placemarkNotFound.rawValue {
+                    self.batch = ResultBatch(places: [])
                     self.state = .empty
                 } else {
                     Diagnostics.search.error("Place search failed, error code \(failure.code, privacy: .public)")
@@ -75,13 +95,13 @@ final class SearchEngine {
         query = ""
         lastQuery = nil
         resetWork()
+        batch = nil
         state = .idle
     }
 
     func repeatLast(region: MKCoordinateRegion, inArea: Bool = false) {
         guard let lastQuery else { return }
-        if inArea { inVisibleRegion = true }
-        run(lastQuery, region: region)
+        run(lastQuery, region: region, inArea: inArea || lastScope, retainingResults: true)
     }
 
     private func resetWork() {

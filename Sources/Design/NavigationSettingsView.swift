@@ -5,6 +5,7 @@ import SwiftUI
 struct NavigationSettingsView: View {
     @Bindable var settings: NavigationSettings
     let appearance: MapSettings
+    var voiceOnly = false
     @State private var voices: [AVSpeechSynthesisVoice] = []
 
     var body: some View {
@@ -50,36 +51,38 @@ struct NavigationSettingsView: View {
                 Text("The voice reads the original Apple maneuver text. Voice selection does not translate it.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("Map and camera") {
-                Picker("Speed units", selection: $settings.value.speedUnits) {
-                    ForEach(NavigationSettings.SpeedUnits.allCases, id: \.self) { Text($0.label).tag($0) }
+            if !voiceOnly {
+                Section("Map and camera") {
+                    Picker("Speed units", selection: $settings.value.speedUnits) {
+                        ForEach(NavigationSettings.SpeedUnits.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                    Toggle("Start in 3D", isOn: $settings.value.startsIn3D)
+                    Toggle("Automatic zoom", isOn: $settings.value.automaticZoom)
+                    Toggle("Return to navigation camera", isOn: $settings.value.resumeCamera)
+                    if settings.value.resumeCamera {
+                        Stepper("Return after \(Int(settings.value.resumeSeconds)) seconds",
+                                value: $settings.value.resumeSeconds, in: 6...30, step: 2)
+                    }
+                    @Bindable var appearance = appearance
+                    Picker("Appearance", selection: $appearance.appearance) {
+                        ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
                 }
-                Toggle("Start in 3D", isOn: $settings.value.startsIn3D)
-                Toggle("Automatic zoom", isOn: $settings.value.automaticZoom)
-                Toggle("Return to navigation camera", isOn: $settings.value.resumeCamera)
-                if settings.value.resumeCamera {
-                    Stepper("Return after \(Int(settings.value.resumeSeconds)) seconds",
-                            value: $settings.value.resumeSeconds, in: 6...30, step: 2)
+                Section("During guidance") {
+                    Toggle("Continue automatically at stops", isOn: $settings.value.continueAtStops)
+                    Toggle("Suggest faster routes", isOn: $settings.value.fasterRoutes)
+                    if settings.value.fasterRoutes {
+                        Stepper("Minimum saving \(Int(settings.value.fasterMinutes)) minutes",
+                                value: $settings.value.fasterMinutes, in: 2...12)
+                        Stepper("Check every \(Int(settings.value.alternativeInterval / 60)) minutes",
+                                value: $settings.value.alternativeInterval, in: 120...600, step: 60)
+                    }
+                    Toggle("Suggest parking near destination", isOn: $settings.value.parking)
+                    Toggle("Continue guidance in background", isOn: $settings.value.background)
                 }
-                @Bindable var appearance = appearance
-                Picker("Appearance", selection: $appearance.appearance) {
-                    ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-            }
-            Section("During guidance") {
-                Toggle("Continue automatically at stops", isOn: $settings.value.continueAtStops)
-                Toggle("Suggest faster routes", isOn: $settings.value.fasterRoutes)
-                if settings.value.fasterRoutes {
-                    Stepper("Minimum saving \(Int(settings.value.fasterMinutes)) minutes",
-                            value: $settings.value.fasterMinutes, in: 2...12)
-                    Stepper("Check every \(Int(settings.value.alternativeInterval / 60)) minutes",
-                            value: $settings.value.alternativeInterval, in: 120...600, step: 60)
-                }
-                Toggle("Suggest parking near destination", isOn: $settings.value.parking)
-                Toggle("Continue guidance in background", isOn: $settings.value.background)
             }
         }
-        .navigationTitle("Navigation settings")
+        .navigationTitle(LocalizedStringKey(voiceOnly ? "Voice and audio" : "Navigation settings"))
         .task { voices = NavigationVoice.languages(settings.value.language) }
         .onChange(of: settings.value.language) {
             settings.value.voiceIdentifier = ""
