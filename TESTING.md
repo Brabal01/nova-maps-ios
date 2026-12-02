@@ -1,5 +1,11 @@
 # Test plan
 
+## V4 simulator and device acceptance
+
+Run the `NovaMaps` scheme as described below. Road unit tests exercise parser integrity, GPS ambiguity, speed conditions, policy, camera anchors, monotonic zone tracking and cache handling. The separately dispatched OSM smoke test exercises the external provider. The speed and camera simulator captures use labeled Debug fixtures.
+
+Use the [V3.2 device checks](#v32-acceptance) and confirm a SideStore update preserves favorites, settings, app data and route history. First check with OSM disabled and with the network disconnected. With OSM enabled, have a passenger operate the phone while checking urban roads, different posted limits, parallel roads, a ramp, a roundabout, bridges, tunnels, route recalculation, GPS gaps and Free Drive. A legal route through a mapped section can verify camera relevance and the zone estimate during a normal-speed passage. Test lock screen, Bluetooth, Spotify/audio ducking, localization, Dynamic Type and the iOS 18 material fallback. Use the simulator for over-limit demonstrations. Record observed features, mapped coverage, conditions and any disagreement with on-site signage.
+
 ## Automated
 
 | Suite | Coverage |

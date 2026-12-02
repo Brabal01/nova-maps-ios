@@ -17,6 +17,10 @@ def package(app: Path, destination: Path) -> None:
         raise ValueError("Expected a complete iPhone device build")
     if info.get("CFBundleIdentifier") != "cz.novamaps.ios" or info.get("MinimumOSVersion") != "18.0":
         raise ValueError("Unexpected device bundle identifier or minimum iOS")
+    if destination.name != f"NovaMaps-v{info['CFBundleShortVersionString']}-SideStore.ipa":
+        raise ValueError("IPA filename does not match the bundle version")
+    if not str(info.get("CFBundleVersion", "")).isdigit():
+        raise ValueError("Expected a numeric build number")
     if sorted(info.get("UIBackgroundModes", [])) != ["audio", "location"]:
         raise ValueError("Expected navigation background location and audio")
     if not info.get("NSLocationWhenInUseUsageDescription") or any(

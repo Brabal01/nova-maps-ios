@@ -1,5 +1,9 @@
 # Roadmap
 
+## V4 checkpoint scope
+
+The independent GPS/OSM foundation, speed display and alerts, current road details, and restricted same-road mapped camera capabilities are implemented as of this checkpoint. Route-attached data, mobile sources and complete test and device coverage are tracked in the [project status](docs/PROJECT_STATUS.md). Future stages remain in this roadmap.
+
 | Version | Scope | Acceptance |
 | --- | --- | --- |
 | V1 Foundation | Map, location, search, place views, settings, localization and SideStore CI | Simulator tests, unsigned arm64 IPA and physical iPhone smoke test |
@@ -8,10 +12,10 @@
 | V3.1 UI and UX | Map-first explorer, contextual panels, search markers, route preview, guidance surfaces and accessibility | Verify on the iPhone simulator and record physical checks separately |
 | V3.2 Map search and guidance UI | Confirmed search with automatic fit, contextual area refresh, category markers, compact panels and a clearer guidance hierarchy | Review the actual simulator frames and confirm live device acceptance separately |
 | V4 Road data | Verified speed limits and overspeed warnings, lane guidance, signs, signals, stop signs, rail crossings and roundabout exits | Verify data licenses, coverage, freshness and directed segment matching |
-| V5 Driving and parking | Advanced Free Drive and parking assistance | Validate nearby road identity and parking data before making claims |
-| V6 Place search | Google Places search, Apple/Google switch, reviews, photos and hours | Validate EEA rules, Places UI Kit, attribution and costs |
+| V5 Advanced Free Drive and Parking | Advanced Free Drive, parking assistance near the destination and availability from verified sources | Validate nearby road identity and source coverage before showing parking availability |
+| V6 Google Places | Google Places as default for addresses and businesses, Apple/Google switch, reviews, photos and hours | Validate EEA rules, Places UI Kit, attribution and costs |
 | V7 Public transport data | Transitous, map layers, colored lines, stops, realtime departures and vehicles | Verify live data and feed-level coverage |
-| V8 Public transport guidance | Transfers, exits, platforms, subway guidance and Live Activities | Validate realtime versus estimated data and Apple signing |
+| V8 Advanced Transit Navigation | Transfers, alternatives, platforms, recommended exits, subway guidance without GPS and Live Activities | Validate realtime versus estimated data and Apple signing |
 | V9 Offline maps | Compatible offline data and renderer | Verify redistribution and cache terms, usability and storage |
 | V10 Production quality | Performance, battery, UX, accessibility and field regression checks | Measure and document outcomes on physical devices |
 
@@ -33,7 +37,7 @@ Start each milestone from the last verified build. See [API capabilities](docs/A
 
 ### V4 speed-camera alerts
 
-Plan support for both active driving guidance and Free Drive. Begin alert and interface work when verified source data and country-specific deployment rules are available.
+The V4 checkpoint provides optional mapped same-road alerts in Free Drive and estimated average speed after observed entry in both driving modes. Planned-route camera approaches and additional jurisdictions remain part of V4 pending the relevant permission and source verification.
 
 - Support fixed speed cameras, average-speed enforcement sections and red-light cameras. Include mobile cameras where a reliable source provides them.
 - Offer visual, audible and spoken alerts with individual preferences.

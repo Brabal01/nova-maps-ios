@@ -1,5 +1,15 @@
 # Project status
 
+## V4 Road Intelligence checkpoint
+
+`feature/v4-road-intelligence` continues V3.2 from `f3d2e3f94b9f09bc4a2e9502faac4ff4fad7b42a`. The target is Nova Maps 1.3.0 build 6. The checkpoint adds optional independent OSM driving context, numeric speed limits, overspeed warnings, Free Drive limit previews, and scoped mapped camera and average-speed features. Apple remains responsible for maps, itinerary calculations and turn-by-turn guidance.
+
+The [implementation matrix](V4_CHECKPOINT.md), [road data notes](ROAD_INTELLIGENCE.md) and [licensing decisions](DATA_LICENSING.md) identify current and deferred capabilities. The first Olomouc smoke test returned 2,196 OSM ways, 57 restrictions and 1,154 numeric speed limits. Subsequent public provider samples timed out or returned HTTP 502, including the independent optional request in the earlier CI run. Live matched camera coverage remains unverified.
+
+[Verification run](https://github.com/Brabal01/nova-maps-ios/actions/runs/46832032729) built commit [`f3be64bd35c0e22e0b3f1253c3c1286ec965cab7`](https://github.com/Brabal01/nova-maps-ios/commit/f3be64bd35c0e22e0b3f1253c3c1286ec965cab7) with Xcode 27.2. All 62 unit tests and 16 UI tests passed, with additional explorer checks on iPhone 17e and iPhone 18 Pro Max. CI compiled both unsigned device configurations and exported 34 original simulator captures, including seven new V4 captures. [Diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/46832032729/artifacts/15580863284) · [Simulator captures](https://github.com/Brabal01/nova-maps-ios/actions/runs/46832032729/artifacts/15581531884)
+
+The downloaded SideStore IPA has one unsigned iPhoneOS arm64 app, minimum iOS 18.0, bundle identifier `cz.novamaps.ios`, version 1.3.0 build 6, Czech and English resources, location and audio background modes, a privacy manifest and no Debug entry points. The downloaded SHA-256 matches `21f5c4bea0eed11e0218350d330717878a25d9f262eeb7d9f444d4ddda910dbe`. Physical installation and driving checks remain pending. [SideStore IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/46832032729/artifacts/15581676307) · [Draft PR #5](https://github.com/Brabal01/nova-maps-ios/pull/5)
+
 ## V3.2 Map search and guidance interface
 
 Nova Maps 1.2.2 build 5 is on [feature/v3-2-apple-ui](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-2-apple-ui). [Draft PR #4](https://github.com/Brabal01/nova-maps-ios/pull/4) targets the V3.1 branch from PR #3.

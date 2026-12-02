@@ -37,6 +37,46 @@ final class NavigationSettings {
         var background = true
     }
 
+    struct RoadValues: Codable, Equatable {
+        var enabled = false
+        var showLimit = true
+        var warnOverspeed = true
+        var tolerance = 0.0
+        var speakOverspeed = false
+        var soundOverspeed = false
+        var upcomingLimit = true
+        var showRoadName = true
+        var showStructures = true
+        var showToll = true
+        var fixedCameras = false
+        var redLightCameras = false
+        var averageSpeedZones = false
+        var cameraVisual = true
+        var showCameraMarkers = true
+        var showAverageSpeed = true
+        var cameraSound = false
+        var cameraVoice = false
+        var cameraDistance = 150.0
+
+        var camerasEnabled: Bool { fixedCameras || redLightCameras || averageSpeedZones }
+
+        func cameraEnabled(_ kind: SpeedCameraEncounter.Kind) -> Bool {
+            switch kind {
+            case .fixedSpeed: fixedCameras
+            case .redLight: redLightCameras
+            case .averageSpeed: averageSpeedZones
+            }
+        }
+    }
+
+    var road: RoadValues {
+        didSet {
+            if let data = try? JSONEncoder().encode(road) {
+                defaults.set(data, forKey: "navigation.roadSettings.v1")
+            }
+        }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
     var value: Values {
         didSet {
@@ -48,6 +88,8 @@ final class NavigationSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        road = defaults.data(forKey: "navigation.roadSettings.v1")
+            .flatMap { try? JSONDecoder().decode(RoadValues.self, from: $0) } ?? RoadValues()
         value = defaults.data(forKey: "navigation.settings.v1")
             .flatMap { try? JSONDecoder().decode(Values.self, from: $0) } ?? Values()
     }

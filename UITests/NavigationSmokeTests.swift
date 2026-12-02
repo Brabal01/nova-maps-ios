@@ -68,6 +68,72 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testRoadLimitOverspeedAndSignalLossInLabeledSimulation() {
+        let app = launchNova(arguments: ["--ui-test-road-intelligence"])
+        openSimulation("openNavigationSimulation", in: app)
+
+        let limit = app.descendants(matching: .any)["roadSpeedLimit"].firstMatch
+        let speed = app.descendants(matching: .any)["navigationSpeed"].firstMatch
+        XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(limit.waitForExistence(timeout: 12))
+        XCTAssertEqual(limit.value as? String, "30 km/h")
+        capture("28-v4-speed-limit")
+        let exceeded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Speed limit exceeded"), object: speed)
+        XCTAssertEqual(XCTWaiter.wait(for: [exceeded], timeout: 8), .completed)
+        capture("29-v4-overspeed")
+        let simulation = app.buttons["simulationControls"]
+        XCTAssertTrue(simulation.waitForExistence(timeout: 5))
+        simulation.tap()
+        let noGPS = app.buttons["Simulate GPS loss"].firstMatch
+        XCTAssertTrue(noGPS.waitForExistence(timeout: 5))
+        noGPS.tap()
+        XCTAssertTrue(limit.waitForNonExistence(timeout: 15))
+        capture("30-v4-unavailable-road-data")
+    }
+
+    @MainActor
+    func testRoadIntelligencePrivacySettingAndAttribution() {
+        let app = launchNova()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        let link = app.descendants(matching: .any)["roadIntelligenceSettings"].firstMatch
+        reveal(link, in: app)
+        link.tap()
+        let toggle = app.switches["roadDataEnabled"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 6))
+        let initialValue = toggle.value as? String
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", initialValue ?? ""), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, initialValue)
+        capture("31-v4-road-settings")
+        reveal(app.descendants(matching: .any)["osmAttribution"].firstMatch, in: app)
+    }
+
+    @MainActor
+    func testLabeledFreeDriveFixedCameraAndAverageSpeed() {
+        let app = launchNova(arguments: ["--ui-test-free-drive-road"])
+        let freeDrive = app.buttons["openFreeDrive"]
+        XCTAssertTrue(freeDrive.waitForExistence(timeout: 10))
+        freeDrive.tap()
+        XCTAssertTrue(app.staticTexts["freeDriveTitle"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.exists)
+        let camera = app.descendants(matching: .any)["roadCameraWarning.fixedSpeed"].firstMatch
+        XCTAssertTrue(camera.waitForExistence(timeout: 12))
+        capture("32-v4-fixed-camera-free-drive")
+        if app.descendants(matching: .any)["roadUpcomingLimit"].firstMatch.exists { capture("34-v4-upcoming-speed-limit") }
+        let average = app.descendants(matching: .any)["roadAverageSpeed"].firstMatch
+        XCTAssertTrue(average.waitForExistence(timeout: 15))
+        capture("33-v4-average-speed-free-drive")
+        let limit = app.descendants(matching: .any)["roadSpeedLimit"].firstMatch
+        let changedLimit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "30 km/h"), object: limit)
+        XCTAssertEqual(XCTWaiter.wait(for: [changedLimit], timeout: 13), .completed)
+        XCTAssertFalse(app.buttons["navigationOverview"].exists)
+    }
+
+    @MainActor
     private func openSimulation(_ id: String, in app: XCUIApplication) {
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))

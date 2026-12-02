@@ -3,7 +3,7 @@ import UIKit
 
 struct RouteMapMarker: Equatable {
     enum Kind: Equatable {
-        case start, finish, stop(Int), candidate, nearby(UUID)
+        case start, finish, stop(Int), candidate, nearby(UUID), roadCamera
     }
 
     let point: GeoPoint
@@ -111,6 +111,11 @@ final class RouteOverlayManager {
         case .candidate:
             marker.markerTintColor = .systemOrange
             marker.glyphImage = UIImage(systemName: "scope")
+        case .roadCamera:
+            marker.markerTintColor = .systemOrange
+            marker.glyphImage = UIImage(systemName: "camera.fill")
+            marker.displayPriority = .defaultHigh
+            marker.titleVisibility = .hidden
         case .nearby:
             marker.markerTintColor = .systemTeal
             marker.glyphImage = UIImage(systemName: "mappin")

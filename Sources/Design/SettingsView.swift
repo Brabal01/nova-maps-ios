@@ -5,6 +5,7 @@ struct SettingsView: View {
     let library: LocalLibrary
     @Bindable var routes: RouteLibrary
     let navigation: NavigationSettings
+    let road: NavigationRoadIntelligence
     let onSimulation: (RouteMode) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -13,7 +14,7 @@ struct SettingsView: View {
             Form {
                 Section("Map and appearance") {
                     NavigationLink {
-                        LayersView(settings: settings, embedded: true)
+                        LayersView(settings: settings, embedded: true, navigation: navigation)
                     } label: {
                         settingsRow("Map layers", icon: "square.3.layers.3d", tint: .blue)
                     }
@@ -35,10 +36,16 @@ struct SettingsView: View {
                 }
                 Section("Routes and navigation") {
                     NavigationLink {
-                        NavigationSettingsView(settings: navigation, appearance: settings)
+                        NavigationSettingsView(settings: navigation, appearance: settings, road: road)
                     } label: {
                         settingsRow("Navigation settings", icon: "location.north.circle", tint: .blue)
                     }
+                    NavigationLink {
+                        RoadIntelligenceSettingsView(settings: navigation, road: road)
+                    } label: {
+                        settingsRow("Road intelligence", icon: "road.lanes", tint: .blue)
+                    }
+                    .accessibilityIdentifier("roadIntelligenceSettings")
                     NavigationLink {
                         Form {
                             Toggle("Avoid highways", isOn: $routes.preferences.avoidHighways)
@@ -118,6 +125,7 @@ struct LayersView: View {
     @Bindable var settings: MapSettings
     var showsTrafficControl = true
     var embedded = false
+    var navigation: NavigationSettings?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -155,6 +163,12 @@ struct LayersView: View {
                 Toggle("Terrain relief", isOn: $settings.terrain)
                 Text("Traffic, relief and 3D imagery depend on Apple Maps coverage.")
                     .font(.footnote)
+            }
+            if let navigation, navigation.road.camerasEnabled {
+                Section("Road intelligence") {
+                    @Bindable var navigation = navigation
+                    Toggle("Show mapped camera markers", isOn: $navigation.road.showCameraMarkers)
+                }
             }
         }
     }

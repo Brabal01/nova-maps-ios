@@ -1,8 +1,10 @@
 # Nova Maps agent guide
 
+- The active checkpoint is V4 Road Intelligence on `feature/v4-road-intelligence`, stacked on `feature/v3-2-apple-ui`. Keep Apple route context and independent road data isolated. Review [data licensing](docs/DATA_LICENSING.md) before extending cross-provider use.
+
 Read [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) before making changes. Use [ARCHITECTURE.md](ARCHITECTURE.md) for module ownership and [BUILD.md](BUILD.md) for build entry points.
 
-- The active milestone is V3.2 map and guidance UI on `feature/v3-2-apple-ui`. It builds on V3.1. Track simulator and physical device checks in the project status.
+- Track simulator and physical device checks in the project status.
 - Write source identifiers, source comments and technical documentation in English. Maintain Czech and English app localization together.
 - Use public APIs and real provider results. Confirm relevant terms and entitlements before adding a service, dataset or integration.
 - Keep the SideStore target viable without special entitlements. Avoid new dependencies unless they solve a concrete requirement.

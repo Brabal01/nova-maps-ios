@@ -12,6 +12,8 @@ app="build/device/Build/Products/SideStore-iphoneos/NovaMaps.app"
   executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
   test "$(xcrun lipo -archs "$app/$executable")" = arm64
   xcrun vtool -show-build "$app/$executable"
-  python3 scripts/package-ipa.py "$app" build/artifacts/NovaMaps-SideStore.ipa
-  shasum -a 256 build/artifacts/NovaMaps-SideStore.ipa
+  version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
+  ipa="build/artifacts/NovaMaps-v${version}-SideStore.ipa"
+  python3 scripts/package-ipa.py "$app" "$ipa"
+  shasum -a 256 "$ipa"
 } 2>&1 | tee build/logs/ipa.log

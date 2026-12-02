@@ -1,5 +1,9 @@
 # Nova Maps design system
 
+## Road intelligence
+
+The driving HUD keeps GPS speed first and adds a compact road sign only when its numeric value is usable. Road labels, live notices and OSM attribution are shown in the existing navigation overlay. Overspeed pairs red with a warning symbol and an accessible label. Mapped camera notices and pins use orange plus a camera symbol. The new surfaces use adaptive text, shared V3.2 materials and the existing iOS 18 fallback.
+
 ## Color and materials
 
 Use adaptive iOS system backgrounds and the primary and secondary text roles. `NovaPalette` uses blue for the active route, current selection and controls. A darker adaptive green fills the Start action so its white label retains contrast. Success uses green with a checkmark or explicit text. Orange marks advisory traffic or route conditions. Red marks critical location problems, the simulation banner accent and destructive actions. Alternative and traveled route lines are gray. Their line weights and the selected alternative checkmark establish a second visual distinction.

@@ -1,5 +1,9 @@
 # Architecture
 
+## Independent road intelligence
+
+`NavigationSession` passes accepted device fixes to `NavigationRoadIntelligence` in driving mode. An actor handles cache, Overpass pacing and graph construction. Local resolvers apply map matching, speed conditions, jurisdiction policy and camera geometry. Optional road audio yields to `NavigationVoice` maneuver prompts. The OSM UI has its own linked attribution. [Data flow and scope](docs/ROAD_INTELLIGENCE.md)
+
 Nova Maps uses one iPhone application target and two test targets. Source folders separate responsibilities within the app target.
 
 | Folder | Responsibility |

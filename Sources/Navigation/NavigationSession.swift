@@ -39,6 +39,7 @@ final class NavigationSession {
     let along = AlongRouteSearchEngine(provider: ApplePlaceSearchProvider())
     let search = SearchEngine(provider: ApplePlaceSearchProvider())
     let store: NavigationSessionStore
+    let road: NavigationRoadIntelligence
 
     private(set) var state: NavigationState = .idle
     private(set) var message: NavigationMessage?
@@ -89,14 +90,28 @@ final class NavigationSession {
     @ObservationIgnored private var recentAutomatic = [Date]()
 
     init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard, roadProvider: (any RoadIntelligenceProvider)? = nil) {
         self.settings = NavigationSettings(defaults: defaults)
+        self.road = NavigationRoadIntelligence(provider: roadProvider)
         self.store = NavigationSessionStore(defaults: defaults)
         self.location = location ?? NavigationLocationProvider()
         self.router = RoutePlanningEngine(provider: provider ?? AppleRoutingProvider())
         recovery = store.read()
         self.location.onFix = { [weak self] in self?.receive($0) }
         self.location.onAccessChanged = { [weak self] in self?.accessChanged() }
+    }
+
+    var roadOptions: NavigationSettings.RoadValues {
+        var options = settings.road
+        #if DEBUG
+        if simulated && DebugRoadFixture.freeDrive {
+            options.enabled = true
+            options.fixedCameras = true
+            options.averageSpeedZones = true
+            options.cameraVisual = true
+        }
+        #endif
+        return options
     }
 
     var visible: Bool { state != .idle && state != .ended }
@@ -129,6 +144,12 @@ final class NavigationSession {
     }
 
     func beginFreeDrive() {
+        #if DEBUG
+        if DebugRoadFixture.freeDrive {
+            prepare(mode: .driving, guided: false, simulated: true)
+            return
+        }
+        #endif
         prepare(mode: .driving, guided: false, simulated: false)
         location.start(mode: mode, background: false)
         accessChanged()
@@ -166,6 +187,10 @@ final class NavigationSession {
 
     func setForeground(_ active: Bool) {
         self.active = active
+        if !active {
+            road.resetZone()
+            if !guided { road.stop() }
+        }
         location.setForeground(active)
         if active && visible { tick() }
     }
@@ -173,6 +198,10 @@ final class NavigationSession {
     func settingsChanged() {
         if !simulated { location.updateBackground(guided && settings.value.background) }
         if settings.value.voice == .muted { voice.stop(clearLast: false) }
+    }
+
+    func roadSettingsChanged() {
+        if !settings.road.enabled && !simulated { road.stop() }
     }
 
     func pauseVoice() {
@@ -191,6 +220,7 @@ final class NavigationSession {
         location.stop()
         voice.stop()
         state = .paused
+        road.stop()
         persist(force: true)
     }
 
@@ -316,7 +346,7 @@ final class NavigationSession {
         lastFixTime = input.time
         if let updatedProgress = update.progress { progress = updatedProgress }
         if state == .gpsUnavailable || state == .preparing {
-            state = simulated ? .simulation : guided ? .navigating : .freeDrive
+            state = guided ? (simulated ? .simulation : .navigating) : .freeDrive
             if !needsRefresh { message = nil }
         }
         if holdsForWaypoint { return }
@@ -351,6 +381,19 @@ final class NavigationSession {
                 requestRoute(to: remainingTargets, purpose: .alternative, manual: false)
             }
         }
+        if mode == .driving, active || (guided && settings.value.background) {
+            let alert = road.receive(input, now: now, options: roadOptions, guided: guided)
+            if let alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
+                switch alert {
+                case .overspeed:
+                    voice.roadAlert(String(localized: "Speed limit exceeded"), settings: settings.value,
+                                    tone: settings.road.soundOverspeed, spoken: settings.road.speakOverspeed)
+                case .camera(let kind):
+                    voice.roadAlert(kind.title, settings: settings.value,
+                                    tone: settings.road.cameraSound, spoken: settings.road.cameraVoice)
+                }
+            }
+        }
         if let origin = blockOrigin, origin.distance(to: update.raw) > 400 {
             automaticBlocked = false
             consecutiveReroutes = 0
@@ -361,6 +404,7 @@ final class NavigationSession {
 
     func tick(now: Date = Date()) {
         guard visible, state != .paused, state != .arrived, !holdsForWaypoint else { return }
+        road.expire(now: now)
         let profile = NavigationProfile(mode: mode)
         let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
         if stale && state != .recalculating && state != .startMismatch {
@@ -473,9 +517,11 @@ final class NavigationSession {
     private func accessChanged() {
         guard visible, !simulated else { return }
         if location.denied {
+            road.stop()
             state = .gpsUnavailable
             message = .permission
         } else if location.approximate {
+            road.stop()
             message = .approximate
         }
     }
@@ -489,6 +535,7 @@ final class NavigationSession {
     }
 
     private func reach(_ arrival: NavigationUpdate.Arrival) {
+        road.invalidateFix()
         switch arrival {
         case .destination:
             state = .arrived
@@ -544,6 +591,7 @@ final class NavigationSession {
     }
 
     private func stopServices() {
+        road.stop()
         cancelRouteTask()
         clockTask?.cancel()
         parkingTask?.cancel()

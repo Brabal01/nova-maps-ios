@@ -1,5 +1,9 @@
 # Build and install
 
+## V4 checkpoint build
+
+Dispatch **iOS build** on `feature/v4-road-intelligence` using `verify_full=true` for the Full build. `smoke_osm` optionally runs one live Overpass sample. Download the SideStore artifact and verify the checksum in `build/logs/ipa.log`. The packager derives the delivery filename from the built version. For this build it is `NovaMaps-v1.3.0-SideStore.ipa`.
+
 ## Work with the repository from Windows
 
 Use the existing private repository. Install [GitHub CLI](https://cli.github.com/) locally if needed and authenticate in the browser. Workflow access is required if you change files under `.github/workflows`.

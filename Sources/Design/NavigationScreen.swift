@@ -33,7 +33,7 @@ struct NavigationScreen: View {
 
     var body: some View {
         MapCanvas(engine: map, settings: mapSettings, showLocation: false,
-                  planningRoute: false, selectingRoutePoint: false, routeContent: drawing, routeCamera: fit,
+                  planningRoute: false, selectingRoutePoint: false, routeContent: drawingWithRoadMarker, routeCamera: fit,
                   awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in }, onFeature: { _ in },
                   onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
                   navigationActive: true, forceTraffic: session.guided, navigationFrame: cameraFrame, onNavigationGesture: gesture)
@@ -53,6 +53,7 @@ struct NavigationScreen: View {
             .onChange(of: session.geometryOffset) { redraw(force: false) }
             .onChange(of: session.offer?.route.id) { redraw(force: true) }
             .onChange(of: session.settings.value) { session.settingsChanged() }
+            .onChange(of: session.settings.road) { session.roadSettingsChanged() }
             .onChange(of: scenePhase, initial: true) { _, value in
                 session.setForeground(value != .background)
                 if value == .active { redraw(force: true) }
@@ -67,10 +68,10 @@ struct NavigationScreen: View {
             .sheet(item: $sheet) { requested in
                 switch requested {
                 case .layers:
-                    LayersView(settings: mapSettings, showsTrafficControl: !session.guided)
+                    LayersView(settings: mapSettings, showsTrafficControl: !session.guided, navigation: session.settings)
                 case .configuration:
                     NavigationStack {
-                        NavigationSettingsView(settings: session.settings, appearance: mapSettings)
+                        NavigationSettingsView(settings: session.settings, appearance: mapSettings, road: session.road)
                             .toolbar { dismissToolbar }
                     }
                 case .waypoints:
@@ -86,6 +87,15 @@ struct NavigationScreen: View {
                 if session.simulated { simulator.start(on: session) }
             }
             #endif
+    }
+
+    private var drawingWithRoadMarker: RouteMapContent {
+        var content = drawing
+        if session.roadOptions.showCameraMarkers, let camera = session.road.details?.camera,
+           session.roadOptions.cameraEnabled(camera.kind) {
+            content.markers.append(.init(point: camera.point, title: camera.kind.title, kind: .roadCamera))
+        }
+        return content
     }
 
     private var dismissToolbar: some ToolbarContent {
@@ -419,27 +429,48 @@ struct NavigationScreen: View {
     private var speedIndicator: some View {
         if session.mode == .driving, session.state != .arrived {
             let speed = session.state == .gpsUnavailable ? nil : session.frame?.speed
-            VStack(spacing: 0) {
-                if let speed {
-                    let display = session.settings.speedPresentation(speed, locale: locale)
-                    Text(display.amount).font(.system(.title, design: .rounded).bold().monospacedDigit())
-                    Text(display.unit).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                } else {
-                    Text("–").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 5) {
+                if let road = session.road.details {
+                    RoadContextView(info: road, options: session.roadOptions, units: mapSettings.units, locale: locale,
+                                    navigation: session.settings)
+                }
+                HStack(alignment: .bottom, spacing: 6) {
+                    speedReadout(speed)
+                    if session.settings.road.showLimit, let limit = session.road.details?.limit, let numeric = limit.numeric {
+                        RoadSpeedSign(value: numeric.value, unit: numeric.symbol)
+                    }
                 }
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .frame(minWidth: 58, minHeight: 48)
-            .novaSurface(radius: 17)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(LocalizedStringKey(speed == nil ? "Speed unavailable" : "Current speed"))
-            .accessibilityValue(Text(verbatim: speed.map {
-                let display = session.settings.speedPresentation($0, locale: locale)
-                return "\(display.amount) \(display.unit)"
-            } ?? ""))
-            .accessibilityIdentifier("navigationSpeed")
         }
+    }
+
+    private func speedReadout(_ speed: Double?) -> some View {
+        let overspeed = session.settings.road.warnOverspeed && session.road.details?.overspeed == true
+        return VStack(spacing: 0) {
+            if let speed {
+                let display = session.settings.speedPresentation(speed, locale: locale)
+                Text(display.amount).font(.system(.title, design: .rounded).bold().monospacedDigit())
+                Text(display.unit).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                if overspeed {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.red)
+                }
+            } else {
+                Text("–").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .frame(minWidth: 58, minHeight: 48)
+        .novaSurface(radius: 17)
+        .foregroundStyle(overspeed ? Color.red : Color.primary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(LocalizedStringKey(overspeed ? "Speed limit exceeded" : speed == nil ? "Speed unavailable" : "Current speed"))
+        .accessibilityValue(Text(verbatim: speed.map {
+            let display = session.settings.speedPresentation($0, locale: locale)
+            return "\(display.amount) \(display.unit)"
+        } ?? ""))
+        .accessibilityIdentifier("navigationSpeed")
     }
 
     #if DEBUG
