@@ -49,6 +49,7 @@ final class MapEngine {
     private(set) var heading: Double = 0
     @ObservationIgnored var latestFix: CLLocation?
     @ObservationIgnored private(set) var followsSelection = false
+    @ObservationIgnored private(set) var hasAutoCenteredOnUser = false
     var tracking: TrackingMode = .off
     var hasLocation = false
     var locationFailed = false
@@ -56,6 +57,22 @@ final class MapEngine {
     private(set) var command: CameraCommand?
     private(set) var selection: MapSelection?
     var measurementOrigin: GeoPoint?
+
+    func centerOnInitialLocationIfNeeded(_ point: GeoPoint) {
+        guard !hasAutoCenteredOnUser, selection == nil else { return }
+        hasAutoCenteredOnUser = true
+        let localRegion = MKCoordinateRegion(
+            center: point.coordinate,
+            latitudinalMeters: 3_200,
+            longitudinalMeters: 3_200
+        )
+        command = CameraCommand(action: .viewport(localRegion))
+    }
+
+    func markManualInteraction() {
+        hasAutoCenteredOnUser = true
+        followsSelection = false
+    }
 
     func routingLocation(now: Date = Date()) -> GeoPoint? {
         guard let latestFix, latestFix.horizontalAccuracy >= 0, latestFix.horizontalAccuracy <= 250,

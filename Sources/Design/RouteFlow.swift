@@ -53,7 +53,21 @@ final class RouteFlow {
             content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: .alternative))
         }
         if let route = session.selected {
-            content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: .selected))
+            if route.isTransit {
+                for transitLeg in route.transitLegs {
+                    let style: RouteMapContent.Path.Style = transitLeg.kind == .walk
+                        ? .walking
+                        : .transit(hexColor: transitLeg.colorHex)
+                    content.paths.append(.init(id: transitLeg.id, geometry: [transitLeg.geometry], style: style))
+                    if transitLeg.isTransitVehicle {
+                        content.markers.append(.init(point: transitLeg.boardingStop.point, title: transitLeg.boardingStop.name, kind: .transitStop))
+                        content.markers.append(.init(point: transitLeg.alightStop.point, title: transitLeg.alightStop.name, kind: .transitStop))
+                    }
+                }
+            } else {
+                let style: RouteMapContent.Path.Style = session.draft.mode == .walking ? .walking : .selected
+                content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: style))
+            }
         } else if !session.partialLegs.isEmpty {
             content.paths.append(.init(id: partialID, geometry: session.partialLegs.map(\.option.geometry), style: .partial))
         }

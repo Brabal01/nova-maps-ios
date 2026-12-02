@@ -181,7 +181,7 @@ struct MapCanvas: UIViewRepresentable {
         private func manualMove() {
             manualViewportPending = true
             viewportTask?.cancel()
-            parent.engine.stopFocusingSelection()
+            parent.engine.markManualInteraction()
             parent.onManualMapMove()
         }
 
@@ -328,6 +328,10 @@ struct MapCanvas: UIViewRepresentable {
                     guard let self, self.parent.showLocation else { return }
                     self.parent.engine.hasLocation = true
                     self.parent.engine.locationFailed = false
+                    if !self.parent.navigationActive && !self.parent.planningRoute,
+                       let point = GeoPoint(coordinate: fix.coordinate) {
+                        self.parent.engine.centerOnInitialLocationIfNeeded(point)
+                    }
                 }
             }
 

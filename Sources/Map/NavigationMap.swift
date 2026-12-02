@@ -1,6 +1,10 @@
 import MapKit
 import UIKit
 
+enum MapCameraState: String, Equatable, Sendable {
+    case freeBrowsing, followUser, followRoute, routeOverview, manualExploration
+}
+
 struct NavigationCameraFrame: Equatable {
     let point: GeoPoint
     let heading: Double
@@ -12,15 +16,31 @@ struct NavigationCameraFrame: Equatable {
     let autoZoom: Bool
     let fresh: Bool
     let renderMotion: Bool
+    var mode: RouteMode = .driving
 
     var targetDistance: Double {
-        guard autoZoom else { return walking ? 350 : 780 }
+        let activeMode = walking ? .walking : mode
+        guard autoZoom else {
+            switch activeMode {
+            case .walking: return 320
+            case .cycling: return 460
+            case .driving: return 760
+            case .transit: return 950
+            }
+        }
         let speed = max(0, self.speed ?? 0)
-        let base = walking ? 285 + speed * 14 : 450 + speed * 32
-        guard let maneuverDistance, maneuverDistance < 340 else { return min(1_700, base) }
-        let close = walking ? 230 : 340 + speed * 13
-        let ratio = min(1, max(0, maneuverDistance / 340))
-        return min(1_700, close + (base - close) * ratio)
+        let base: Double
+        switch activeMode {
+        case .walking: base = 260 + speed * 14
+        case .cycling: base = 340 + speed * 22
+        case .driving: base = 440 + speed * 34
+        case .transit: base = 700 + speed * 25
+        }
+        let cap: Double = activeMode == .driving ? 1_900 : 1_200
+        guard let maneuverDistance, maneuverDistance < 360 else { return min(cap, base) }
+        let close = activeMode == .walking ? 210 : (activeMode == .cycling ? 260 : 320 + speed * 12)
+        let ratio = min(1, max(0, maneuverDistance / 360))
+        return min(cap, close + (base - close) * ratio)
     }
 
     var visualPoint: GeoPoint {

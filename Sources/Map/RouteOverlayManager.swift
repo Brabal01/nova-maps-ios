@@ -3,7 +3,7 @@ import UIKit
 
 struct RouteMapMarker: Equatable {
     enum Kind: Equatable {
-        case start, finish, stop(Int), candidate, nearby(UUID), roadCamera
+        case start, finish, stop(Int), candidate, nearby(UUID), roadCamera, transitStop
     }
 
     let point: GeoPoint
@@ -13,7 +13,9 @@ struct RouteMapMarker: Equatable {
 
 struct RouteMapContent: Equatable {
     struct Path: Equatable {
-        enum Style { case selected, alternative, partial, traveled }
+        enum Style: Equatable {
+            case selected, alternative, partial, traveled, walking, transit(hexColor: String?)
+        }
 
         let id: UUID
         let geometry: [[GeoPoint]]
@@ -42,6 +44,7 @@ final class RouteOverlayManager {
     private struct DrawnLine {
         let path: RouteMapContent.Path
         let line: MKPolyline
+        let isCasing: Bool
     }
 
     private var content = RouteMapContent()
@@ -50,15 +53,7 @@ final class RouteOverlayManager {
 
     func update(on map: MKMapView, content newContent: RouteMapContent) {
         if content.paths != newContent.paths {
-            map.removeOverlays(lines.map(\.line))
-            lines = newContent.paths.flatMap { path in
-                path.geometry.compactMap { geometry in
-                    guard geometry.count >= 2 else { return nil }
-                    let coordinates = geometry.map(\.coordinate)
-                    return DrawnLine(path: path, line: MKPolyline(coordinates: coordinates, count: coordinates.count))
-                }
-            }
-            map.addOverlays(lines.map(\.line), level: .aboveRoads)
+            reconcilePaths(on: map, newPaths: newContent.paths)
         }
         if content.markers != newContent.markers {
             map.removeAnnotations(annotations)
@@ -68,6 +63,50 @@ final class RouteOverlayManager {
         content = newContent
     }
 
+    /// Diffs polylines by Path identity so unchanged active route lines never flicker on GPS ticks.
+    private func reconcilePaths(on map: MKMapView, newPaths: [RouteMapContent.Path]) {
+        let newByID = Dictionary(uniqueKeysWithValues: newPaths.map { ($0.id, $0) })
+        let oldByID = Dictionary(uniqueKeysWithValues: content.paths.map { ($0.id, $0) })
+
+        var retained: [DrawnLine] = []
+        var toRemove: [MKPolyline] = []
+        for entry in lines {
+            if let matching = newByID[entry.path.id], matching == entry.path {
+                retained.append(entry)
+            } else {
+                toRemove.append(entry.line)
+            }
+        }
+        if !toRemove.isEmpty {
+            map.removeOverlays(toRemove)
+        }
+
+        var added: [DrawnLine] = []
+        for path in newPaths {
+            if oldByID[path.id] == path { continue }
+            for geometry in path.geometry where geometry.count >= 2 {
+                let coordinates = geometry.map(\.coordinate)
+                if needsCasing(path.style) {
+                    let casing = MKPolyline(coordinates: coordinates, count: coordinates.count)
+                    added.append(DrawnLine(path: path, line: casing, isCasing: true))
+                }
+                let fill = MKPolyline(coordinates: coordinates, count: coordinates.count)
+                added.append(DrawnLine(path: path, line: fill, isCasing: false))
+            }
+        }
+        if !added.isEmpty {
+            map.addOverlays(added.map(\.line), level: .aboveRoads)
+        }
+        lines = retained + added
+    }
+
+    private func needsCasing(_ style: RouteMapContent.Path.Style) -> Bool {
+        switch style {
+        case .selected, .transit: return true
+        default: return false
+        }
+    }
+
     func renderer(for overlay: any MKOverlay) -> MKOverlayRenderer? {
         guard let line = lines.first(where: { $0.line === (overlay as AnyObject) }) else { return nil }
         let renderer = MKPolylineRenderer(polyline: line.line)
@@ -75,20 +114,51 @@ final class RouteOverlayManager {
         renderer.lineJoin = .round
         switch line.path.style {
         case .selected:
-            renderer.strokeColor = NovaPalette.route
-            renderer.lineWidth = 7
+            if line.isCasing {
+                renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.35)
+                renderer.lineWidth = 11
+            } else {
+                renderer.strokeColor = NovaPalette.route
+                renderer.lineWidth = 7
+            }
         case .alternative:
-            renderer.strokeColor = NovaPalette.alternative
-            renderer.lineWidth = 5
+            renderer.strokeColor = UIColor { traits in
+                traits.userInterfaceStyle == .dark
+                    ? UIColor.systemBlue.withAlphaComponent(0.42)
+                    : UIColor.systemBlue.withAlphaComponent(0.34)
+            }
+            renderer.lineWidth = 6
         case .partial:
             renderer.strokeColor = NovaPalette.route
             renderer.lineWidth = 5
             renderer.lineDashPattern = [8, 6]
+        case .walking:
+            renderer.strokeColor = NovaPalette.route
+            renderer.lineWidth = 5
+            renderer.lineDashPattern = [2, 8]
         case .traveled:
             renderer.strokeColor = NovaPalette.traveled
             renderer.lineWidth = 5
+        case let .transit(hexColor):
+            let color = hexColor.flatMap(Self.color(fromHex:)) ?? NovaPalette.route
+            if line.isCasing {
+                renderer.strokeColor = color.withAlphaComponent(0.3)
+                renderer.lineWidth = 10
+            } else {
+                renderer.strokeColor = color
+                renderer.lineWidth = 6.5
+            }
         }
         return renderer
+    }
+
+    static func color(fromHex raw: String) -> UIColor? {
+        let cleaned = raw.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
+        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
+        let r = CGFloat((value >> 16) & 0xFF) / 255.0
+        let g = CGFloat((value >> 8) & 0xFF) / 255.0
+        let b = CGFloat(value & 0xFF) / 255.0
+        return UIColor(red: r, green: g, blue: b, alpha: 1.0)
     }
 
     func view(for annotation: RouteMarkerAnnotation, in map: MKMapView) -> MKAnnotationView {
@@ -105,6 +175,7 @@ final class RouteOverlayManager {
         case .start:
             marker.glyphImage = UIImage(systemName: "location.fill")
         case .finish:
+            marker.markerTintColor = .systemRed
             marker.glyphImage = UIImage(systemName: "flag.checkered")
         case let .stop(index):
             marker.glyphText = index.formatted()
@@ -121,6 +192,11 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: "mappin")
             marker.displayPriority = .defaultHigh
             marker.titleVisibility = .hidden
+        case .transitStop:
+            marker.markerTintColor = .systemIndigo
+            marker.glyphImage = UIImage(systemName: "tram.fill")
+            marker.displayPriority = .defaultHigh
+            marker.titleVisibility = .adaptive
         }
         marker.accessibilityLabel = annotation.title
         return marker
@@ -129,10 +205,10 @@ final class RouteOverlayManager {
     func alternate(at tap: CGPoint, in map: MKMapView) -> UUID? {
         var selectedDistance = CGFloat.infinity
         var alternatives: [UUID: CGFloat] = [:]
-        for entry in lines {
+        for entry in lines where !entry.isCasing {
             let distance = distanceToLine(at: tap, line: entry.line, map: map)
             switch entry.path.style {
-            case .selected:
+            case .selected, .transit, .walking:
                 selectedDistance = min(selectedDistance, distance)
             case .alternative:
                 alternatives[entry.path.id] = min(alternatives[entry.path.id] ?? .infinity, distance)
@@ -140,7 +216,7 @@ final class RouteOverlayManager {
             }
         }
         let nearby = alternatives.sorted { $0.value < $1.value }
-        guard let closest = nearby.first, closest.value <= 15, closest.value + 5 < selectedDistance else { return nil }
+        guard let closest = nearby.first, closest.value <= 18, closest.value + 5 < selectedDistance else { return nil }
         if nearby.count > 1, nearby[1].value - closest.value < 4 { return nil }
         return closest.key
     }
@@ -191,7 +267,6 @@ enum RouteCameraController {
         let minimum = MKMapPointsPerMeterAtLatitude(first.latitude) * minimumMeters
         let dx = max(0, (minimum - rect.width) / 2)
         let dy = max(0, (minimum - rect.height) / 2)
-        // The shared bottom inset already shortens MapCanvas to the visible area.
         let top = min(76, max(map.safeAreaInsets.top, map.bounds.height * 0.16))
         let trailing = min(84, map.bounds.width * 0.23)
         let bottom = min(62, map.bounds.height * 0.23)
