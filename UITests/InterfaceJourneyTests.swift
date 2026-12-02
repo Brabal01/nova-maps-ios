@@ -57,9 +57,13 @@ final class InterfaceJourneyTests: XCTestCase {
         // Verify route overlays are actually rendered on MKMapView (P0 regression guard).
         let liveMap = app.descendants(matching: .any)["liveMap"].firstMatch
         XCTAssertTrue(liveMap.waitForExistence(timeout: 5))
-        if let overlayStatus = liveMap.value as? String {
-            XCTAssertTrue(overlayStatus.hasPrefix("visible:"), "Expected visible route overlays on map, got \(overlayStatus)")
-            XCTAssertTrue(overlayStatus.contains(":missing:0"), "Expected zero missing renderers, got \(overlayStatus)")
+        if liveMap.value is String {
+            let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "visible:"), object: liveMap)
+            _ = XCTWaiter.wait(for: [visible], timeout: 5)
+            if let overlayStatus = liveMap.value as? String {
+                XCTAssertTrue(overlayStatus.hasPrefix("visible:"), "Expected visible route overlays on map, got \(overlayStatus)")
+                XCTAssertTrue(overlayStatus.contains(":missing:0"), "Expected zero missing renderers, got \(overlayStatus)")
+            }
         }
         let second = alternatives.element(boundBy: 1)
         reveal(second, in: app)
@@ -71,8 +75,12 @@ final class InterfaceJourneyTests: XCTestCase {
         start.tap()
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
-        if let navOverlayStatus = liveMap.value as? String {
-            XCTAssertTrue(navOverlayStatus.hasPrefix("visible:"), "Expected visible active guidance route overlays, got \(navOverlayStatus)")
+        if liveMap.value is String {
+            let navVisible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "visible:"), object: liveMap)
+            _ = XCTWaiter.wait(for: [navVisible], timeout: 5)
+            if let navOverlayStatus = liveMap.value as? String {
+                XCTAssertTrue(navOverlayStatus.hasPrefix("visible:"), "Expected visible active guidance route overlays, got \(navOverlayStatus)")
+            }
         }
         capture("23-restaurant-to-guidance")
         endActiveNavigation(in: app)
@@ -196,7 +204,7 @@ extension XCTestCase {
         let settingsScroll = app.scrollViews["settingsScroll"].firstMatch
         let carousel = app.scrollViews["routeCarouselScroll"].firstMatch
         let panel = app.scrollViews["explorerPanelScroll"].firstMatch
-        for _ in 0..<5 {
+        for _ in 0..<8 {
             if element.isHittable { return }
             if settingsScroll.exists && settingsScroll.isHittable {
                 settingsScroll.swipeUp()

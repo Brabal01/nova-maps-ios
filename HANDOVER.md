@@ -1,4 +1,12 @@
-# Nova Maps — Cross-AI Handover (`feature/v5-2-route-rendering-premium-ui-performance`)
+# Nova Maps — Cross-AI Handover (`feature/v6-google-places-smart-search-traffic`)
+
+## V6 (`1.5.0` build `11`)
+
+- **Branch:** `feature/v6-google-places-smart-search-traffic` (branched from `feature/v5-2-route-rendering-premium-ui-performance` at `0ae8c5b`).
+- **P0 Integrated Traffic Rendering Engine:** `Sources/Map/TrafficRenderingEngine.swift` + `RouteOverlayManager.swift` render continuous dark-blue-cased route polylines with integrated blue/orange/red/dark-red congestion segments, deterministic overlap resolution, traveled-offset clipping during active navigation, and an honest Apple MapKit translucent-corridor fallback (zero fabricated congestion). Surrounding-road traffic (`settings.traffic`) is independent of route-integrated traffic (`settings.integrateTrafficIntoRoute`, ON by default).
+- **Keyless Hybrid Search & Enrichment (Zero API Keys / Zero Paid APIs):** `HybridPlaceSearchProvider`, `PhotonPlaceSearchProvider`, `OpeningHoursParser`, `PlaceEnrichmentService` (`PlaceEntityMatcher` strict matching with OSM Overpass, Wikidata/Wikipedia, and Wikimedia Commons attributed photos), and `OpenDataRequestTracker`. Vela/Kite GPL-3.0 Google web scraping audited and rejected in `docs/DATA_LICENSING.md`.
+- **Place Details 2.0, Saved Collections & Settings:** Live opening hours, lazy attributed Wikimedia photo gallery + lightbox, verified descriptions & OSM amenities, `Open in Apple Maps` / `Open in Google Maps`, backward-compatible `LocalLibrary` with custom collections (colors/icons/map visibility), notes, JSON import/export, zoom-adaptive Smart POI markers, dedicated `Traffic` and `Data providers` sections in `SettingsView`, and `Reset to defaults`.
+- **Tests & V7 Readiness:** `Tests/TrafficRenderingEngineTests.swift`, `Tests/OpenDataSearchAndLibraryTests.swift`, and `docs/V7_PUBLIC_TRANSPORT_READINESS.md`.
 
 ## V5.2 (`1.4.0` build `10`)
 

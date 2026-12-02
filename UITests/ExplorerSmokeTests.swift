@@ -96,4 +96,28 @@ final class ExplorerSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         capture("39-dark-settings")
     }
+
+    @MainActor
+    func testV6TrafficAndDataProvidersSettings() {
+        let app = launchNova()
+        let settings = app.buttons["openSettings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+
+        let trafficLink = app.descendants(matching: .any)["trafficSettingsLink"].firstMatch
+        reveal(trafficLink, in: app)
+        trafficLink.tap()
+        XCTAssertTrue(app.navigationBars["Traffic"].waitForExistence(timeout: 5))
+        capture("47-v6-traffic-settings")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let dataLink = app.descendants(matching: .any)["dataProvidersSettingsLink"].firstMatch
+        reveal(dataLink, in: app)
+        dataLink.tap()
+        XCTAssertTrue(app.navigationBars["Data providers"].waitForExistence(timeout: 5))
+        capture("48-v6-data-providers")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+    }
 }

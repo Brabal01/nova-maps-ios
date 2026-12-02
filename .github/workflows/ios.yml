@@ -2,7 +2,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, feature/v5-ui-ux-overhaul, feature/v5-1-pure-ui-redesign, feature/v5-2-route-rendering-premium-ui-performance]
+    branches: [main, feature/v5-ui-ux-overhaul, feature/v5-1-pure-ui-redesign, feature/v5-2-route-rendering-premium-ui-performance, feature/v6-google-places-smart-search-traffic]
   workflow_dispatch:
     inputs:
       verify_full:

@@ -1,5 +1,13 @@
 # Project status
 
+## V6 Integrated Traffic Rendering, Keyless Hybrid Search & Smart Saved Places (`1.5.0` build `11`, In Verification)
+
+`feature/v6-google-places-smart-search-traffic` branches from V5.2 (`0ae8c5b`). It delivers the P0 Integrated Traffic Rendering Engine (`TrafficRenderingEngine`, `TrafficRouteSlicer`, `.trafficSegment`, `.selectedTrafficCorridor`, independent surrounding-road vs active-route traffic toggles), keyless hybrid search and enrichment (`HybridPlaceSearchProvider`, `PhotonPlaceSearchProvider`, `OpeningHoursParser`, `PlaceEnrichmentService` with strict `PlaceEntityMatcher` over OSM Overpass + Wikidata/Wikipedia + Wikimedia Commons attributed photos, zero paid APIs/keys/scraping), Place Details 2.0, backward-compatible Saved Places collections (custom colors/icons, map display, notes, JSON import/export), zoom-adaptive Smart POI markers, dedicated Traffic & Data Providers settings, V6 unit tests (`TrafficRenderingEngineTests`, `OpenDataSearchAndLibraryTests`), and `docs/V7_PUBLIC_TRANSPORT_READINESS.md`.
+
+- **Local Windows checks:** Localization 1:1 EN/CS parity verified (0 duplicates, 0 diffs).
+- **GitHub Actions CI (Xcode 27.2, iPhone 14 primary simulator):** Pending / triggered on push to `feature/v6-google-places-smart-search-traffic`.
+- **Physical iPhone checks:** Pending SideStore / LiveContainer installation of `NovaMaps-v1.5.0-SideStore.ipa` and live field checks (integrated traffic corridor, hybrid search & OSM/Wikimedia enrichment, saved collections on map + JSON backup).
+
 ## V5.2 Route Rendering, Premium UI 2.0, Performance & Stability (`1.4.0` build `10`, In Verification)
 
 `feature/v5-2-route-rendering-premium-ui-performance` branches from V5.1 (`1d5be07`). It fixes the P0 invisible-route bug (`RouteOverlayManager` synchronous registration before `map.addOverlays`), delivers Route Rendering Engine 2.0 with `RouteRenderDiagnostics` and regression/performance tests (`RouteRenderingAndPerformanceTests`), harmonizes Premium UI 2.0 across all screens (full-bleed Liquid Glass, interactive ETA map bubbles, floating Layers panel, rebuilt Saved Places, Place Detail, Route Carousel, adaptive Navigation HUD for classic notched iPhones & Dynamic Island, Nova Settings Dashboard), applies Performance Engine optimizations, and documents V6 Google Places readiness (`docs/V6_GOOGLE_PLACES_READINESS.md`).
