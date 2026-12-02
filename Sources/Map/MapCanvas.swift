@@ -113,6 +113,8 @@ struct MapCanvas: UIViewRepresentable {
                 if enabled { camera.centerCoordinateDistance = min(camera.centerCoordinateDistance, 4_000) }
                 camera.pitch = enabled ? 55 : 0
                 map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
+            case let .viewport(region):
+                map.setRegion(region, animated: !UIAccessibility.isReduceMotionEnabled)
             }
         }
 
@@ -286,6 +288,9 @@ struct MapCanvas: UIViewRepresentable {
             }
             if let result = annotation as? SearchResultAnnotation {
                 return searchMarkers.view(for: result, on: mapView)
+            }
+            if let cluster = annotation as? MKClusterAnnotation {
+                return searchMarkers.view(for: cluster, on: mapView)
             }
             if let marker = annotation as? RouteMarkerAnnotation { return routeOverlays.view(for: marker, in: mapView) }
             guard annotation is MKPointAnnotation else { return nil }

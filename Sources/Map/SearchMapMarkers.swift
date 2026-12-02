@@ -14,6 +14,7 @@ final class SearchMapMarkers {
     private var markers: [UUID: SearchResultAnnotation] = [:]
     private var selection: UUID?
     private static let reuseID = "NovaSearchResult"
+    private static let clusterReuseID = "NovaSearchCluster"
 
     func update(on map: MKMapView, results: [PlaceResult], selected: UUID?) {
         let ids = Set(results.map(\.id))
@@ -43,7 +44,8 @@ final class SearchMapMarkers {
         view.annotation = annotation
         let isSelected = selection == annotation.place.id
         view.markerTintColor = annotation.place.category?.markerTint ?? (isSelected ? NovaPalette.route : .systemGray)
-        view.glyphImage = UIImage(systemName: annotation.place.symbol)
+        view.glyphImage = UIImage(systemName: annotation.place.symbol,
+                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: isSelected ? 18 : 15))
         view.displayPriority = isSelected ? .required : .defaultHigh
         view.collisionMode = .circle
         view.clusteringIdentifier = isSelected ? nil : "nova-search"
@@ -54,6 +56,24 @@ final class SearchMapMarkers {
         view.accessibilityTraits.insert(.button)
         if isSelected { view.accessibilityTraits.insert(.selected) }
         else { view.accessibilityTraits.remove(.selected) }
+        return view
+    }
+
+    func view(for cluster: MKClusterAnnotation, on map: MKMapView) -> MKMarkerAnnotationView {
+        let view = map.dequeueReusableAnnotationView(withIdentifier: Self.clusterReuseID) as? MKMarkerAnnotationView
+            ?? MKMarkerAnnotationView(annotation: cluster, reuseIdentifier: Self.clusterReuseID)
+        view.annotation = cluster
+        let places = cluster.memberAnnotations.compactMap { ($0 as? SearchResultAnnotation)?.place }
+        let category = places.first?.category
+        let sharedCategory = places.allSatisfy { $0.category == category } ? category : nil
+        view.markerTintColor = sharedCategory?.markerTint ?? .systemGray
+        view.glyphText = cluster.memberAnnotations.count.formatted()
+        view.displayPriority = .required
+        view.collisionMode = .circle
+        view.titleVisibility = .hidden
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = String(localized: "Group of \(cluster.memberAnnotations.count) places")
+        view.accessibilityTraits.insert(.button)
         return view
     }
 }

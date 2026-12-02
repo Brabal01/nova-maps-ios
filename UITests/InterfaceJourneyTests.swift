@@ -23,6 +23,7 @@ final class InterfaceJourneyTests: XCTestCase {
         capture("03-search-results")
         app.buttons["panelHandle"].tap()
         app.buttons["panelHandle"].tap()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         capture("17-results-on-map")
         app.buttons["panelHandle"].tap()
 
@@ -38,6 +39,7 @@ final class InterfaceJourneyTests: XCTestCase {
         XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "Restaurace")
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
+        XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 5))
         app.buttons["panelHandle"].tap()
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Expanded")
         XCTAssertEqual(results.count, 3)

@@ -16,6 +16,7 @@ struct ExplorerView: View {
     @State private var presentation = ExplorerPresentation()
     @State private var searchCamera: RouteCameraRequest?
     @State private var searchAnchor: MKCoordinateRegion?
+    @State private var returnSearchViewport: MKCoordinateRegion?
     @State private var offersAreaSearch = false
     @State private var movedWhileSearching = false
     @State private var requestedTracking: TrackingMode?
@@ -604,6 +605,7 @@ struct ExplorerView: View {
         search.clear()
         searchCamera = nil
         searchAnchor = nil
+        returnSearchViewport = nil
         offersAreaSearch = false
         map.clearSelection()
         transition { $0.cancelSearch() }
@@ -613,6 +615,10 @@ struct ExplorerView: View {
         detail.cancel()
         map.clearSelection()
         transition { $0.closePlace() }
+        if presentation.context == .search, let previous = returnSearchViewport {
+            map.restoreViewport(previous)
+        }
+        returnSearchViewport = nil
     }
 
     private func beginMeasurement(at point: GeoPoint) {
@@ -742,6 +748,7 @@ struct ExplorerView: View {
     private func pick(_ place: MapSelection, focus: Bool = true) {
         detail.cancel()
         searchFocused = false
+        if presentation.context == .search { returnSearchViewport = map.region }
         searchCamera = nil
         feedback()
         map.select(place, focus: focus)
@@ -758,6 +765,8 @@ struct ExplorerView: View {
             return
         }
         searchFocused = false
+        if presentation.context == .search { returnSearchViewport = map.region }
+        searchCamera = nil
         map.clearSelection()
         transition { $0.selectPlace() }
         detail.resolve(MKMapItemRequest(mapFeatureAnnotation: feature)) { pick($0) }
