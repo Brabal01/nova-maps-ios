@@ -1,0 +1,75 @@
+import XCTest
+
+@MainActor
+final class RedesignJourneyTests: XCTestCase {
+    func testKeyboardDoesNotCoverSearchListAndCloseRestoresDock() {
+        let app = launchNova(arguments: ["--nova-uitest-fixtures"])
+        for _ in 0..<2 {
+            app.textFields["placeSearch"].tap()
+            let keyboard = app.keyboards.firstMatch
+            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+            let scroll = app.scrollViews["explorerPanelScroll"]
+            XCTAssertTrue(scroll.exists)
+            XCTAssertLessThanOrEqual(scroll.frame.maxY, keyboard.frame.minY + 1)
+            scroll.swipeUp()
+            XCTAssertTrue(app.buttons["cancelPlaceSearch"].isHittable)
+            app.buttons["cancelPlaceSearch"].tap()
+            XCTAssertTrue(app.buttons["openRoutePlanner"].waitForExistence(timeout: 5))
+            XCTAssertFalse(scroll.exists)
+        }
+    }
+
+    func testLayersAndForegroundRoundTrip() {
+        let app = launchNova()
+        app.buttons["Map controls"].tap()
+        app.buttons["Map layers"].tap()
+        let hybrid = app.buttons["mapStyle.hybrid"]
+        XCTAssertTrue(hybrid.waitForExistence(timeout: 5))
+        hybrid.tap()
+        XCTAssertTrue(hybrid.isSelected)
+        capture("40-map-layers")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(hybrid.waitForExistence(timeout: 5))
+        app.buttons["mapStyle.standard"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))
+    }
+
+    func testTransportPickerAndActiveTravelSurfaces() {
+        let app = launchNova(arguments: ["--nova-uitest-fixtures"])
+        let search = app.textFields["placeSearch"]
+        search.tap()
+        search.typeText("49.598, 17.259\n")
+        app.buttons["directionsForPlace"].tap()
+        for mode in ["cycling", "transit"] {
+            let picker = app.buttons["routeMode." + mode]
+            XCTAssertTrue(picker.waitForExistence(timeout: 8))
+            picker.tap()
+            let start = app.buttons["startGuidance"]
+            XCTAssertTrue(start.waitForExistence(timeout: 8))
+            reveal(start, in: app)
+            XCTAssertTrue(picker.isHittable)
+            capture(mode == "transit" ? "41-transit-planning" : "42-cycling-preview")
+            start.tap()
+            let surface = mode == "transit" ? "transitNavigationCard" : "navigationInstruction"
+            XCTAssertTrue(app.descendants(matching: .any)[surface].firstMatch.waitForExistence(timeout: 10))
+            XCTAssertFalse(app.descendants(matching: .any)["navigationSpeed"].firstMatch.exists)
+            capture(mode == "transit" ? "43-transit-navigation" : "44-cycling-navigation")
+            app.buttons["endNavigation"].tap()
+        }
+    }
+
+    func testStructuredDrivingGuidance() {
+        let app = launchNova(arguments: ["--nova-uitest-fixtures", "--nova-uitest-signs"])
+        app.textFields["placeSearch"].tap()
+        app.textFields["placeSearch"].typeText("49.598, 17.259\n")
+        app.buttons["directionsForPlace"].tap()
+        let start = app.buttons["startGuidance"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["navigationLaneGuidance"].firstMatch.waitForExistence(timeout: 10))
+        capture("45-roundabout-sign-and-lanes")
+    }
+}
