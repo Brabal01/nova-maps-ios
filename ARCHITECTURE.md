@@ -24,6 +24,8 @@ The app persists user-defined names, saved references and submitted text. Droppe
 
 `ExplorerPresentation` owns the current explorer context, panel height, one modal and a place return context. `RouteFlow` and `NavigationSession` retain their existing app-level ownership. The map bridge uses viewport-aware fitting and cancels pending automatic fits on user manipulation. `SearchMapMarkers` updates only the changed result annotations and preserves IDs across the list and map. SwiftUI uses shared semantic color and surface components, with public Liquid Glass for floating controls on supported systems. See [flow](docs/UI_NAVIGATION_FLOW.md) and [design system](docs/DESIGN_SYSTEM.md).
 
+V3.2 separates the draft search phase, request generation and committed result batch. The explorer issues one camera fit from a new batch and receives settled viewport events from MapKit. Manual movement cancels any in-flight camera fit and exposes an explicit search action when the viewport changes substantially. The provider and guidance engines remain separate from this presentation logic.
+
 ## Route planning
 
 `RoutePlanningEngine` consumes a `RoutingProvider`. It requests one leg at a time and propagates estimated arrivals forward to departure requests, or estimated departures backward to arrival requests. To keep the request count bounded, one leg branches into alternatives. Up to two alternatives survive for a single leg and up to one for a multi-leg itinerary. An alternative recalculates only its affected remaining legs. Providers can supply lane data with a maneuver in a future integration.

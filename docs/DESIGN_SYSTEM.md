@@ -4,7 +4,9 @@
 
 Use adaptive iOS system backgrounds and the primary and secondary text roles. `NovaPalette` uses blue for the active route, current selection and controls. A darker adaptive green fills the Start action so its white label retains contrast. Success uses green with a checkmark or explicit text. Orange marks advisory traffic or route conditions. Red marks critical location problems, the simulation banner accent and destructive actions. Alternative and traveled route lines are gray. Their line weights and the selected alternative checkmark establish a second visual distinction.
 
-`novaSurface` uses native regular, interactive Liquid Glass for the small floating map control group on iOS 26+. On iOS 18 it uses regular material with a discrete border. Detail panels and guidance use an opaque adaptive surface so their type stays legible above bright, dark or satellite imagery. Reduce Transparency and Increase Contrast use the opaque fallback for floating controls too.
+`novaSurface` uses native regular, interactive Liquid Glass for small floating controls on iOS 26+. On iOS 18 it uses regular system material. Detail panels and guidance use an opaque adaptive surface so their type stays legible above bright, dark or satellite imagery. Reduce Transparency and Increase Contrast use the opaque fallback for floating controls too.
+
+V3.2 uses a connected neutral sheet with upper corners and a restrained shadow. Result rows use strong primary text with secondary postal text. Orange marks restaurants, brown marks cafés, blue marks parking and transit, teal marks fuel and charging, purple marks hotels, indigo marks shopping and red marks healthcare. Rows and markers use the provider category, with a neutral pin for other real places. A magnifier represents a draft suggestion. The driving maneuver card uses a deep adaptive green with white instruction text. Larger speed digits and a secondary localized unit occupy one compact surface.
 
 ## Interaction
 

@@ -1,5 +1,11 @@
 # Project status
 
+## V3.2 Map search and guidance interface
+
+Nova Maps 1.2.2 build 5 is on [feature/v3-2-apple-ui](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-2-apple-ui). [Draft PR #4](https://github.com/Brabal01/nova-maps-ios/pull/4) targets the V3.1 branch from PR #3.
+
+V3.2 adds automatic search camera fitting, a compact result sheet, shared map and list selection, a viewport-based area action, category artwork from SF Symbols, shorter postal addresses, revised guidance and a larger speed readout. The active navigation engines and V4 radar roadmap remain in place. Simulator and SideStore verification are in progress. [Visual direction](V3_2_VISUAL_DIRECTION.md) · [Design system](DESIGN_SYSTEM.md) · [Interface flow](UI_NAVIGATION_FLOW.md)
+
 ## V3.1 Map-first interface
 
 Nova Maps 1.2.1 build 4 is on [feature/v3-ui-ux-redesign](https://github.com/Brabal01/nova-maps-ios/tree/feature/v3-ui-ux-redesign). [Draft PR #3](https://github.com/Brabal01/nova-maps-ios/pull/3) targets the V3 branch from PR #2. V2 and V3 are both included in the branch ancestry.

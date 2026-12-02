@@ -1,5 +1,11 @@
 # V3.1 UI and UX audit
 
+## V3.2 finding and repair
+
+The user's image is a composition reference with illustrative restaurant data. Source review of V3.1 confirmed that typing presented coordinate-free suggestions, submitting left the panel expanded, and a separate Show results on map action was the only path that disabled tracking and fitted a result camera. A place could therefore be in the committed result list and still be outside the visible map. The V3.1 fixture screenshots show pins after resolution and are evidence of that later state. The code review does not identify which phase was active on the physical phone.
+
+V3.2 lowers the panel on submission, ends tracking, resolves known category names through the Apple provider, and drives map pins, rows and first viewport fit from the same committed batch. Category styling and a shorter postal row strengthen distinction from autocomplete. Search this area follows a meaningful user viewport change and replaces the batch when the provider responds. [Visual direction](V3_2_VISUAL_DIRECTION.md)
+
 ## Baseline and evidence
 
 The baseline is V3 at `73d7ac6f656afe84fab2287058cb5b8dd6db9d70`, the head of open PR #2. The UI was inspected in source and in the actual screen recording from the V3 iPhone simulator run 46763332527. At 6 seconds its explorer left roughly half the height to the map after system bars and the default search panel. At 13 and 16 seconds the recording showed Apple business labels once a close viewport and tiles were available. The recording predates the final V3 voice selector adjustment, which was inspected in source. No physical-device coverage was inferred from the recording. [Baseline diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/46763332527)
