@@ -6,6 +6,7 @@ struct RouteMapMarker: Equatable {
     enum Kind: Equatable {
         case start, finish, stop(Int), candidate, nearby(UUID), roadCamera, transitStop
         case routeBubble(routeID: UUID, duration: String, subtitle: String?, isSelected: Bool)
+        case trafficIncident(severity: TrafficSeverity, delayText: String?)
     }
 
     let point: GeoPoint
@@ -16,13 +17,15 @@ struct RouteMapMarker: Equatable {
 struct RouteMapContent: Equatable {
     struct Path: Equatable {
         enum Style: Equatable {
-            case selected, alternative, partial, traveled, walking, cycling, transit(hexColor: String?)
+            case selected, selectedTrafficCorridor, alternative, partial, traveled, walking, cycling, transit(hexColor: String?)
+            case trafficSegment(TrafficSeverity)
 
             var zRank: Int {
                 switch self {
                 case .alternative: 0
-                case .partial, .selected, .cycling, .walking, .transit: 1
-                case .traveled: 2
+                case .partial, .selected, .selectedTrafficCorridor, .cycling, .walking, .transit: 1
+                case .trafficSegment: 2
+                case .traveled: 3
                 }
             }
         }
@@ -46,6 +49,9 @@ struct RouteRenderDiagnostics: Equatable, Encodable, Sendable {
     var desyncRepairs: Int = 0
     var activeProvider: String = "none"
     var renderState: String = "idle"
+    var trafficRenderState: String = "disabled"
+    var trafficSegmentCount: Int = 0
+    var trafficSource: String = "none"
     var lastRemovalReason: String? = nil
     var lastReplacementReason: String? = nil
     var lastUpdated: TimeInterval = 0
@@ -86,6 +92,8 @@ final class RouteOverlayManager {
 
     func update(on map: MKMapView, content newContent: RouteMapContent,
                 mapStyle: MapStyle = .standard, provider: RoutingProviderKind? = nil,
+                trafficState: TrafficRenderState = .disabled,
+                trafficSource: TrafficDataSource = .none,
                 reason: String? = nil) {
         let styleChanged = mapStyle != lastMapStyle
         lastMapStyle = mapStyle
@@ -93,6 +101,8 @@ final class RouteOverlayManager {
         if let provider {
             diagnostics.activeProvider = provider.rawValue
         }
+        diagnostics.trafficRenderState = trafficState.rawValue
+        diagnostics.trafficSource = trafficSource.rawValue
 
         let pathsChanged = content.paths != newContent.paths
         let hasDesync = detectDesync(on: map)
@@ -228,6 +238,10 @@ final class RouteOverlayManager {
             total + path.geometry.reduce(0) { $0 + $1.count }
         }
         diagnostics.registeredOverlayCount = lineRegistry.count
+        diagnostics.trafficSegmentCount = paths.reduce(0) { count, path in
+            if case .trafficSegment = path.style { return count + 1 }
+            return count
+        }
         let registeredIDs = Set(lineRegistry.keys)
         diagnostics.activeOverlayCount = map.overlays.reduce(0) { count, overlay in
             count + (registeredIDs.contains(ObjectIdentifier(overlay as AnyObject)) ? 1 : 0)
@@ -258,8 +272,8 @@ final class RouteOverlayManager {
 
     private func needsCasing(_ style: RouteMapContent.Path.Style) -> Bool {
         switch style {
-        case .selected, .alternative, .cycling, .walking, .transit: return true
-        case .partial, .traveled: return false
+        case .selected, .selectedTrafficCorridor, .alternative, .cycling, .walking, .transit: return true
+        case .partial, .traveled, .trafficSegment: return false
         }
     }
 
@@ -282,13 +296,31 @@ final class RouteOverlayManager {
         case .selected:
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
-                    ? UIColor.white.withAlphaComponent(0.75)
-                    : UIColor(red: 0.01, green: 0.28, blue: 0.72, alpha: 0.50)
-                renderer.lineWidth = imageryContrast ? 13 : 12
+                    ? UIColor.white.withAlphaComponent(0.78)
+                    : UIColor(red: 0.01, green: 0.28, blue: 0.72, alpha: 0.90)
+                renderer.lineWidth = imageryContrast ? 13 : 12.5
             } else {
                 renderer.strokeColor = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 1.0)
-                renderer.lineWidth = 8
+                renderer.lineWidth = 8.5
             }
+        case .selectedTrafficCorridor:
+            // Crisp dark-blue active route casing with a translucent inner corridor so native Apple MapKit
+            // road traffic remains visible inside the active route when per-segment feeds are unavailable.
+            if line.isCasing {
+                renderer.strokeColor = imageryContrast
+                    ? UIColor.white.withAlphaComponent(0.85)
+                    : UIColor(red: 0.01, green: 0.30, blue: 0.76, alpha: 0.92)
+                renderer.lineWidth = imageryContrast ? 13.5 : 13.0
+            } else {
+                renderer.strokeColor = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 0.44)
+                renderer.lineWidth = 7.5
+            }
+        case let .trafficSegment(severity):
+            // Integrated congestion band rendered inside the continuous blue active-route casing.
+            renderer.lineCap = .butt
+            renderer.lineJoin = .round
+            renderer.strokeColor = severity.overlayColor
+            renderer.lineWidth = 8.5
         case .cycling:
             let cyclingFill = UIColor(red: 0.06, green: 0.72, blue: 0.50, alpha: 1.0)
             if line.isCasing {
@@ -410,6 +442,11 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: "tram.fill")
             marker.displayPriority = .defaultHigh
             marker.titleVisibility = .adaptive
+        case let .trafficIncident(severity, delayText):
+            marker.markerTintColor = severity.overlayColor
+            marker.glyphImage = UIImage(systemName: severity.symbolName)
+            marker.displayPriority = .required
+            marker.titleVisibility = delayText != nil ? .visible : .adaptive
         case .routeBubble:
             break
         }
@@ -423,7 +460,7 @@ final class RouteOverlayManager {
         for entry in lines where !entry.isCasing {
             let distance = distanceToLine(at: tap, line: entry.line, map: map)
             switch entry.path.style {
-            case .selected, .cycling, .transit, .walking:
+            case .selected, .selectedTrafficCorridor, .cycling, .transit, .walking, .trafficSegment:
                 selectedDistance = min(selectedDistance, distance)
             case .alternative:
                 alternatives[entry.path.id] = min(alternatives[entry.path.id] ?? .infinity, distance)

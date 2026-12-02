@@ -28,6 +28,8 @@ struct MapCanvas: UIViewRepresentable {
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
     var activeProvider: RoutingProviderKind? = nil
+    var routeTrafficState: TrafficRenderState = .disabled
+    var routeTrafficSource: TrafficDataSource = .none
     var onRenderDiagnostics: ((RouteRenderDiagnostics) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -111,7 +113,12 @@ struct MapCanvas: UIViewRepresentable {
             abs(map.layoutMargins.bottom - targetMargins.bottom) > 1 {
             map.layoutMargins = targetMargins
         }
-        let traffic = navigationActive && forceTraffic || settings.traffic
+        // Surrounding-road traffic (`settings.traffic`) is independent from route-integrated traffic.
+        // Only enable MapKit's native map-wide traffic layer when surrounding-road traffic is ON, or when
+        // Apple MapKit corridor fallback needs it during driving planning/navigation and autoTrafficInDriving is ON.
+        let needsAppleCorridorTraffic = routeTrafficState == .appleCorridorFallback && settings.autoTrafficInDriving
+        let traffic = settings.traffic || needsAppleCorridorTraffic ||
+            (navigationActive && forceTraffic && settings.autoTrafficInDriving && routeTrafficState != .segmentedActive)
         if map.showsTraffic != traffic { map.showsTraffic = traffic }
         if map.showsUserLocation != showLocation { map.showsUserLocation = showLocation }
         if map.isPitchEnabled != pitched { map.isPitchEnabled = pitched }
@@ -144,7 +151,10 @@ struct MapCanvas: UIViewRepresentable {
                                          selected: searchSelection ? engine.selection?.searchResultID : nil)
         coordinator.updateSelection(on: map, selection: navigationActive || planningRoute || searchSelection ? nil : engine.selection,
                                     origin: navigationActive ? nil : engine.measurementOrigin)
-        coordinator.routeOverlays.update(on: map, content: routeContent, mapStyle: settings.style, provider: activeProvider)
+        coordinator.routeOverlays.update(on: map, content: routeContent, mapStyle: settings.style,
+                                         provider: activeProvider,
+                                         trafficState: routeTrafficState,
+                                         trafficSource: routeTrafficSource)
         if configChanged {
             coordinator.routeOverlays.verifySynchronization(on: map)
         }

@@ -33,6 +33,8 @@ struct NavigationScreen: View {
     @State private var cachedRouteID: UUID?
     @State private var cachedFullPaths: [[GeoPoint]] = []
     @State private var traveledID = UUID()
+    @State private var activeTraffic: RouteTrafficSnapshot?
+    @State private var trafficRefreshTask: Task<Void, Never>?
     @State private var topHudHeight: CGFloat = 110
     @State private var bottomBarHeight: CGFloat = 96
     #if DEBUG
@@ -64,6 +66,8 @@ struct NavigationScreen: View {
                           navigationFrame: cameraFrame, onNavigationGesture: gesture,
                           topOverlayInset: topInset, bottomOverlayInset: bottomInset,
                           activeProvider: session.activeProvider,
+                          routeTrafficState: navigationTrafficState,
+                          routeTrafficSource: navigationTrafficSource,
                           onRenderDiagnostics: { session.log.recordRenderDiagnostics($0) })
                     .ignoresSafeArea()
 
@@ -89,7 +93,7 @@ struct NavigationScreen: View {
 
                     VStack {
                         Spacer()
-                        FloatingLayersPanel(settings: mapSettings, showsTrafficControl: !session.guided,
+                        FloatingLayersPanel(settings: mapSettings, showsTrafficControl: true,
                                             navigation: session.settings) {
                             withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                                 showLayersOverlay = false
@@ -128,9 +132,15 @@ struct NavigationScreen: View {
         .onAppear {
             pitch = session.mode == .driving && session.settings.value.startsIn3D
             camera = .following
+            startTrafficLoop()
             redraw(force: true)
         }
-        .onChange(of: session.routeID) { redraw(force: true) }
+        .onChange(of: session.routeID) {
+            refreshActiveTraffic()
+            redraw(force: true)
+        }
+        .onChange(of: mapSettings.integrateTrafficIntoRoute) { redraw(force: true) }
+        .onChange(of: mapSettings.showTrafficIncidents) { redraw(force: true) }
         .onChange(of: session.geometryOffset) { redraw(force: false) }
         .onChange(of: session.offer?.route.id) { redraw(force: true) }
         .onChange(of: session.settings.value) { session.settingsChanged() }
@@ -141,6 +151,8 @@ struct NavigationScreen: View {
         }
         .onDisappear {
             recentre?.cancel()
+            trafficRefreshTask?.cancel()
+            trafficRefreshTask = nil
             #if DEBUG
             simulator.stop()
             #endif
@@ -661,7 +673,27 @@ struct NavigationScreen: View {
                              label: "remaining", highlight: true)
                 metricColumn(value: mapSettings.units.navigationDistance(meters: progress.remainingDistance, locale: locale),
                              label: "distance")
+                if mapSettings.showTrafficDelays, let delayText = activeTraffic?.formattedDelay {
+                    HStack(spacing: 3) {
+                        Image(systemName: "car.2.fill")
+                            .font(.caption2.weight(.bold))
+                        Text(delayText)
+                            .font(.caption.weight(.bold).monospacedDigit())
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(NovaPalette.warning, in: Capsule())
+                    .accessibilityLabel("Traffic delay \(delayText)")
+                }
             }
+            #if DEBUG
+            if activeTraffic?.source == .debugSimulation {
+                Text("Demo traffic preview")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(NovaPalette.warning)
+            }
+            #endif
             if progress.remainingStops > 0 {
                 Text("Next stop \(progress.waypoint.title) · \(RouteText.duration(progress.waypointTime, locale: locale))")
                     .font(.caption.weight(.medium))
@@ -906,6 +938,52 @@ struct NavigationScreen: View {
     }
     #endif
 
+    private var navigationTrafficState: TrafficRenderState {
+        guard session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute else { return .disabled }
+        if activeTraffic?.hasStructuredSegments == true { return .segmentedActive }
+        if activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple { return .appleCorridorFallback }
+        return .noData
+    }
+
+    private var navigationTrafficSource: TrafficDataSource {
+        activeTraffic?.source ?? (session.activeProvider == .apple ? .appleNativeMapLayer : .none)
+    }
+
+    private func startTrafficLoop() {
+        trafficRefreshTask?.cancel()
+        refreshActiveTraffic()
+        guard session.mode == .driving else { return }
+        trafficRefreshTask = Task {
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(90)) } catch { return }
+                guard !Task.isCancelled else { return }
+                await fetchActiveTraffic()
+            }
+        }
+    }
+
+    private func refreshActiveTraffic() {
+        Task { await fetchActiveTraffic() }
+    }
+
+    private func fetchActiveTraffic() async {
+        guard session.guided, session.mode == .driving, let route = session.activeRoute else {
+            activeTraffic = nil
+            return
+        }
+        #if DEBUG
+        let debugPreview = mapSettings.debugTrafficPreview
+        #else
+        let debugPreview = false
+        #endif
+        let provider = DefaultRouteTrafficProvider(allowDebugPreview: debugPreview)
+        let snapshot = await provider.traffic(for: route, mode: session.mode)
+        if activeTraffic != snapshot {
+            activeTraffic = snapshot
+            redraw(force: true)
+        }
+    }
+
     private func redraw(force: Bool) {
         let offset = session.geometryOffset
         guard scenePhase == .active,
@@ -937,10 +1015,36 @@ struct NavigationScreen: View {
             switch session.mode {
             case .walking: style = .walking
             case .cycling: style = .cycling
-            case .driving, .transit: style = .selected
+            case .driving, .transit:
+                if session.mode == .driving && mapSettings.integrateTrafficIntoRoute {
+                    if activeTraffic?.hasStructuredSegments == true {
+                        style = .selected
+                    } else if activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple {
+                        style = .selectedTrafficCorridor
+                    } else {
+                        style = .selected
+                    }
+                } else {
+                    style = .selected
+                }
             }
             if !cachedFullPaths.isEmpty {
                 content.paths.append(.init(id: session.routeID, geometry: cachedFullPaths, style: style))
+            }
+            if session.mode == .driving, mapSettings.integrateTrafficIntoRoute,
+               let traffic = activeTraffic, traffic.hasStructuredSegments {
+                let flatRoute = cachedFullPaths.flatMap { $0 }
+                let slices = TrafficRouteSlicer.slice(polyline: flatRoute, segments: traffic.segments, traveledMeters: offset)
+                for slice in slices {
+                    content.paths.append(.init(id: slice.id, geometry: [slice.points], style: .trafficSegment(slice.severity)))
+                }
+                if mapSettings.showTrafficIncidents {
+                    for incident in traffic.incidents {
+                        let delayText = mapSettings.showTrafficDelays ? traffic.formattedDelay : nil
+                        content.markers.append(.init(point: incident.point, title: incident.title,
+                                                     kind: .trafficIncident(severity: incident.severity, delayText: delayText)))
+                    }
+                }
             }
             let traveled = geometry.paths(from: 0, through: offset)
             if !traveled.isEmpty { content.paths.append(.init(id: traveledID, geometry: traveled, style: .traveled)) }

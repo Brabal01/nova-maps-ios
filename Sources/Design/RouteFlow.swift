@@ -22,10 +22,12 @@ final class RouteFlow {
     private(set) var placeUnavailable = false
     private(set) var loadingRecord = false
     private(set) var openedSavedID: UUID?
+    private(set) var trafficByRoute: [UUID: RouteTrafficSnapshot] = [:]
 
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var referenceTask: Task<Void, Never>?
     @ObservationIgnored private var recordTask: Task<Void, Never>?
+    @ObservationIgnored private var trafficTask: Task<Void, Never>?
     @ObservationIgnored private var partialID = UUID()
 
     init(provider: (any RoutingProvider)? = nil, defaults: UserDefaults = .standard) {
@@ -46,9 +48,60 @@ final class RouteFlow {
     }
 
     var mapContent: RouteMapContent {
+        mapContent(settings: nil)
+    }
+
+    func trafficState(settings: MapSettings?) -> TrafficRenderState {
+        guard isOpen, session.draft.mode == .driving, let route = session.selected else { return .disabled }
+        guard settings?.integrateTrafficIntoRoute ?? true else { return .disabled }
+        guard let snapshot = trafficByRoute[route.id] else {
+            return route.providerMetadata.provider == .apple ? .appleCorridorFallback : .noData
+        }
+        if snapshot.hasStructuredSegments { return .segmentedActive }
+        if snapshot.source == .appleNativeMapLayer { return .appleCorridorFallback }
+        return .noData
+    }
+
+    var activeTrafficSource: TrafficDataSource {
+        guard let id = session.selected?.id else { return .none }
+        return trafficByRoute[id]?.source ?? (session.selected?.providerMetadata.provider == .apple ? .appleNativeMapLayer : .none)
+    }
+
+    func refreshTraffic(settings: MapSettings) {
+        trafficTask?.cancel()
+        guard isOpen, session.draft.mode == .driving, !session.alternatives.isEmpty else {
+            trafficByRoute = [:]
+            return
+        }
+        let routes = session.alternatives
+        let mode = session.draft.mode
+        #if DEBUG
+        let debugPreview = settings.debugTrafficPreview
+        #else
+        let debugPreview = false
+        #endif
+        let provider = DefaultRouteTrafficProvider(allowDebugPreview: debugPreview)
+        trafficTask = Task { [weak self] in
+            var snapshots: [UUID: RouteTrafficSnapshot] = [:]
+            for route in routes {
+                guard !Task.isCancelled else { return }
+                if let snapshot = await provider.traffic(for: route, mode: mode) {
+                    snapshots[route.id] = snapshot
+                }
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.trafficByRoute = snapshots
+        }
+    }
+
+    func mapContent(settings: MapSettings?) -> RouteMapContent {
         guard isOpen else { return RouteMapContent() }
         var content = RouteMapContent()
         let main = session.selected?.id
+        let integrateTraffic = settings?.integrateTrafficIntoRoute ?? true
+        let showIncidents = settings?.showTrafficIncidents ?? true
+        let showDelays = settings?.showTrafficDelays ?? true
+
         for route in session.alternatives where route.id != main {
             content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: .alternative))
         }
@@ -65,13 +118,40 @@ final class RouteFlow {
                     }
                 }
             } else {
+                let snapshot = trafficByRoute[route.id]
                 let style: RouteMapContent.Path.Style
                 switch session.draft.mode {
                 case .walking: style = .walking
                 case .cycling: style = .cycling
-                case .driving, .transit: style = .selected
+                case .driving, .transit:
+                    if session.draft.mode == .driving && integrateTraffic {
+                        if snapshot?.hasStructuredSegments == true {
+                            style = .selected
+                        } else if snapshot?.source == .appleNativeMapLayer || route.providerMetadata.provider == .apple {
+                            style = .selectedTrafficCorridor
+                        } else {
+                            style = .selected
+                        }
+                    } else {
+                        style = .selected
+                    }
                 }
                 content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: style))
+
+                if session.draft.mode == .driving, integrateTraffic, let snapshot, snapshot.hasStructuredSegments {
+                    let fullPolyline = route.legs.flatMap(\.option.geometry)
+                    let slices = TrafficRouteSlicer.slice(polyline: fullPolyline, segments: snapshot.segments)
+                    for slice in slices {
+                        content.paths.append(.init(id: slice.id, geometry: [slice.points], style: .trafficSegment(slice.severity)))
+                    }
+                    if showIncidents {
+                        for incident in snapshot.incidents {
+                            let delayText = showDelays ? snapshot.formattedDelay : nil
+                            content.markers.append(.init(point: incident.point, title: incident.title,
+                                                         kind: .trafficIncident(severity: incident.severity, delayText: delayText)))
+                        }
+                    }
+                }
             }
         } else if !session.partialLegs.isEmpty {
             content.paths.append(.init(id: partialID, geometry: session.partialLegs.map(\.option.geometry), style: .partial))
@@ -86,8 +166,11 @@ final class RouteFlow {
                 guard let anchor = Self.samplePoint(along: allPoints, fraction: fractions[index % fractions.count]) else { continue }
                 let durationText = RouteText.duration(alt.duration, locale: .current)
                 let isSelected = alt.id == selected.id
+                let delayText = showDelays ? trafficByRoute[alt.id]?.formattedDelay : nil
                 let subtitle: String?
-                if isSelected && alt.duration <= fastestDuration + 30 && session.alternatives.count > 1 {
+                if let delayText, isSelected {
+                    subtitle = delayText
+                } else if isSelected && alt.duration <= fastestDuration + 30 && session.alternatives.count > 1 {
                     subtitle = String(localized: "Fastest")
                 } else if !isSelected {
                     let delta = alt.duration - selected.duration
@@ -95,7 +178,7 @@ final class RouteFlow {
                         let diff = RouteText.duration(abs(delta), locale: .current)
                         subtitle = delta > 0 ? "+\(diff)" : "-\(diff)"
                     } else {
-                        subtitle = nil
+                        subtitle = delayText
                     }
                 } else {
                     subtitle = nil
@@ -144,6 +227,9 @@ final class RouteFlow {
         selectedPlace = nil
         recordTask?.cancel()
         recordTask = nil
+        trafficTask?.cancel()
+        trafficTask = nil
+        trafficByRoute = [:]
         loadingRecord = false
         openedSavedID = nil
     }

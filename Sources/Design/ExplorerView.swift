@@ -75,6 +75,9 @@ struct ExplorerView: View {
         }
         .tint(NovaPalette.accent)
         .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
+        .onChange(of: routes.session.selected?.id) { routes.refreshTraffic(settings: settings) }
+        .onChange(of: routes.session.alternatives.count) { routes.refreshTraffic(settings: settings) }
+        .onChange(of: settings.integrateTrafficIntoRoute) { routes.refreshTraffic(settings: settings) }
         .onChange(of: scenePhase) { _, value in navigation.setForeground(value != .background) }
     }
 
@@ -87,7 +90,7 @@ struct ExplorerView: View {
             ZStack(alignment: .bottom) {
                 MapCanvas(engine: map, settings: settings, showLocation: location.access == .allowed,
                           planningRoute: routes.isOpen, selectingRoutePoint: routes.isPickingOnMap,
-                          routeContent: routes.mapContent, routeCamera: routes.isOpen ? routes.session.camera : searchCamera,
+                          routeContent: routes.mapContent(settings: settings), routeCamera: routes.isOpen ? routes.session.camera : searchCamera,
                           awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
                           searchPlaces: searchPlaces, onSearchPlace: selectSearchPlace,
                           pickingMeasurement: presentation.context == .measurement,
@@ -104,6 +107,8 @@ struct ExplorerView: View {
                           topOverlayInset: effectiveTopInset,
                           bottomOverlayInset: effectiveBottomInset,
                           activeProvider: routes.session.selected?.providerMetadata.provider,
+                          routeTrafficState: routes.trafficState(settings: settings),
+                          routeTrafficSource: routes.activeTrafficSource,
                           onRenderDiagnostics: { navigation.log.recordRenderDiagnostics($0) })
                     .ignoresSafeArea()
                     .overlay {

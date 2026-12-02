@@ -75,28 +75,120 @@ enum DistanceUnits: String, CaseIterable {
     }
 }
 
+enum PlaceProviderPreference: String, CaseIterable, Codable, Sendable {
+    case automaticHybrid
+    case appleMaps
+    case photonOSM
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .automaticHybrid: "Automatic hybrid"
+        case .appleMaps: "Apple Maps"
+        case .photonOSM: "Photon / OpenStreetMap"
+        }
+    }
+
+    var subtitle: LocalizedStringKey {
+        switch self {
+        case .automaticHybrid: "Apple Maps search enriched with verified OpenStreetMap, Wikimedia, and Wikidata details."
+        case .appleMaps: "Apple Maps search and details only, without external enrichment."
+        case .photonOSM: "OpenStreetMap search via Photon with automatic Apple Maps fallback."
+        }
+    }
+}
+
+enum POIProviderMode: String, CaseIterable, Codable, Sendable {
+    case automaticHybrid
+    case appleOnly
+    case openDataOnly
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .automaticHybrid: "Automatic hybrid"
+        case .appleOnly: "Apple Maps"
+        case .openDataOnly: "OpenStreetMap"
+        }
+    }
+}
+
+enum BasemapProviderMode: String, CaseIterable, Codable, Sendable {
+    case appleMapKit
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .appleMapKit: "Apple MapKit"
+        }
+    }
+}
+
 @MainActor @Observable
 final class MapSettings {
     @ObservationIgnored private let defaults: UserDefaults
 
     var style: MapStyle { didSet { defaults.set(style.rawValue, forKey: "map.style") } }
+    /// Controls traffic display on surrounding roads outside the planned/active route.
     var traffic: Bool { didSet { defaults.set(traffic, forKey: "map.traffic") } }
+    /// Controls integrated traffic visualization directly on the planned and active route (independent of `traffic`).
+    var integrateTrafficIntoRoute: Bool { didSet { defaults.set(integrateTrafficIntoRoute, forKey: "map.traffic.routeIntegrated") } }
+    var showTrafficIncidents: Bool { didSet { defaults.set(showTrafficIncidents, forKey: "map.traffic.incidents") } }
+    var showTrafficDelays: Bool { didSet { defaults.set(showTrafficDelays, forKey: "map.traffic.delays") } }
+    var autoTrafficInDriving: Bool { didSet { defaults.set(autoTrafficInDriving, forKey: "map.traffic.autoDriving") } }
     var terrain: Bool { didSet { defaults.set(terrain, forKey: "map.terrain") } }
     var showPOIs: Bool { didSet { defaults.set(showPOIs, forKey: "map.pois") } }
     var mutedMap: Bool { didSet { defaults.set(mutedMap, forKey: "map.muted") } }
     var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "map.appearance") } }
     var units: DistanceUnits { didSet { defaults.set(units.rawValue, forKey: "map.units") } }
     var haptics: Bool { didSet { defaults.set(haptics, forKey: "map.haptics") } }
+    var searchProvider: PlaceProviderPreference { didSet { defaults.set(searchProvider.rawValue, forKey: "search.provider") } }
+    var poiProvider: POIProviderMode { didSet { defaults.set(poiProvider.rawValue, forKey: "search.poiMode") } }
+    var basemapProvider: BasemapProviderMode { didSet { defaults.set(basemapProvider.rawValue, forKey: "map.basemapProvider") } }
+    var lowDataMode: Bool { didSet { defaults.set(lowDataMode, forKey: "data.lowDataMode") } }
+    #if DEBUG
+    var debugTrafficPreview: Bool { didSet { defaults.set(debugTrafficPreview, forKey: "debug.traffic.preview") } }
+    #endif
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         style = defaults.string(forKey: "map.style").flatMap(MapStyle.init(rawValue:)) ?? .standard
         traffic = defaults.object(forKey: "map.traffic") as? Bool ?? false
+        integrateTrafficIntoRoute = defaults.object(forKey: "map.traffic.routeIntegrated") as? Bool ?? true
+        showTrafficIncidents = defaults.object(forKey: "map.traffic.incidents") as? Bool ?? true
+        showTrafficDelays = defaults.object(forKey: "map.traffic.delays") as? Bool ?? true
+        autoTrafficInDriving = defaults.object(forKey: "map.traffic.autoDriving") as? Bool ?? true
         terrain = defaults.object(forKey: "map.terrain") as? Bool ?? true
         showPOIs = defaults.object(forKey: "map.pois") as? Bool ?? true
         mutedMap = defaults.object(forKey: "map.muted") as? Bool ?? false
         appearance = defaults.string(forKey: "map.appearance").flatMap(Appearance.init(rawValue:)) ?? .system
         units = defaults.string(forKey: "map.units").flatMap(DistanceUnits.init(rawValue:)) ?? .system
         haptics = defaults.object(forKey: "map.haptics") as? Bool ?? true
+        searchProvider = defaults.string(forKey: "search.provider").flatMap(PlaceProviderPreference.init(rawValue:)) ?? .automaticHybrid
+        poiProvider = defaults.string(forKey: "search.poiMode").flatMap(POIProviderMode.init(rawValue:)) ?? .automaticHybrid
+        basemapProvider = defaults.string(forKey: "map.basemapProvider").flatMap(BasemapProviderMode.init(rawValue:)) ?? .appleMapKit
+        lowDataMode = defaults.object(forKey: "data.lowDataMode") as? Bool ?? false
+        #if DEBUG
+        debugTrafficPreview = defaults.object(forKey: "debug.traffic.preview") as? Bool ?? false
+        #endif
+    }
+
+    func resetToDefaults() {
+        style = .standard
+        traffic = false
+        integrateTrafficIntoRoute = true
+        showTrafficIncidents = true
+        showTrafficDelays = true
+        autoTrafficInDriving = true
+        terrain = true
+        showPOIs = true
+        mutedMap = false
+        appearance = .system
+        units = .system
+        haptics = true
+        searchProvider = .automaticHybrid
+        poiProvider = .automaticHybrid
+        basemapProvider = .appleMapKit
+        lowDataMode = false
+        #if DEBUG
+        debugTrafficPreview = false
+        #endif
     }
 }
