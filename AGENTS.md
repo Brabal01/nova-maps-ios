@@ -1,8 +1,7 @@
 # Nova Maps agent guide
 
-- V4.1 navigation accuracy is stacked on `feature/v4-road-intelligence`. Review [the guidance audit](docs/V4_1_NAVIGATION_ACCURACY.md) before changing maneuver selection or presentation.
-
-- The baseline is V4 Road Intelligence on `feature/v4-road-intelligence`, stacked on `feature/v3-2-apple-ui`. Keep Apple route context and independent road data isolated. Review [data licensing](docs/DATA_LICENSING.md) before extending cross-provider use.
+- V5 Routing, Navigation Engine & UI/UX Reconstruction lives on `feature/v5-ui-ux-overhaul` (branched from `feature/v4-1-navigation-accuracy` at `88f7e7f`). Review [HANDOVER.md](HANDOVER.md), [docs/ROUTING_ARCHITECTURE.md](docs/ROUTING_ARCHITECTURE.md), [docs/ROUTING_PROVIDER_MATRIX.md](docs/ROUTING_PROVIDER_MATRIX.md), and [docs/UI_STATE_MATRIX.md](docs/UI_STATE_MATRIX.md) before changing routing, navigation, or UI.
+- Never mix geometry from one routing provider with maneuver steps from another. Keep Apple route context and independent road data isolated. Review [data licensing](docs/DATA_LICENSING.md) before extending cross-provider use.
 
 Read [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) before making changes. Use [ARCHITECTURE.md](ARCHITECTURE.md) for module ownership and [BUILD.md](BUILD.md) for build entry points.
 

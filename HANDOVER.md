@@ -1,0 +1,32 @@
+# Nova Maps — Cross-AI Handover (`feature/v5-ui-ux-overhaul`)
+
+## Current State
+- **Repository**: `https://github.com/Brabal01/nova-maps-ios`
+- **Base Commit**: `88f7e7f` (`origin/feature/v4-1-navigation-accuracy`, V4.1 Navigation Accuracy)
+- **Active Branch**: `feature/v5-ui-ux-overhaul`
+- **Host Environment**: Windows (no local Mac/Xcode; iOS builds, XCTests, UI tests, simulator screenshots, and SideStore IPA run on GitHub Actions `xcode-27` / Xcode 27.2).
+
+## Completed Milestones
+1. **Milestone 1 — Routing Architecture (`9e79908`)**:
+   - Added `.transit` and iOS 18+ `.cycling` to `RouteMode`.
+   - Added `PolylineCodec` (precision 5/6/7), `RouteValidator`, `ValhallaRoutingProvider`, `OSRMRoutingProvider`, `TransitousRoutingProvider`, and `CompositeRoutingProvider`.
+   - Live JSON schemas verified against `valhalla1.openstreetmap.de/route`, `router.project-osrm.org/route/v1`, and `api.transitous.org/api/v1/plan` (confirmed MOTIS `precision: 7`).
+2. **Milestone 2 — Navigation Engine (`a20e544`)**:
+   - Fixed `RouteGeometryIndex.match` 180° opposite-direction bug (`min(diff, 180 - diff)` replaced with true directed heading scoring + continuity hysteresis + confidence score).
+   - Added per-segment cumulative expected duration for non-linear smoothed ETA, structured maneuver direct anchoring, controlled backward re-anchor, `OffRouteState` machine, 4-stage adaptive `NavigationCuePolicy`, `TransitNavigationTracker`, `NavigationActivityState`, heading-aware rerouting, and expanded anonymized `NavigationEventLog`.
+3. **Milestone 3 — Map Rendering & Camera (`c9f6593`)**:
+   - Diff-based flicker-free polyline updates in `RouteOverlayManager` (main route stays stable while traveled overlay updates), route casing, dashed walking lines, hex-colored transit lines, `MapCameraState`, and one-shot local initial user camera framing.
+4. **Milestone 4 — Apple Maps–Inspired UI/UX (`eec0c6b`)**:
+   - Dark high-contrast maneuver HUD (`#1C1C1E`), top lane guidance strip, roundabout exit pills, yellow road shields, attached "Then ..." strip, live diagnostics HUD pill, `TransitNavigationView`, always-visible transport mode pill switcher, horizontal preference pills (`Leave now ⌄`, `Avoid ⌄`), green `GO` button, keyboard-safe `PanelHeight`, compact grouped Search Recents & Find Nearby, `AppUIState`, Advanced Routing settings, and 1:1 English + Czech localizations.
+5. **Milestone 5 — Automated Tests (`df56e60`)**:
+   - Added `RoutingArchitectureTests.swift`, `NavigationEngineV5Tests.swift`, and `CityReplayScenariosTests.swift` (Olomouc, Valašské Meziříčí, Brno, Prague, Vienna, London) + pre-CI compatibility fixes for V1–V4.1 test suites.
+
+## Architecture Decisions
+- Apple `MKDirections` remains default for driving and walking; Valhalla + OSRM act as automatic fallbacks (and opt-in primary providers in Advanced Settings). Valhalla is default for cycling across iOS 18+; Transitous is default for public transit.
+- No separate WidgetKit Live Activity extension target was added so unsigned SideStore installation remains compatible with free Apple developer accounts (no extra App ID / App Group entitlement). `NavigationActivityState` provides the synchronized single-source payload ready for the `Full` signed target.
+
+## Recommended Next Steps for Next AI / Owner
+1. Verify GitHub Actions CI run on `feature/v5-ui-ux-overhaul` (inspect Xcode 27.2 compilation, all XCTests, XCUITests, simulator screenshots, and SideStore IPA artifact).
+2. Fix any Swift compiler / UI test timing issue surfaced in CI logs.
+3. Install the resulting `NovaMaps-SideStore.ipa` on a physical iPhone and run the field checklist in [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+4. Review and merge `feature/v5-ui-ux-overhaul` only with explicit owner approval.

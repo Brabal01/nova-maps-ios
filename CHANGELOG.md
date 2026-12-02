@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 V5 Routing, Navigation Engine & UI/UX Reconstruction (`feature/v5-ui-ux-overhaul`)
+
+- Reconstructed routing architecture with multi-provider orchestration (`CompositeRoutingProvider`): Apple MapKit default for driving/walking with automatic Valhalla and OSRM fallback, Valhalla default for cycling across iOS 18+, and Transitous (MOTIS) for public transit (bus, tram, metro, rail, ferry).
+- Added `RouteValidator` and `PolylineCodec` (precision 5/6/7) with structured maneuver kinds, roundabout exit counts, signposts, road refs, and OSRM lane guidance.
+- Fixed directed map matching (removed symmetric 180° bug), added continuity hysteresis, match confidence, per-segment cumulative duration for non-linear smoothed ETA, controlled backward re-anchor, explicit `OffRouteState` machine, 4-stage adaptive voice cues (highway/urban/cycling/walking), heading-aware rerouting, `TransitNavigationTracker`, and `NavigationActivityState`.
+- Upgraded map rendering with diff-based flicker-free overlays, route casing, dashed walking legs, line-colored transit routes, and one-shot local initial user camera framing.
+- Redesigned UI/UX inspired by Apple Maps: dark high-contrast maneuver HUD with top lane guidance strip, roundabout exit badges, road shields, attached secondary cue, `TransitNavigationView`, always-visible transport mode pill switcher, horizontal preference pills, green `GO` button, keyboard-safe bottom sheets, compact Search Recents & Find Nearby, and Advanced Routing settings.
+- Added deterministic unit tests (`RoutingArchitectureTests`, `NavigationEngineV5Tests`) and 6-city GPS replay tests (`CityReplayScenariosTests`: Olomouc, Valašské Meziříčí, Brno, Prague, Vienna, London).
+
 ## 1.3.1 build 8
 
 - Anchor Apple maneuver instructions to either boundary of the ordered step shape, using local angle evidence and conservative route progress.
