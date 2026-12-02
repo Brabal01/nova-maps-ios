@@ -10,85 +10,34 @@ struct PlaceDetailView: View {
         var id: String { rawValue }
     }
 
+    private enum Imagery {
+        case loading, available(MKLookAroundScene), noCoverage, failed
+    }
+
     let selection: MapSelection
     let map: MapEngine
     let library: LocalLibrary
     let units: DistanceUnits
     let onRoute: () -> Void
-    let onClose: () -> Void
+    let onMeasure: () -> Void
     @Environment(\.locale) private var locale
     @State private var sheet: Sheet?
+    @State private var imagery: Imagery = .loading
     @State private var savedRole = SavedPinRole.favorite
     @State private var isSaving = false
     @State private var pinName = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(selection.title)
-                        .font(.title2.weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("placeTitle")
-                    if let address = selection.item?.placemark.title, !address.isEmpty {
-                        Text(address).font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 10)
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .frame(width: 44, height: 44)
-                        .background(.primary.opacity(0.06), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close place")
-            }
-
-            Button("Directions", systemImage: "point.topleft.down.to.point.bottomright.curvepath", action: onRoute)
-                .buttonStyle(.borderedProminent)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("directionsForPlace")
-
-            Button {
-                UIPasteboard.general.string = selection.point.copyText
-            } label: {
-                Label(selection.point.displayText(locale: locale), systemImage: "document.on.document")
-                    .font(.subheadline.monospacedDigit())
-                    .frame(minHeight: 44)
-            }
-            .accessibilityLabel("Copy coordinates")
-            .accessibilityValue(Text(selection.point.displayText(locale: locale)))
-
-            if let item = selection.item {
-                if let phone = item.phoneNumber, !phone.isEmpty {
-                    if let dial = dialURL(phone) {
-                        Link(destination: dial) { Label(phone, systemImage: "phone").frame(minHeight: 44) }
-                    } else {
-                        Label(phone, systemImage: "phone")
-                    }
-                }
-                if let url = item.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                    Link(destination: url) { Label("Website", systemImage: "safari").frame(minHeight: 44) }
-                }
-                Button("More place information", systemImage: "info.circle") { sheet = .more }
-                    .frame(minHeight: 44)
-            }
-
+        VStack(alignment: .leading, spacing: NovaLayout.spacing) {
+            heading
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) { placeActions }
-                VStack(alignment: .leading, spacing: 0) { placeActions }
+                HStack(spacing: 10) { actions }
+                VStack(alignment: .leading, spacing: 5) { actions }
             }
-
-            if let origin = map.measurementOrigin {
-                let distance = origin.distance(to: selection.point)
-                if origin == selection.point {
-                    Text("Choose a second point").font(.subheadline)
-                } else {
-                    Text("Straight-line distance: \(units.format(meters: distance, locale: locale))")
-                        .font(.subheadline.weight(.semibold))
-                }
-                Button("End measurement") { map.measurementOrigin = nil }.frame(minHeight: 44)
-            }
+            imageryContent
+            DisclosureGroup("Place information") { information }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: NovaLayout.tap)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .alert("Save place", isPresented: $isSaving) {
@@ -105,15 +54,46 @@ struct PlaceDetailView: View {
             case .more:
                 if let item = selection.item { NativePlaceCard(item: item) }
             case .lookAround:
-                LookAroundSheet(point: selection.point)
+                if case let .available(scene) = imagery { LookAroundViewer(scene: scene) }
+            }
+        }
+        .task(id: selection.id) { await loadImagery() }
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(selection.title)
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("placeTitle")
+            if let category = selection.item.flatMap({ item in
+                PlaceCategory.allCases.first { category in
+                    category.mapKitCategories.contains { $0 == item.pointOfInterestCategory }
+                }
+            }) {
+                Label(category.title, systemImage: category.symbol).font(.subheadline)
+            }
+            if let address = selection.item?.placemark.title, !address.isEmpty {
+                Text(address).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if let origin = map.routingLocation() {
+                Text(units.format(meters: origin.distance(to: selection.point), locale: locale))
+                    .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
     }
 
     @ViewBuilder
-    private var placeActions: some View {
-        Button("Look Around", systemImage: "binoculars") { sheet = .lookAround }
-            .frame(minHeight: 44)
+    private var actions: some View {
+        Button(action: onRoute) {
+            Label("Directions", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                .font(.body.weight(.semibold))
+                .padding(.horizontal, 12)
+                .novaHitTarget()
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: NovaLayout.radius))
+        .accessibilityIdentifier("directionsForPlace")
         if selection.reference != nil {
             Menu {
                 ForEach(SavedPinRole.allCases, id: \.self) { role in
@@ -126,19 +106,98 @@ struct PlaceDetailView: View {
                     }
                 }
             } label: {
-                Label("Save place", systemImage: "bookmark").frame(minHeight: 44)
+                Label("Save place", systemImage: "bookmark").novaHitTarget()
             }
         }
-        if map.measurementOrigin == nil {
-            Button("Measure distance", systemImage: "ruler") { map.measurementOrigin = selection.point }
-                .frame(minHeight: 44)
+        if let shareURL {
+            ShareLink(item: shareURL) {
+                Label("Share", systemImage: "square.and.arrow.up").novaHitTarget()
+            }
         }
+    }
+
+    @ViewBuilder
+    private var imageryContent: some View {
+        switch imagery {
+        case .loading:
+            ProgressView("Loading Look Around").font(.footnote)
+        case let .available(scene):
+            VStack(alignment: .leading, spacing: 3) {
+                LookAroundPreview(initialScene: scene, allowsNavigation: false)
+                    .frame(height: 126)
+                    .clipShape(RoundedRectangle(cornerRadius: NovaLayout.radius))
+                Button("Look Around", systemImage: "binoculars") { sheet = .lookAround }.novaHitTarget()
+            }
+        case .noCoverage:
+            Text("No Look Around coverage here").font(.footnote).foregroundStyle(.secondary)
+        case .failed:
+            Text("Look Around is unavailable").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    private var information: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let item = selection.item {
+                if let phone = item.phoneNumber, !phone.isEmpty {
+                    if let dial = dialURL(phone) {
+                        Link(destination: dial) { Label(phone, systemImage: "phone").novaHitTarget() }
+                    } else {
+                        Label(phone, systemImage: "phone")
+                    }
+                }
+                if let url = item.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                    Link(destination: url) { Label("Website", systemImage: "safari").novaHitTarget() }
+                }
+                Button("More place information", systemImage: "info.circle") { sheet = .more }.novaHitTarget()
+            }
+            Button {
+                UIPasteboard.general.string = selection.point.copyText
+            } label: {
+                Label(selection.point.displayText(locale: locale), systemImage: "document.on.document")
+                    .font(.subheadline.monospacedDigit())
+                    .novaHitTarget()
+            }
+            .accessibilityLabel("Copy coordinates")
+            .accessibilityValue(Text(selection.point.displayText(locale: locale)))
+
+            Button("Measure distance", systemImage: "ruler", action: onMeasure)
+                .novaHitTarget()
+                .accessibilityIdentifier("startMeasurement")
+        }
+        .font(.subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var shareURL: URL? {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "maps.apple.com"
+        components.path = "/"
+        components.queryItems = [URLQueryItem(name: "ll", value: selection.point.copyText)]
+        return components.url
     }
 
     private func dialURL(_ phone: String) -> URL? {
         let digits = phone.filter { $0 == "+" || ($0.isASCII && $0.isNumber) }
         guard digits.contains(where: \.isNumber) else { return nil }
         return URL(string: "tel:\(digits)")
+    }
+
+    private func loadImagery() async {
+        let request = MKLookAroundSceneRequest(coordinate: selection.point.coordinate)
+        do {
+            let scene = try await withTaskCancellationHandler {
+                try await request.scene
+            } onCancel: {
+                Task { @MainActor in request.cancel() }
+            }
+            guard !Task.isCancelled else { return }
+            imagery = scene.map(Imagery.available) ?? .noCoverage
+        } catch {
+            guard !Task.isCancelled else { return }
+            imagery = .failed
+            Diagnostics.map.debug("Look Around failed, error code \((error as NSError).code, privacy: .public)")
+        }
     }
 }
 
@@ -168,45 +227,18 @@ private struct NativePlaceCard: UIViewControllerRepresentable {
     }
 }
 
-private struct LookAroundSheet: View {
-    private enum Status {
-        case loading, available(MKLookAroundScene), noImagery, unavailable
-    }
-
-    let point: GeoPoint
+private struct LookAroundViewer: View {
+    let scene: MKLookAroundScene
     @Environment(\.dismiss) private var dismiss
-    @State private var status: Status = .loading
-    @State private var request: MKLookAroundSceneRequest?
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch status {
-                case .loading: ProgressView("Loading Look Around")
-                case let .available(scene): LookAroundCanvas(scene: scene)
-                case .noImagery: ContentUnavailableView("No Look Around coverage here", systemImage: "binoculars")
-                case .unavailable: ContentUnavailableView("Look Around is unavailable", systemImage: "exclamationmark.triangle")
-                }
-            }
-            .navigationTitle("Look Around")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            LookAroundCanvas(scene: scene)
+                .navigationTitle("Look Around")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .task {
-            let request = MKLookAroundSceneRequest(coordinate: point.coordinate)
-            self.request = request
-            defer { self.request = nil }
-            do {
-                let scene = try await request.scene
-                guard !Task.isCancelled else { return }
-                status = scene.map(Status.available) ?? .noImagery
-            } catch {
-                guard !Task.isCancelled else { return }
-                status = .unavailable
-                Diagnostics.map.debug("Look Around failed, error code \((error as NSError).code, privacy: .public)")
-            }
-        }
-        .onDisappear { request?.cancel() }
+        .presentationDetents([.large])
     }
 }
 

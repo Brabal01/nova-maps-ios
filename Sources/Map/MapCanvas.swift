@@ -11,6 +11,9 @@ struct MapCanvas: UIViewRepresentable {
     let routeContent: RouteMapContent
     let routeCamera: RouteCameraRequest?
     let awaitingRoutingFix: Bool
+    var searchPlaces: [PlaceResult] = []
+    var onSearchPlace: ((PlaceResult) -> Void)?
+    var pickingMeasurement = false
     var onRoutingFix: () -> Void
     var onDrop: (GeoPoint) -> Void
     var onFeature: (MKMapFeatureAnnotation) -> Void
@@ -18,13 +21,18 @@ struct MapCanvas: UIViewRepresentable {
     var onRoutePlaceTap: (UUID) -> Void
     var onManualMapMove: () -> Void
     var navigationActive = false
+    var forceTraffic = true
     var navigationFrame: NavigationCameraFrame?
     var onNavigationGesture: ((Bool) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
+        let map = ViewportMapView()
+        map.accessibilityIdentifier = "liveMap"
+        map.onResize = { [weak coordinator = context.coordinator] map in
+            coordinator?.viewportChanged(on: map)
+        }
         map.delegate = context.coordinator
         map.showsCompass = false
         map.selectableMapFeatures = [.pointsOfInterest]
@@ -63,7 +71,7 @@ struct MapCanvas: UIViewRepresentable {
         coordinator.parent = self
         let features: MKMapFeatureOptions = navigationActive || (planningRoute && !selectingRoutePoint) ? [] : [.pointsOfInterest]
         if map.selectableMapFeatures != features { map.selectableMapFeatures = features }
-        coordinator.routeTap?.isEnabled = planningRoute && !selectingRoutePoint
+        coordinator.routeTap?.isEnabled = planningRoute && !selectingRoutePoint || pickingMeasurement
 
         let pitched = navigationFrame?.pitch ?? engine.isPitched
         let terrain = settings.terrain || pitched
@@ -72,12 +80,18 @@ struct MapCanvas: UIViewRepresentable {
             coordinator.lastTerrain = terrain
             let elevation: MKMapConfiguration.ElevationStyle = terrain ? .realistic : .flat
             switch settings.style {
-            case .standard: map.preferredConfiguration = MKStandardMapConfiguration(elevationStyle: elevation)
+            case .standard:
+                let configuration = MKStandardMapConfiguration(elevationStyle: elevation)
+                configuration.pointOfInterestFilter = .includingAll
+                map.preferredConfiguration = configuration
             case .satellite: map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: elevation)
-            case .hybrid: map.preferredConfiguration = MKHybridMapConfiguration(elevationStyle: elevation)
+            case .hybrid:
+                let configuration = MKHybridMapConfiguration(elevationStyle: elevation)
+                configuration.pointOfInterestFilter = .includingAll
+                map.preferredConfiguration = configuration
             }
         }
-        let traffic = navigationActive || settings.traffic
+        let traffic = navigationActive && forceTraffic || settings.traffic
         if map.showsTraffic != traffic { map.showsTraffic = traffic }
         if map.showsUserLocation != showLocation { map.showsUserLocation = showLocation }
         if map.isPitchEnabled != pitched { map.isPitchEnabled = pitched }
@@ -91,17 +105,22 @@ struct MapCanvas: UIViewRepresentable {
             switch command.action {
             case .north:
                 camera.heading = 0
+                map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
             case let .focus(point):
-                camera.centerCoordinate = point.coordinate
-                camera.centerCoordinateDistance = 1_500
+                RouteCameraController.focus(point, on: map)
             case let .pitch(enabled):
                 if enabled { camera.centerCoordinateDistance = min(camera.centerCoordinateDistance, 4_000) }
                 camera.pitch = enabled ? 55 : 0
+                map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
             }
-            map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
         }
 
-        coordinator.updateSelection(on: map, selection: navigationActive ? nil : engine.selection,
+        let searchSelection = !navigationActive && !planningRoute && searchPlaces.contains {
+            $0.id == engine.selection?.searchResultID
+        }
+        coordinator.searchMarkers.update(on: map, results: searchPlaces,
+                                         selected: searchSelection ? engine.selection?.searchResultID : nil)
+        coordinator.updateSelection(on: map, selection: navigationActive || planningRoute || searchSelection ? nil : engine.selection,
                                     origin: navigationActive ? nil : engine.measurementOrigin)
         coordinator.routeOverlays.update(on: map, content: routeContent)
         coordinator.updateRouteCamera(on: map, request: routeCamera)
@@ -116,7 +135,9 @@ struct MapCanvas: UIViewRepresentable {
         var lastCommand: UUID?
         var routeTap: UITapGestureRecognizer?
         let routeOverlays = RouteOverlayManager()
+        let searchMarkers = SearchMapMarkers()
         let navigationCamera = NavigationCameraController()
+        private var viewportTask: Task<Void, Never>?
         private var navigationGestures = Set<ObjectIdentifier>()
         private var lastRouteCamera: UUID?
         private var selectionID: UUID?
@@ -142,7 +163,7 @@ struct MapCanvas: UIViewRepresentable {
             }
             guard gesture.state == .began else { return }
             if parent.engine.tracking != .off { parent.engine.tracking = .off }
-            if parent.planningRoute { parent.onManualMapMove() }
+            manualMove()
         }
 
         @objc func changeRouteViewport(_ gesture: UIGestureRecognizer) {
@@ -150,7 +171,27 @@ struct MapCanvas: UIViewRepresentable {
                 handleNavigationGesture(gesture)
                 return
             }
-            if gesture.state == .began && parent.planningRoute { parent.onManualMapMove() }
+            if gesture.state == .began { manualMove() }
+        }
+
+        private func manualMove() {
+            viewportTask?.cancel()
+            parent.engine.stopFocusingSelection()
+            parent.onManualMapMove()
+        }
+
+        func viewportChanged(on map: MKMapView) {
+            viewportTask?.cancel()
+            guard !parent.navigationActive || parent.routeCamera != nil else { return }
+            viewportTask = Task { @MainActor [weak self, weak map] in
+                do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
+                guard let self, let map else { return }
+                if let request = self.parent.routeCamera {
+                    RouteCameraController.apply(request, to: map, animated: false)
+                } else if self.parent.engine.followsSelection, let point = self.parent.engine.selection?.point {
+                    RouteCameraController.focus(point, on: map, animated: false)
+                }
+            }
         }
 
         private func handleNavigationGesture(_ gesture: UIGestureRecognizer) {
@@ -166,7 +207,10 @@ struct MapCanvas: UIViewRepresentable {
 
         @objc func tapRoute(_ gesture: UITapGestureRecognizer) {
             guard gesture.state == .ended, let map = gesture.view as? MKMapView else { return }
-            if let route = routeOverlays.alternate(at: gesture.location(in: map), in: map) {
+            let location = gesture.location(in: map)
+            if parent.pickingMeasurement, let point = GeoPoint(coordinate: map.convert(location, toCoordinateFrom: map)) {
+                parent.onDrop(point)
+            } else if let route = routeOverlays.alternate(at: location, in: map) {
                 parent.onRouteTap(route)
             }
         }
@@ -202,6 +246,17 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation) {
+            if let result = annotation as? SearchResultAnnotation {
+                mapView.deselectAnnotation(result, animated: false)
+                parent.onSearchPlace?(result.place)
+                return
+            }
+            if let cluster = annotation as? MKClusterAnnotation {
+                mapView.deselectAnnotation(cluster, animated: false)
+                let points = cluster.memberAnnotations.compactMap { GeoPoint(coordinate: $0.coordinate) }
+                RouteCameraController.apply(RouteCameraRequest(points: points), to: mapView)
+                return
+            }
             if let marker = annotation as? RouteMarkerAnnotation {
                 if case let .nearby(id) = marker.descriptor.kind {
                     mapView.deselectAnnotation(marker, animated: false)
@@ -218,11 +273,14 @@ struct MapCanvas: UIViewRepresentable {
             if annotation is NavigationMapPin {
                 return NavigationMapPinView(annotation: annotation, reuseIdentifier: nil)
             }
+            if let result = annotation as? SearchResultAnnotation {
+                return searchMarkers.view(for: result, on: mapView)
+            }
             if let marker = annotation as? RouteMarkerAnnotation { return routeOverlays.view(for: marker, in: mapView) }
             guard annotation is MKPointAnnotation else { return nil }
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: "NovaPin", for: annotation)
             if let marker = view as? MKMarkerAnnotationView {
-                marker.markerTintColor = UIColor(red: 0.02, green: 0.38, blue: 0.36, alpha: 1)
+                marker.markerTintColor = NovaPalette.route
                 marker.glyphImage = (annotation as AnyObject) === originPin ? UIImage(systemName: "ruler") : nil
                 marker.titleVisibility = .adaptive
             }
@@ -233,7 +291,7 @@ struct MapCanvas: UIViewRepresentable {
             if let route = routeOverlays.renderer(for: overlay) { return route }
             guard let line = overlay as? MKGeodesicPolyline else { return MKOverlayRenderer(overlay: overlay) }
             let renderer = MKPolylineRenderer(polyline: line)
-            renderer.strokeColor = UIColor(red: 0.02, green: 0.38, blue: 0.36, alpha: 1)
+            renderer.strokeColor = NovaPalette.route
             renderer.lineWidth = 3
             renderer.lineDashPattern = [8, 5]
             return renderer
@@ -324,5 +382,18 @@ struct MapCanvas: UIViewRepresentable {
                 map.addOverlay(line, level: .aboveRoads)
             }
         }
+    }
+}
+
+private final class ViewportMapView: MKMapView {
+    var onResize: ((MKMapView) -> Void)?
+    private var previousSize = CGSize.zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = bounds.size
+        guard abs(size.width - previousSize.width) > 4 || abs(size.height - previousSize.height) > 4 else { return }
+        previousSize = size
+        onResize?(self)
     }
 }

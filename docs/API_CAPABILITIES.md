@@ -6,11 +6,12 @@
 | --- | --- |
 | Standard, satellite, hybrid, traffic and elevation | `MKMapView`, preferred map configurations, `showsTraffic` and camera pitch. Coverage depends on Apple. The published traffic API renders an overlay |
 | Current location and heading | Core Location permission, `MKMapView` user location and native heading tracking. Course tracking uses usable GPS fixes and speed in the foreground |
-| Text, addresses, cities, businesses and autocomplete | `MKLocalSearch` and `MKLocalSearchCompleter`. Results and coverage are live MapKit outputs |
+| Text, addresses, cities, businesses and autocomplete | `MKLocalSearch` and `MKLocalSearchCompleter`. Results and coverage are live MapKit outputs. Explicit search results appear on the map in their own clustered annotation layer |
+| Basemap businesses and places | Standard and Hybrid use MapKit's inclusive POI filter. Apple selects labels by style, coverage and zoom. Visible native POIs can open a place detail while exploring or selecting a waypoint. Imagery has different capabilities |
 | Nearby categories | `MKLocalPointsOfInterestRequest` with public category filters. A very wide viewport is narrowed to the vicinity of the map center |
 | Details | `MKMapItem` and `MKMapItemDetailViewController`. The app reads available name, address, URL and phone. The native card may surface additional fields such as hours or imagery when Apple provides them. The app extracts no raw hours or photos |
 | Saved places | User-selected coordinates or documented opaque Apple Place IDs. Rehydrate Apple places with `MKMapItemRequest` |
-| Look Around | Public scene request and viewer. Missing coverage and request failure have separate states |
+| Look Around | Public scene request, SwiftUI inline preview and native larger viewer. Missing coverage and request failure have separate states |
 | Measurements | Core Location straight-line distance with a geodesic MapKit overlay |
 | Settings and local history | App-only `UserDefaults` with CA92.1 declared in the privacy manifest |
 
@@ -47,6 +48,8 @@ The app requests location in the foreground and relies on Apple for all online d
 [MKRoute.Step](https://developer.apple.com/documentation/mapkit/mkroute/step) · [Core Location background deliveries](https://developer.apple.com/documentation/corelocation/cllocationmanager/allowsbackgroundlocationupdates) · [AVAudioSession ducking](https://developer.apple.com/documentation/avfaudio/avaudiosession/categoryoptions-swift.struct/duckothers)
 
 ## Future milestones
+
+Speed-camera alerts for driving and Free Drive are planned for V4. The integration will require verified coverage, applicable road and direction information, and documented country rules.
 
 | Capability | Boundary |
 | --- | --- |

@@ -46,8 +46,16 @@ jobs:
           } 2>&1 | tee build/logs/toolchain.log
 
       - name: Build and test on iPhone simulator
+        id: simulator_tests
         shell: bash
         run: bash scripts/test-ios.sh
+
+      - name: Export simulator screenshots
+        if: ${{ !cancelled() && hashFiles('build/NovaMapsTests.xcresult/Info.plist') != '' }}
+        shell: bash
+        env:
+          REQUIRE_SCREENSHOTS: ${{ steps.simulator_tests.outcome == 'success' }}
+        run: python3 scripts/export-screenshots.py
 
       - name: Build arm64 Release (SideStore) and package IPA
         shell: bash
@@ -79,6 +87,15 @@ jobs:
           name: NovaMaps-diagnostics
           path: |
             build/logs
-            build/NovaMapsTests.xcresult
+            build/*.xcresult
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload simulator screenshots
+        if: ${{ !cancelled() && hashFiles('build/screenshots/**/*.png') != '' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-Simulator-Screenshots
+          path: build/screenshots
+          if-no-files-found: error
           retention-days: 14

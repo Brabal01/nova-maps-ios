@@ -204,8 +204,10 @@ final class NavigationSession {
 
     func end() {
         stopServices()
-        store.clear()
-        recovery = nil
+        if guided && !simulated {
+            store.clear()
+            recovery = nil
+        }
         state = .ended
         targets = []
         geometry = nil

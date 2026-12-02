@@ -66,7 +66,7 @@ final class NavigationSimulation {
                                       compass: course, simulated: true), now: time)
     }
 
-    static func fixture(now: Date = Date()) -> NavigationRoute {
+    static func fixture(mode: RouteMode = .driving, now: Date = Date()) -> NavigationRoute {
         let coordinates = [(49.591, 17.247), (49.592, 17.249), (49.594, 17.249),
                            (49.594, 17.2525), (49.596, 17.253)]
         let points = coordinates.compactMap { GeoPoint(latitude: $0.0, longitude: $0.1) }
@@ -75,17 +75,18 @@ final class NavigationSimulation {
         let end = RouteWaypoint.coordinate(points[4], title: String(localized: "Simulation destination"))
         let first = Array(points[0...2])
         let last = Array(points[2...4])
-        let a = leg(first, index: 0, start: now)
-        let b = leg(last, index: 1, start: a.arrival)
+        let pace = mode == .walking ? 2.0 : 11.0
+        let a = leg(first, index: 0, start: now, pace: pace)
+        let b = leg(last, index: 1, start: a.arrival, pace: pace)
         return NavigationRoute(alternative: RouteAlternative(legs: [a, b]), waypoints: [start, stop, end],
-                               mode: .driving, preferences: RoutePreferences(), calculatedAt: now, schedule: .now)
+                               mode: mode, preferences: RoutePreferences(), calculatedAt: now, schedule: .now)
     }
 
-    private static func leg(_ points: [GeoPoint], index: Int, start: Date) -> RouteLeg {
+    private static func leg(_ points: [GeoPoint], index: Int, start: Date, pace: Double) -> RouteLeg {
         let distance = zip(points, points.dropFirst()).reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
         let step = RouteManeuver(instruction: String(localized: "Follow the simulated bend."),
                                  notice: nil, distance: points[1].distance(to: points[2]), geometry: Array(points.dropFirst()))
-        let time = distance / 11
+        let time = distance / pace
         let option = LegOption(name: "", distance: distance, duration: time, geometry: points, steps: [step],
                                notices: [], tolls: .unavailable, highways: .unavailable)
         return RouteLeg(index: index, option: option, departure: start, arrival: start.addingTimeInterval(time))

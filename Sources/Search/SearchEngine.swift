@@ -12,6 +12,7 @@ final class SearchEngine {
     @ObservationIgnored private var suggestionTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var requestID = UUID()
+    @ObservationIgnored private var lastQuery: SearchQuery?
 
     var query = ""
     var inVisibleRegion = false
@@ -20,6 +21,11 @@ final class SearchEngine {
 
     init(provider: any PlaceSearchProvider) {
         self.provider = provider
+    }
+
+    var places: [PlaceResult] {
+        guard case let .results(places) = state else { return [] }
+        return places
     }
 
     func queryChanged(region: MKCoordinateRegion) {
@@ -41,6 +47,7 @@ final class SearchEngine {
 
     func run(_ query: SearchQuery, region: MKCoordinateRegion) {
         resetWork()
+        lastQuery = query
         state = .loading
         let id = requestID
         let restrictToRegion = inVisibleRegion
@@ -49,7 +56,8 @@ final class SearchEngine {
             do {
                 let places = try await self.provider.results(for: query, region: region, inVisibleRegion: restrictToRegion)
                 guard !Task.isCancelled, self.requestID == id else { return }
-                self.state = places.isEmpty ? .empty : .results(places)
+                let unique = PlaceResult.unique(places)
+                self.state = unique.isEmpty ? .empty : .results(unique)
             } catch {
                 guard !Task.isCancelled, self.requestID == id else { return }
                 let failure = error as NSError
@@ -65,8 +73,15 @@ final class SearchEngine {
 
     func clear() {
         query = ""
+        lastQuery = nil
         resetWork()
         state = .idle
+    }
+
+    func repeatLast(region: MKCoordinateRegion, inArea: Bool = false) {
+        guard let lastQuery else { return }
+        if inArea { inVisibleRegion = true }
+        run(lastQuery, region: region)
     }
 
     private func resetWork() {

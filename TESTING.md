@@ -13,6 +13,8 @@
 | RoutePlannerSmokeTests | Open the planner, replace current location with typed coordinates, open route history and return to the explorer |
 | NavigationEngineTests | Geometry, crossing and parallel candidates, route progress, GPS quality, heading, deviation and reverse travel, arrival, request backoff, faster alternatives, speech stages, stored itinerary and source isolation. Session tests cover precise startup, stop edits, failed replacement, cancellation, recovery, Free Drive and manual or automatic waypoint continuation |
 | NavigationSmokeTests | Start the isolated Debug simulation, check the panel and permanent simulation label, switch 2D/3D, open remaining-route overview, resume follow, change voice mode and return to the explorer |
+| ExplorerPresentationTests | Panel context, result and detail return, single sheet state, measurement isolation, stable annotation IDs, selection and cleanup |
+| InterfaceJourneyTests | Debug-only fixture results, map annotation to detail and back, search error recovery, driving draft, alternatives, maneuver preview and waypoint editor |
 
 Run `bash scripts/test-ios.sh` after XcodeGen generation. The script waits for simulator boot and lets Xcode retry a failed test once. Review both attempts in the log if a retry occurs. Automated search tests use a controlled response fixture and make no live requests. The coordinate UI smoke test can run without a place service response. Consult [project status](docs/PROJECT_STATUS.md) for executed results.
 
@@ -60,6 +62,14 @@ The following checks use MapKit's live data or physical hardware. Use the iOS 18
 ## V3 manual simulation
 
 Use the Debug fixture in [Navigation simulation](docs/NAVIGATION_SIMULATION.md). Check progression past the intermediate stop and arrival at normal speed. Then check low accuracy and signal loss, stationary heading, reverse travel, sideways deviation and signal recovery. The point sequence and controls are synthetic and use no Apple routing service. Hardware, audio routing and true GPS authorization are outside this exercise.
+
+## V3.1 screenshot workflow
+
+The iOS build keeps named PNG attachments from the actual application running under XCTest. CI exports them to **NovaMaps-Simulator-Screenshots**. The standard test action covers the explorer, search, place card, planner, alternatives, waypoint editor, maneuver preview, driving and walking simulations, Free Drive, measurement, settings, dark appearance and landscape. When the runner offers them, the compact and large device profiles repeat the explorer checks with the already built simulator product.
+
+Fixture-backed screenshots use Debug place and route providers with a visible test label. Driving and walking playback have a permanent **SIMULATION** banner. The other screens use the app's normal presentation, with a Core Simulator location for the Free Drive check. Download the PNG artifact and review map attribution, toolbar positions, panel height, text clipping and the device profiles. A simulator can show blank basemap tiles while Apple map content loads. The tile service and real POI coverage depend on the physical environment and network.
+
+On a physical iPhone, repeat the complete explorer and place-to-route journey in Czech and English. Compare Standard, Hybrid and Satellite at a city zoom. Check native POI handling, result markers, keyboard dismissal and saved-place return. Test Reduce Motion, Reduce Transparency, Increase Contrast, VoiceOver and the largest Dynamic Type sizes on iOS 18 and on an iOS version with native Liquid Glass when available. Run logging-free SideStore update and on-road checks from the V3 sections.
 
 ## V3 physical iPhone checks
 

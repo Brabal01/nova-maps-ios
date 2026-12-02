@@ -124,8 +124,10 @@ final class NavigationCameraController {
             distance = target
         }
         lastDistance = distance
+        let aspect = map.bounds.width > 0 ? map.bounds.height / map.bounds.width : 1
+        let verticalRoom = min(1, max(0.35, aspect))
         let center = NavigationCameraFrame.ahead(of: frame.point, heading: frame.heading,
-                                                 meters: distance * (frame.pitch ? 0.11 : 0.15))
+                                                 meters: distance * verticalRoom * (frame.pitch ? 0.11 : 0.15))
         let camera = MKMapCamera(lookingAtCenter: center.coordinate, fromDistance: distance,
                                  pitch: frame.pitch ? (frame.walking ? 44 : 53) : 0, heading: frame.heading)
         map.setCamera(camera, animated: animated)

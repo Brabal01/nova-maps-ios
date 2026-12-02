@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 Map-first interface
+
+- Added a compact standard explorer, task-specific panel heights, map-linked search results, a clearer place card and a dedicated measurement context.
+- Separated route editing from route preview. Improved driving, walking, Free Drive and settings with shared adaptive colors, clear touch targets and platform materials.
+- Fixed stale measurement state entering other modes, lost place framing after panel resize, absent standalone search markers and recovery cleanup on ending Free Drive or Debug simulation.
+- Added fixture-backed simulator journeys and screenshot export. Recorded future V4 camera alerts in the roadmap.
+
 ## 1.2.0 Apple Navigation Engine
 
 - Added active driving and walking guidance using V2 Apple routes, with bounded map matching, maneuver progress, GPS quality, measured speed and waypoint arrival.

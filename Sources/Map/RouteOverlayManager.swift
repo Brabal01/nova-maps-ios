@@ -75,17 +75,17 @@ final class RouteOverlayManager {
         renderer.lineJoin = .round
         switch line.path.style {
         case .selected:
-            renderer.strokeColor = UIColor(red: 0.06, green: 0.43, blue: 1, alpha: 1)
+            renderer.strokeColor = NovaPalette.route
             renderer.lineWidth = 7
         case .alternative:
-            renderer.strokeColor = UIColor(red: 0.36, green: 0.57, blue: 0.76, alpha: 1)
+            renderer.strokeColor = NovaPalette.alternative
             renderer.lineWidth = 5
         case .partial:
-            renderer.strokeColor = .systemBlue
+            renderer.strokeColor = NovaPalette.route
             renderer.lineWidth = 5
             renderer.lineDashPattern = [8, 6]
         case .traveled:
-            renderer.strokeColor = UIColor(red: 0.40, green: 0.44, blue: 0.50, alpha: 0.86)
+            renderer.strokeColor = NovaPalette.traveled
             renderer.lineWidth = 5
         }
         return renderer
@@ -161,18 +161,17 @@ final class RouteOverlayManager {
 
 @MainActor
 enum RouteCameraController {
-    static func apply(_ request: RouteCameraRequest, to map: MKMapView) {
-        guard let first = request.points.first, map.bounds.width > 20, map.bounds.height > 20 else { return }
-        let animated = !UIAccessibility.isReduceMotionEnabled
-        if request.maneuver {
-            let camera = map.camera
-            camera.centerCoordinate = first.coordinate
-            camera.centerCoordinateDistance = 650
-            map.setCamera(camera, animated: animated)
-            return
-        }
+    static func apply(_ request: RouteCameraRequest, to map: MKMapView, animated: Bool = true) {
+        fit(request.points, to: map, minimumMeters: request.maneuver ? 290 : 170, animated: animated)
+    }
 
-        let points = request.points.map { MKMapPoint($0.coordinate) }
+    static func focus(_ point: GeoPoint, on map: MKMapView, animated: Bool = true) {
+        fit([point], to: map, minimumMeters: 560, animated: animated)
+    }
+
+    private static func fit(_ coordinates: [GeoPoint], to map: MKMapView, minimumMeters: Double, animated: Bool) {
+        guard let first = coordinates.first, map.bounds.width > 80, map.bounds.height > 80 else { return }
+        let points = coordinates.map { MKMapPoint($0.coordinate) }
         guard let origin = points.first else { return }
         let circumference = MKMapRect.world.size.width
         let xs = points.map { point -> Double in
@@ -184,15 +183,15 @@ enum RouteCameraController {
         let ys = points.map(\.y)
         guard let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() else { return }
         let rect = MKMapRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-        let minimum = MKMapPointsPerMeterAtLatitude(first.latitude) * 170
+        let minimum = MKMapPointsPerMeterAtLatitude(first.latitude) * minimumMeters
         let dx = max(0, (minimum - rect.width) / 2)
         let dy = max(0, (minimum - rect.height) / 2)
         // The shared bottom inset already shortens MapCanvas to the visible area.
-        let top = min(95, map.bounds.height * 0.24)
-        let trailing = min(78, map.bounds.width * 0.21)
-        let bottom = min(40, map.bounds.height * 0.14)
+        let top = min(76, max(map.safeAreaInsets.top, map.bounds.height * 0.16))
+        let trailing = min(84, map.bounds.width * 0.23)
+        let bottom = min(62, map.bounds.height * 0.23)
         map.setVisibleMapRect(rect.insetBy(dx: -dx, dy: -dy),
                               edgePadding: UIEdgeInsets(top: top, left: 24, bottom: bottom, right: trailing),
-                              animated: animated)
+                              animated: animated && !UIAccessibility.isReduceMotionEnabled)
     }
 }

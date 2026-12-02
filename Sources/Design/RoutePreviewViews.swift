@@ -25,11 +25,22 @@ struct RoutePreviewContents: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             if let selected = session.selected {
-                if session.draft.mode != .cycling {
-                    Button("Start navigation", systemImage: "location.fill", action: startNavigation)
-                        .buttonStyle(.borderedProminent)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("startGuidance")
+                if session.draft.mode == .cycling {
+                    if let link = appleLink(includeCurrent: false) ?? appleLink(includeCurrent: true) {
+                        Button("Open in Apple Maps", systemImage: "map") { openURL(link.url) }
+                            .buttonStyle(.borderedProminent)
+                            .novaHitTarget()
+                    }
+                } else {
+                    Button(action: startNavigation) {
+                        Label("Start navigation", systemImage: "location.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .background(NovaPalette.startFill, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
+                    .accessibilityIdentifier("startGuidance")
                 }
                 Text("Route options").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 ForEach(session.alternatives) { route in
@@ -46,9 +57,9 @@ struct RoutePreviewContents: View {
                     VStack(alignment: .leading, spacing: 0) { previewActions }
                 }
 
-                legs(selected)
+                DisclosureGroup("Route details") { legs(selected) }
                 alongRoute
-                transferActions
+                DisclosureGroup("Save and share itinerary") { transferActions }
             }
         }
         .sheet(item: $sharePayload) { ActivitySheet(text: $0.text) }
@@ -86,7 +97,7 @@ struct RoutePreviewContents: View {
                 if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
                     Text(title).font(.subheadline.weight(.semibold))
                 }
-                Text(units.format(meters: route.distance, locale: locale)).font(.subheadline)
+                Text(units.format(meters: route.distance, locale: locale)).font(.subheadline.monospacedDigit())
                 if let arrival = route.arrival {
                     Text("Estimated arrival \(RouteText.date(arrival, locale: locale))").font(.subheadline)
                 }
@@ -106,12 +117,13 @@ struct RoutePreviewContents: View {
                 }
                 ForEach(route.notices, id: \.self) { notice in
                     Label(notice, systemImage: "exclamationmark.triangle").font(.caption)
+                        .foregroundStyle(.primary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background((isSelected ? Color.blue : Color.primary).opacity(isSelected ? 0.13 : 0.06),
-                        in: RoundedRectangle(cornerRadius: 14))
+            .background(isSelected ? NovaPalette.accent.opacity(0.10) : NovaPalette.inset,
+                        in: RoundedRectangle(cornerRadius: NovaLayout.radius))
             .overlay {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 14).strokeBorder(.blue.opacity(0.55), lineWidth: 1)
@@ -122,15 +134,16 @@ struct RoutePreviewContents: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("routeAlternative")
     }
 
     @ViewBuilder
     private func warnings(_ route: RouteAlternative) -> some View {
         if session.draft.preferences.avoidHighways && route.highways == .present {
-            Label("This route still uses highways.", systemImage: "exclamationmark.triangle").font(.footnote)
+            NovaNotice(title: "This route still uses highways.", icon: "exclamationmark.triangle", tone: .warning)
         }
         if session.draft.preferences.avoidTolls && route.tolls == .present {
-            Label("This route still has tolls.", systemImage: "exclamationmark.triangle").font(.footnote)
+            NovaNotice(title: "This route still has tolls.", icon: "exclamationmark.triangle", tone: .warning)
         }
     }
 
@@ -143,6 +156,10 @@ struct RoutePreviewContents: View {
         .frame(minHeight: 44)
         Button("Preview steps", systemImage: "list.number") { flow.screen = .steps }
             .frame(minHeight: 44)
+            .accessibilityIdentifier("previewRouteSteps")
+        Button("Edit route", systemImage: "slider.horizontal.3") { flow.showsDraft = true }
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("editRouteDraft")
     }
 
     private func legs(_ route: RouteAlternative) -> some View {
@@ -231,7 +248,7 @@ struct RoutePreviewContents: View {
             }
             .frame(minHeight: 44)
 
-            if let link = appleLink(includeCurrent: false) ?? appleLink(includeCurrent: true) {
+            if session.draft.mode != .cycling, let link = appleLink(includeCurrent: false) ?? appleLink(includeCurrent: true) {
                 Button("Open in Apple Maps", systemImage: "map") { openURL(link.url) }
                     .frame(minHeight: 44)
                 if link.includesStops {
@@ -365,6 +382,10 @@ private struct ActivitySheet: UIViewControllerRepresentable {
 }
 
 enum RouteText {
+    static func clock(_ date: Date, locale: Locale) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+    }
+
     static func date(_ date: Date, locale: Locale) -> String {
         date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale))
     }
