@@ -14,6 +14,8 @@ struct NavigationDiagnosticsView: View {
             Section("Navigation diagnostics") {
                 Toggle("Record guidance diagnostics", isOn: $log.enabled)
                     .accessibilityIdentifier("recordGuidanceDiagnostics")
+                Toggle("Show live diagnostics overlay", isOn: $log.showLiveOverlay)
+                    .accessibilityIdentifier("showLiveDiagnosticsOverlay")
                 Text("The report stays on this device until you export it. It contains technical events and GPS quality categories.")
                     .font(.footnote)
                 Button("Export navigation report") {

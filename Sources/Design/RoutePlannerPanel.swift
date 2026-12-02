@@ -44,6 +44,7 @@ struct RoutePlannerPanel: View {
                     session.addAlongRoute(RouteWaypoint(place: place.place), onLeg: place.proximity.legIndex)
                 }
             } else if session.selected != nil && !flow.showsDraft {
+                modePicker
                 RoutePreviewContents(flow: flow, units: units, showMap: showMap, startNavigation: startNavigation)
             } else {
                 if session.selected != nil {
@@ -51,12 +52,18 @@ struct RoutePlannerPanel: View {
                 }
                 modePicker
                 waypoints
-                DisclosureGroup("Route preferences") {
-                    schedule
-                    if session.draft.mode.supportsDrivingPreferences { preferences }
+                preferenceBar
+                if scheduleChoice != .now, let date = session.draft.schedule.date {
+                    VStack(alignment: .leading, spacing: 6) {
+                        DatePicker(scheduleChoice.title, selection: Binding(
+                            get: { session.draft.schedule.date ?? date },
+                            set: { session.setSchedule(scheduleChoice == .arrive ? .arrive($0) : .depart($0)) }
+                        ), displayedComponents: [.date, .hourAndMinute])
+                        Text("Times use \(timeZone.identifier).").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
                 }
-                .padding(NovaLayout.spacing)
-                .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
                 calculationStatus
             }
         }
@@ -64,13 +71,84 @@ struct RoutePlannerPanel: View {
     }
 
     private var modePicker: some View {
-        Picker("Travel mode", selection: Binding(get: { session.draft.mode }, set: { mode in session.setMode(mode) })) {
+        HStack(spacing: 4) {
             ForEach(RouteMode.supported, id: \.self) { mode in
-                Text(mode.title).tag(mode)
+                let selected = session.draft.mode == mode
+                Button {
+                    session.setMode(mode)
+                } label: {
+                    Image(systemName: mode.symbol)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(selected ? .primary : .secondary)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(selected ? NovaPalette.card : Color.clear, in: Capsule())
+                        .shadow(color: selected ? .black.opacity(0.08) : .clear, radius: 3, y: 1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(mode.title))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("routeMode.\(mode.rawValue)")
             }
         }
-        .pickerStyle(.segmented)
+        .padding(4)
+        .background(NovaPalette.inset, in: Capsule())
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("routeTravelMode")
+    }
+
+    private var preferenceBar: some View {
+        HStack(spacing: 8) {
+            Menu {
+                ForEach(ScheduleChoice.allCases, id: \.self) { choice in
+                    Button {
+                        selectSchedule(choice)
+                    } label: {
+                        HStack {
+                            Text(choice.title)
+                            if scheduleChoice == choice { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(scheduleChoice.title)
+                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 36)
+                .background(NovaPalette.inset, in: Capsule())
+            }
+
+            if session.draft.mode.supportsDrivingPreferences {
+                Menu {
+                    Toggle("Avoid highways", isOn: preference(\.avoidHighways))
+                    Toggle("Avoid tolls", isOn: preference(\.avoidTolls))
+                    Toggle("Avoid ferries", isOn: preference(\.avoidFerries))
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(avoidSummary)
+                        Image(systemName: "chevron.down").font(.caption2.weight(.semibold))
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(hasAvoidPreferences ? NovaPalette.accent : .primary)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 36)
+                    .background(NovaPalette.inset, in: Capsule())
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var hasAvoidPreferences: Bool {
+        session.draft.preferences.avoidHighways || session.draft.preferences.avoidTolls || session.draft.preferences.avoidFerries
+    }
+
+    private var avoidSummary: LocalizedStringKey {
+        hasAvoidPreferences ? "Avoid (active)" : "Avoid"
     }
 
     private var waypoints: some View {

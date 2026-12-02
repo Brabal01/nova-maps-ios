@@ -25,35 +25,45 @@ struct RoutePreviewContents: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             if let selected = session.selected {
-                if session.draft.mode == .cycling {
-                    if let link = appleLink(includeCurrent: false) ?? appleLink(includeCurrent: true) {
-                        Button("Open in Apple Maps", systemImage: "map") { openURL(link.url) }
-                            .buttonStyle(.borderedProminent)
-                            .novaHitTarget()
-                    }
-                } else {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(RouteText.duration(selected.duration, locale: locale)).font(.title2.bold().monospacedDigit())
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(RouteText.duration(selected.duration, locale: locale))
+                            .font(.title2.bold().monospacedDigit())
+                        HStack(spacing: 6) {
+                            if let arrival = selected.arrival {
+                                Text("\(RouteText.clock(arrival, locale: locale)) ETA")
+                            }
+                            Text("·")
                             Text(units.navigationDistance(meters: selected.distance, locale: locale))
-                                .font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Spacer(minLength: 4)
-                        Button(action: startNavigation) {
-                            Label("Start navigation", systemImage: "location.fill")
-                                .font(.headline)
-                                .padding(.horizontal, 15)
-                                .frame(minHeight: 48)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        if selected.isTransit {
+                            transitBadges(selected.transitLegs)
+                        } else if let fallback = selected.providerMetadata.fallbackFrom {
+                            Text("Fallback: \(selected.providerMetadata.provider.shortName) (after \(fallback.shortName))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white)
-                        .background(NovaPalette.startFill, in: RoundedRectangle(cornerRadius: 17))
-                        .accessibilityIdentifier("startGuidance")
                     }
-                    .padding(11)
-                    .background(NovaPalette.startFill.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
+                    Spacer(minLength: 4)
+                    Button(action: startNavigation) {
+                        Text("GO")
+                            .font(.headline.bold())
+                            .padding(.horizontal, 20)
+                            .frame(minHeight: 46)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .background(NovaPalette.startFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityLabel(Text("Start navigation"))
+                    .accessibilityIdentifier("startGuidance")
                 }
-                Text("Route options").font(.subheadline.bold()).accessibilityAddTraits(.isHeader)
+                .padding(14)
+                .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
+
+                Text("Route options").font(.caption.weight(.bold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
                 ForEach(session.alternatives) { route in
                     alternative(route, selected: selected)
                 }
@@ -105,7 +115,9 @@ struct RoutePreviewContents: View {
                             .accessibilityHidden(true)
                     }
                 }
-                if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
+                if route.isTransit {
+                    transitBadges(route.transitLegs)
+                } else if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
                     Text(title).font(.subheadline.weight(.semibold))
                 }
                 ViewThatFits(in: .horizontal) {
@@ -141,6 +153,32 @@ struct RoutePreviewContents: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("routeAlternative")
+    }
+
+    @ViewBuilder
+    private func transitBadges(_ legs: [TransitLegDetails]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(legs) { leg in
+                    if leg.isTransitVehicle {
+                        let bg = leg.colorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? NovaPalette.accent
+                        let fg = leg.textColorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? .white
+                        HStack(spacing: 4) {
+                            Image(systemName: leg.kind.symbol).font(.caption2)
+                            Text(leg.shortName ?? leg.kind.title).font(.caption.bold())
+                        }
+                        .foregroundStyle(fg)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(bg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    } else if leg.distance >= 30 {
+                        Image(systemName: "figure.walk")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder

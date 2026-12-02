@@ -1,5 +1,40 @@
+import Foundation
+
 enum ExplorerContext: Hashable {
     case browse, search, place, measurement
+}
+
+/// Authoritative application UI state covering all explorer, planner, and navigation screens.
+enum AppUIState: Hashable {
+    case browse
+    case searchActive
+    case searchResults
+    case placeDetail
+    case measurement
+    case routePlanning
+    case routeAlternatives
+    case drivingNavigation
+    case walkingNavigation
+    case cyclingNavigation
+    case transitNavigation
+    case freeDrive
+
+    var showsExplorerMapControls: Bool {
+        switch self {
+        case .browse, .searchResults, .placeDetail, .routePlanning, .routeAlternatives:
+            return true
+        case .searchActive, .measurement, .drivingNavigation, .walkingNavigation, .cyclingNavigation, .transitNavigation, .freeDrive:
+            return false
+        }
+    }
+
+    var showsDrivingHUD: Bool {
+        self == .drivingNavigation
+    }
+
+    var showsRoadIntelligenceOverlays: Bool {
+        self == .drivingNavigation || self == .freeDrive
+    }
 }
 
 struct ExplorerPresentation: Equatable {
@@ -16,6 +51,18 @@ struct ExplorerPresentation: Equatable {
 
     var showsSearchMarkers: Bool {
         context == .search || context == .place && placeReturn == .search
+    }
+
+    func resolvedState(searchFocused: Bool, routeOpen: Bool, hasSelectedRoute: Bool) -> AppUIState {
+        if routeOpen {
+            return hasSelectedRoute ? .routeAlternatives : .routePlanning
+        }
+        switch context {
+        case .browse: return .browse
+        case .search: return searchFocused ? .searchActive : .searchResults
+        case .place: return .placeDetail
+        case .measurement: return .measurement
+        }
     }
 
     mutating func beginSearch() {

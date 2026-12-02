@@ -12,10 +12,12 @@ enum PanelHeight: Int, Equatable {
     }
 
     func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
+        // Account for panel header and safe keyboard headroom so scroll content never clips behind keyboard.
+        let safeAvailable = max(120, available - 110)
         switch self {
-        case .compact: 0
-        case .middle: results ? min(available * 0.245, 220) : min(available * 0.36, 290)
-        case .expanded: min(available * (editing ? 0.62 : 0.53), 540)
+        case .compact: return 0
+        case .middle: return results ? min(safeAvailable * 0.32, 230) : min(safeAvailable * 0.44, 310)
+        case .expanded: return editing ? min(safeAvailable * 0.72, 360) : min(safeAvailable * 0.68, 520)
         }
     }
 

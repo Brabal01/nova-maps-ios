@@ -7,6 +7,7 @@ enum NovaPalette {
     static let warning = Color(uiColor: .systemOrange)
     static let critical = Color(uiColor: .systemRed)
     static let panel = Color(uiColor: .secondarySystemGroupedBackground)
+    static let card = Color(uiColor: .systemBackground)
     static let inset = Color(uiColor: .tertiarySystemFill)
     static let route = UIColor.systemBlue
     static let alternative = UIColor.systemGray
@@ -14,18 +15,17 @@ enum NovaPalette {
         traits.userInterfaceStyle == .dark ? .systemGray2 : .systemGray
     }
 
-    // A filled action needs white label contrast in both appearances.
+    // Apple Maps–inspired vibrant green GO / Start action with crisp white contrast.
     static let startFill = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.13, green: 0.41, blue: 0.27, alpha: 1)
-            : UIColor(red: 0.08, green: 0.38, blue: 0.21, alpha: 1)
+            ? UIColor(red: 0.16, green: 0.72, blue: 0.34, alpha: 1)
+            : UIColor(red: 0.15, green: 0.74, blue: 0.35, alpha: 1)
     })
 
-    static let guidanceFill = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.075, green: 0.23, blue: 0.21, alpha: 1)
-            : UIColor(red: 0.06, green: 0.29, blue: 0.25, alpha: 1)
-    })
+    // High-contrast dark maneuver HUD inspired by Apple Maps.
+    static let guidanceFill = Color(uiColor: UIColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 0.96))
+    static let guidanceSecondaryFill = Color(uiColor: UIColor(red: 0.20, green: 0.20, blue: 0.22, alpha: 0.96))
+    static let roadShieldYellow = Color(red: 0.98, green: 0.80, blue: 0.14)
 }
 
 extension PlaceCategory {
@@ -46,9 +46,9 @@ extension PlaceCategory {
 enum NovaLayout {
     static let tap: CGFloat = 44
     static let gutter: CGFloat = 16
-    static let spacing: CGFloat = 12
-    static let radius: CGFloat = 15
-    static let panelRadius: CGFloat = 31
+    static let spacing: CGFloat = 10
+    static let radius: CGFloat = 14
+    static let panelRadius: CGFloat = 28
 }
 
 enum NovaNoticeTone {
@@ -97,7 +97,7 @@ private struct NovaSurface: ViewModifier {
             content.glassEffect(.regular.interactive(), in: shape)
         } else if floatingControl {
             content.background(.regularMaterial, in: shape)
-                .shadow(color: .black.opacity(0.10), radius: 8, y: 3)
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         } else {
             content.background(NovaPalette.panel, in: shape)
                 .shadow(color: .black.opacity(0.09), radius: 10, y: 3)

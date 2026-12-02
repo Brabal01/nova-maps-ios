@@ -79,10 +79,11 @@ struct SettingsView: View {
                     Text("Saved places and search history stay in this app’s local storage.")
                         .font(.footnote)
                 }
-                Section("About Nova Maps") {
-                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                       let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
-                        LabeledContent("Version", value: "\(version) (\(build))")
+                Section("Advanced") {
+                    NavigationLink {
+                        AdvancedRoutingSettingsView()
+                    } label: {
+                        settingsRow("Routing provider", icon: "network", tint: .indigo)
                     }
                     NavigationLink {
                         NavigationDiagnosticsView(log: log, onSimulation: onSimulation)
@@ -90,6 +91,12 @@ struct SettingsView: View {
                         settingsRow("Diagnostics", icon: "testtube.2", tint: .secondary)
                     }
                     .accessibilityIdentifier("openDiagnostics")
+                }
+                Section("About Nova Maps") {
+                    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                       let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                        LabeledContent("Version", value: "\(version) (\(build))")
+                    }
                 }
             }
             .navigationTitle("Settings")
@@ -162,5 +169,41 @@ struct LayersView: View {
                 }
             }
         }
+    }
+}
+
+private struct AdvancedRoutingSettingsView: View {
+    @State private var selectedProvider: RoutingProviderKind = RoutingSettingsStore.preferredProvider()
+    @State private var fallbackEnabled: Bool = RoutingSettingsStore.fallbackEnabled()
+
+    var body: some View {
+        Form {
+            Section("Primary provider (driving, walking, cycling)") {
+                Picker("Routing provider", selection: $selectedProvider) {
+                    ForEach(RoutingProviderKind.selectableForNavigation, id: \.self) { kind in
+                        Text(kind.title).tag(kind)
+                    }
+                }
+                .onChange(of: selectedProvider) { _, newValue in
+                    RoutingSettingsStore.setPreferredProvider(newValue)
+                }
+                Text("Automatic uses Apple Maps for driving and walking, Valhalla (OpenStreetMap) for cycling, and Transitous for public transit.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Reliability") {
+                Toggle("Automatic fallback routing", isOn: $fallbackEnabled)
+                    .onChange(of: fallbackEnabled) { _, newValue in
+                        RoutingSettingsStore.setFallbackEnabled(newValue)
+                    }
+                Text("If the primary provider fails or is throttled, Nova Maps automatically calculates a complete route using an alternative provider without mixing geometries.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Public transit") {
+                LabeledContent("Transit provider", value: "Transitous (MOTIS)")
+            }
+        }
+        .navigationTitle("Routing provider")
     }
 }

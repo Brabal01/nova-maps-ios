@@ -111,7 +111,8 @@ struct NavigationScreen: View {
                                      follows: camera == .following, pitch: pitch,
                                      autoZoom: session.settings.value.automaticZoom,
                                      fresh: ![.gpsUnavailable, .paused, .arrived].contains(session.state),
-                                     renderMotion: scenePhase == .active)
+                                     renderMotion: scenePhase == .active,
+                                     mode: session.mode)
     }
 
 
@@ -122,11 +123,20 @@ struct NavigationScreen: View {
                     .accessibilityIdentifier("navigationSimulationBanner")
             }
             if session.guided {
-                instructionPanel
+                if session.mode == .transit, let transit = session.transitProgress {
+                    TransitNavigationView(snapshot: transit, locale: locale) { forward in
+                        session.stepTransitLeg(forward: forward)
+                    }
+                } else {
+                    instructionPanel
+                }
             } else if session.state != .freeDrive || session.message != nil {
                 NovaNotice(title: session.message?.label ?? stateLabel,
                            icon: session.state == .gpsUnavailable ? "location.slash" : "location",
                            tone: session.state == .gpsUnavailable ? .critical : .information)
+            }
+            if session.log.showLiveOverlay, let progress = session.progress {
+                liveDiagnosticsBar(progress)
             }
         }
         .frame(maxWidth: 620, alignment: .leading)
@@ -135,57 +145,158 @@ struct NavigationScreen: View {
     }
 
     private var instructionPanel: some View {
-        let showsDrivingCue = session.mode == .driving && session.validInstructions
-        return HStack(alignment: .top, spacing: 12) {
-            Image(systemName: instructionIcon)
-                .font(.title.weight(.semibold))
-                .foregroundStyle(showsDrivingCue ? Color.white : instructionTone.color)
-                .frame(width: 50, height: 50)
-                .background(showsDrivingCue ? Color.white.opacity(0.13) : NovaPalette.inset,
-                            in: RoundedRectangle(cornerRadius: 15))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                if session.validInstructions, let progress = session.progress, let step = progress.current {
-                    if let distance = progress.maneuverDistance {
-                        Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
-                            .font(.title.bold().monospacedDigit())
-                    }
-                    Text(step.presentationInstruction).font(.title3.weight(.semibold))
-                        .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
-                    if let next = progress.following {
-                        Text("Then \(next.presentationInstruction)").font(.subheadline)
-                            .foregroundStyle(showsDrivingCue ? Color.white.opacity(0.84) : Color.secondary)
-                    }
-                } else {
-                    Text(stateLabel).font(.headline)
-                }
-                if let message = session.message {
-                    Text(message.label).font(.footnote).foregroundStyle(.secondary)
-                } else if offline {
-                    Label("No internet connection", systemImage: "wifi.slash")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if session.state == .gpsUnavailable, let time = session.lastFixTime {
-                    TimelineView(.periodic(from: .now, by: 2)) { context in
-                        let seconds = max(0, Int(context.date.timeIntervalSince(time)))
-                        Text("Last reliable fix \(seconds) seconds ago").font(.footnote)
-                    }
-                }
-                if let reached = session.waypointReached, session.state != .arrived {
-                    Label { Text("Reached \(reached)") } icon: {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(NovaPalette.positive)
-                    }
-                    .font(.footnote)
-                }
+        let showsDarkHUD = session.validInstructions
+        return VStack(spacing: 0) {
+            // Lane guidance strip at top of HUD (driving only, disappears automatically after maneuver).
+            if session.mode == .driving, let lanes = session.progress?.activeLanes {
+                laneStrip(lanes)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 10)
+                    .padding(.bottom, 4)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: instructionIcon)
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(showsDarkHUD ? Color.white : instructionTone.color)
+                    .frame(width: 48, height: 48)
+                    .background(showsDarkHUD ? Color.white.opacity(0.12) : NovaPalette.inset,
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    if session.validInstructions, let progress = session.progress, let step = progress.current {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if let distance = progress.maneuverDistance {
+                                Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
+                                    .font(.title.bold().monospacedDigit())
+                            }
+                            Spacer(minLength: 4)
+                            if let exit = step.exitNumber, exit > 0 {
+                                Text("Exit \(exit)")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            } else if let exitBadge = step.signpost?.exitNumber, !exitBadge.isEmpty {
+                                Text("Exit \(exitBadge)")
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            }
+                        }
+
+                        HStack(spacing: 6) {
+                            if let ref = step.roadRef, !ref.isEmpty {
+                                Text(ref)
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.black)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            }
+                            Text(step.presentationInstruction)
+                                .font(.title3.weight(.semibold))
+                                .lineLimit(2)
+                                .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
+                        }
+                    } else {
+                        Text(stateLabel).font(.headline)
+                    }
+                    if let message = session.message {
+                        Text(message.label).font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : .secondary)
+                    } else if offline {
+                        Label("No internet connection", systemImage: "wifi.slash")
+                            .font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : .secondary)
+                    }
+                    if session.state == .gpsUnavailable, let time = session.lastFixTime {
+                        TimelineView(.periodic(from: .now, by: 2)) { context in
+                            let seconds = max(0, Int(context.date.timeIntervalSince(time)))
+                            Text("Last reliable fix \(seconds) seconds ago").font(.footnote)
+                        }
+                    }
+                    if let reached = session.waypointReached, session.state != .arrived {
+                        Label { Text("Reached \(reached)") } icon: {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(NovaPalette.positive)
+                        }
+                        .font(.footnote)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(14)
+
+            if showsDarkHUD, let next = session.progress?.following,
+               let current = session.progress?.current, next.offset - current.offset <= 500 {
+                HStack(spacing: 8) {
+                    Image(systemName: next.kind.symbol)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.9))
+                    if let ref = next.roadRef, !ref.isEmpty {
+                        Text(ref)
+                            .font(.caption2.bold())
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    Text("Then \(next.presentationInstruction)")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(NovaPalette.guidanceSecondaryFill)
+            }
         }
-        .foregroundStyle(showsDrivingCue ? Color.white : Color.primary)
-        .padding(14)
-        .background(showsDrivingCue ? NovaPalette.guidanceFill : NovaPalette.panel,
-                    in: RoundedRectangle(cornerRadius: 25))
+        .foregroundStyle(showsDarkHUD ? Color.white : Color.primary)
+        .background(showsDarkHUD ? NovaPalette.guidanceFill : NovaPalette.panel)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("navigationInstruction")
+    }
+
+    private func laneStrip(_ guidance: LaneGuidance) -> some View {
+        HStack(spacing: 14) {
+            ForEach(Array(guidance.lanesInTravelOrder.enumerated()), id: \.offset) { _, lane in
+                HStack(spacing: 2) {
+                    ForEach(lane.allowed, id: \.self) { direction in
+                        Image(systemName: laneIcon(direction))
+                            .font(.title3.weight(.bold))
+                            .foregroundStyle(lane.recommended ? Color.white : Color.white.opacity(0.32))
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("navigationLaneGuidance")
+    }
+
+    private func laneIcon(_ direction: LaneGuidance.Direction) -> String {
+        switch direction {
+        case .left: "arrow.turn.up.left"
+        case .slightLeft, .mergeLeft: "arrow.up.left"
+        case .straight: "arrow.up"
+        case .slightRight, .mergeRight: "arrow.up.right"
+        case .right: "arrow.turn.up.right"
+        case .uTurn: "arrow.uturn.down"
+        }
+    }
+
+    private func liveDiagnosticsBar(_ progress: NavigationProgress) -> some View {
+        let conf = Int((progress.matchConfidence * 100).rounded())
+        let dist = progress.distanceFromRoute.isFinite ? "\(Int(progress.distanceFromRoute.rounded()))m" : "–"
+        return Text("\(session.activeProvider.shortName) · \(progress.offRouteState.rawValue) · conf \(conf)% · d=\(dist) · off=\(Int(progress.offset))m")
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color.black.opacity(0.75), in: Capsule())
     }
 
     private var instructionIcon: String {
@@ -502,7 +613,7 @@ struct NavigationScreen: View {
     private func redraw(force: Bool) {
         let offset = session.geometryOffset
         guard scenePhase == .active,
-              force || abs((drawnOffset ?? 0) - offset) >= (session.mode == .walking ? 4 : 9) else { return }
+              force || abs((drawnOffset ?? 0) - offset) >= (session.mode == .walking ? 8 : 15) else { return }
         drawnOffset = offset
         guard let geometry = session.geometry else { drawing = RouteMapContent(); return }
         var content = RouteMapContent()
@@ -510,10 +621,19 @@ struct NavigationScreen: View {
             content.paths.append(.init(id: offer.route.id, geometry: offer.route.legs.map(\.option.geometry),
                                        style: .alternative))
         }
-        let traveled = geometry.paths(from: 0, through: offset)
-        let remaining = geometry.paths(from: offset, through: geometry.length)
-        if !traveled.isEmpty { content.paths.append(.init(id: traveledID, geometry: traveled, style: .traveled)) }
-        if !remaining.isEmpty { content.paths.append(.init(id: session.routeID, geometry: remaining, style: .selected)) }
+        if session.mode == .transit, let route = session.activeRoute, route.isTransit {
+            for leg in route.transitLegs {
+                let style: RouteMapContent.Path.Style = leg.kind == .walk ? .walking : .transit(hexColor: leg.colorHex)
+                content.paths.append(.init(id: leg.id, geometry: [leg.geometry], style: style))
+            }
+        } else {
+            // Keep full active route ID stable so RouteOverlayManager never flickers the main route line.
+            let full = geometry.paths(from: 0, through: geometry.length)
+            let style: RouteMapContent.Path.Style = session.mode == .walking ? .walking : .selected
+            if !full.isEmpty { content.paths.append(.init(id: session.routeID, geometry: full, style: style)) }
+            let traveled = geometry.paths(from: 0, through: offset)
+            if !traveled.isEmpty { content.paths.append(.init(id: traveledID, geometry: traveled, style: .traveled)) }
+        }
         let targets = session.remainingTargets
         for (index, point) in targets.enumerated() {
             if let coordinate = point.point {
