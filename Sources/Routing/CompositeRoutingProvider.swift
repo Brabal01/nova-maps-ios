@@ -11,17 +11,17 @@ final class CompositeRoutingProvider: RoutingProvider {
     private let allowFallback: () -> Bool
 
     init(
-        apple: any RoutingProvider = AppleRoutingProvider(),
-        valhalla: any RoutingProvider = ValhallaRoutingProvider(),
-        osrm: any RoutingProvider = OSRMRoutingProvider(),
-        transitous: any RoutingProvider = TransitousRoutingProvider(),
+        apple: (any RoutingProvider)? = nil,
+        valhalla: (any RoutingProvider)? = nil,
+        osrm: (any RoutingProvider)? = nil,
+        transitous: (any RoutingProvider)? = nil,
         preferredProvider: @escaping () -> RoutingProviderKind = { RoutingSettingsStore.preferredProvider() },
         allowFallback: @escaping () -> Bool = { RoutingSettingsStore.fallbackEnabled() }
     ) {
-        self.apple = apple
-        self.valhalla = valhalla
-        self.osrm = osrm
-        self.transitous = transitous
+        self.apple = apple ?? AppleRoutingProvider()
+        self.valhalla = valhalla ?? ValhallaRoutingProvider()
+        self.osrm = osrm ?? OSRMRoutingProvider()
+        self.transitous = transitous ?? TransitousRoutingProvider()
         self.preferredProvider = preferredProvider
         self.allowFallback = allowFallback
     }
