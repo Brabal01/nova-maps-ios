@@ -1,5 +1,9 @@
 # Roadmap
 
+## V4 checkpoint scope
+
+The independent GPS/OSM foundation, speed display and alerts, current road details, and restricted same-road mapped camera capabilities are implemented as of this checkpoint. Route-attached data, mobile sources and complete test and device coverage are tracked in the [project status](docs/PROJECT_STATUS.md). Future stages remain in this roadmap.
+
 | Version | Scope | Acceptance |
 | --- | --- | --- |
 | V1 Foundation | Map, location, search, place views, settings, localization and SideStore CI | Simulator tests, unsigned arm64 IPA and physical iPhone smoke test |

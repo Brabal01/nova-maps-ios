@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 build 6 checkpoint
+
+- Added optional independent OpenStreetMap road coverage for guided driving and Free Drive, with bounded local caching.
+- Added posted speed limits, overspeed warnings, short Free Drive limit previews and current road context.
+- Added opt-in mapped camera approaches in supported Free Drive locations and estimated average speed after observed zone entry.
+- Added Czech and English settings, OSM attribution and Debug-only scenario coverage.
+
 ## 1.2.2 Map search and guidance rebuild
 
 - Confirming a search lowers the sheet, stops location following, displays the resolved places and fits the map to the result distribution. A scoped refresh retains the old batch until a new response is available.
