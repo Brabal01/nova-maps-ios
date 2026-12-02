@@ -48,7 +48,7 @@ final class LiveNavigationAccuracyTests: XCTestCase {
                     XCTAssertEqual(cue.step.source, .appleDirections)
                     XCTAssertTrue((0...index.length).contains(cue.offset))
                     XCTAssertEqual(cue.instruction, option.steps[cue.stepIndex].instruction)
-                    XCTAssertEqual(cue.voiceInstruction, cue.confidence == .conflict ? nil : cue.instruction)
+                    XCTAssertEqual(cue.voiceInstruction, cue.confidence == .conflict ? nil : cue.presentationInstruction)
                 }
                 let matchesIntent = expected.map { kind in maneuvers.contains { $0.kind == kind } }
                 let conflictCount = maneuvers.filter { $0.confidence == .conflict }.count

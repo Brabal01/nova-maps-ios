@@ -40,7 +40,8 @@ struct NavigationManeuver: Equatable, Sendable {
 
     var id: UUID { step.id }
     var instruction: String { step.instruction }
-    var voiceInstruction: String? { confidence == .conflict ? nil : instruction }
+    var presentationInstruction: String { step.presentationInstruction }
+    var voiceInstruction: String? { confidence == .conflict ? nil : presentationInstruction }
 }
 
 enum ManeuverResolver {
@@ -52,7 +53,7 @@ enum ManeuverResolver {
     static func resolve(_ step: RouteManeuver, routeID: UUID, legIndex: Int, stepIndex: Int,
                         location: GeoPoint, offset: Double, shape: Shape, endsLeg: Bool,
                         finalLeg: Bool) -> NavigationManeuver {
-        let text = step.instruction.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let text = step.presentationInstruction.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
         let tokens = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         let words = tokens.joined(separator: " ")
         let angle = shape.angle

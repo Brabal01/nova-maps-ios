@@ -332,7 +332,7 @@ struct RouteManeuversView: View {
     private func stepLabel(_ step: RouteManeuver) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(step.instruction).font(.subheadline.bold())
+                Text(step.presentationInstruction).font(.subheadline.bold())
                 Text(units.navigationDistance(meters: step.distance, locale: locale)).font(.caption)
                 if let notice = step.notice, !notice.isEmpty {
                     Text(notice).font(.caption)

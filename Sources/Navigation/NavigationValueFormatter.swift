@@ -46,6 +46,15 @@ enum NavigationValueFormatter {
         return date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
     }
 
+    static func instruction(_ text: String) -> String {
+        // Repair a redundant decimal zero only in a clearly identified Czech roundabout instruction.
+        let circle = #"^\s*(na kruhovém objezdu|vjeďte na kruhový objezd|vyjeďte z kruhového objezdu|na rondelu)\b"#
+        let options: String.CompareOptions = [.caseInsensitive, .regularExpression]
+        guard text.range(of: circle, options: options) != nil else { return text }
+        let ordinal = #"(?<![\d.,])([1-9]\d?)\.0\.(?=[\p{Zs}\t]+výjezd(?:em)?\b)"#
+        return text.replacingOccurrences(of: ordinal, with: "$1.", options: options)
+    }
+
     private static func measurement(locale: Locale, style: Formatter.UnitStyle) -> MeasurementFormatter {
         let formatter = MeasurementFormatter()
         formatter.locale = locale

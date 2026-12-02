@@ -150,10 +150,10 @@ struct NavigationScreen: View {
                         Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
                             .font(.title.bold().monospacedDigit())
                     }
-                    Text(step.instruction).font(.title3.weight(.semibold))
+                    Text(step.presentationInstruction).font(.title3.weight(.semibold))
                         .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                     if let next = progress.following {
-                        Text("Then \(next.instruction)").font(.subheadline)
+                        Text("Then \(next.presentationInstruction)").font(.subheadline)
                             .foregroundStyle(showsDrivingCue ? Color.white.opacity(0.84) : Color.secondary)
                     }
                 } else {

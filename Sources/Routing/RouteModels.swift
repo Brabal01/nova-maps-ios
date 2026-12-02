@@ -154,6 +154,7 @@ struct RouteManeuver: Identifiable, Equatable, Sendable {
     var source: Source = .fixture
 
     var hasInstruction: Bool { !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var presentationInstruction: String { NavigationValueFormatter.instruction(instruction) }
 }
 
 struct LegOption: Equatable, Sendable {

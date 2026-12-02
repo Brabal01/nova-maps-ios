@@ -31,6 +31,24 @@ final class NavigationAccuracyTests: XCTestCase {
         XCTAssertNil(unknown.exitNumber)
     }
 
+    func testCzechRoundaboutOrdinalDropsOnlyTheRedundantDecimalZero() throws {
+        let circle = [point(-85, 0), point(0, 0), point(12, 0), point(21, 6), point(25, 16), point(21, 25), point(11, 31)]
+        let original = "Na kruhovém objezdu použijte 2.0. výjezd"
+        let maneuver = try cue(original, points: circle)
+        XCTAssertEqual(maneuver.instruction, original)
+        XCTAssertEqual(maneuver.exitNumber, 2)
+        XCTAssertEqual(maneuver.presentationInstruction, "Na kruhovém objezdu použijte 2. výjezd")
+        XCTAssertEqual(maneuver.voiceInstruction, maneuver.presentationInstruction)
+        let otherInstructions = [
+            "Na kruhovém objezdu použijte 2.5. výjezd",
+            "Turn right onto Route 2.0",
+            "Odbočte doprava na ulici 2.0. výjezd"
+        ]
+        for instruction in otherInstructions {
+            XCTAssertEqual(NavigationValueFormatter.instruction(instruction), instruction)
+        }
+    }
+
     func testSharpTurnStraightAndOpposedText() throws {
         let sharp = try cue("Sharp", points: [point(-100, 0), point(0, 0), point(-60, -65)])
         XCTAssertEqual(sharp.kind, .unknown)

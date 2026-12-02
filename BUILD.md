@@ -2,7 +2,7 @@
 
 ## V4.1 verification
 
-Select `feature/v4-1-navigation-accuracy`. Use `verify_full=true` for both configurations and `smoke_apple=true` for the optional live guidance test. The arm64 SideStore package is `NovaMaps-v1.3.1-SideStore.ipa`.
+Select `feature/v4-1-navigation-accuracy`. Use `verify_full=true` for both configurations and `smoke_apple=true` for the optional live guidance test. Set `guidance_smoke_only=true` for a standalone pass that skips device packaging and general simulator tests. The arm64 SideStore package is `NovaMaps-v1.3.1-SideStore.ipa`.
 
 ## V4 checkpoint build
 
