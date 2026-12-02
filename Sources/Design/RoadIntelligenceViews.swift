@@ -178,23 +178,38 @@ struct RoadIntelligenceSettingsView: View {
                 Toggle("Show mapped camera markers", isOn: $settings.road.showCameraMarkers)
             }
             Section("Cache and attribution") {
+                LabeledContent("Road data status") { Text(status) }
                 if let bytes {
-                    LabeledContent("Cached road data", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                    LabeledContent("Road data cache", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                 }
                 Button("Clear road data cache", role: .destructive) {
                     Task {
-                        await road.clearCache()
+                        await road.clear()
                         bytes = await road.cacheBytes()
                     }
                 }
+                .disabled(bytes == nil || bytes == 0)
                 OSMAttribution()
             }
         }
         .navigationTitle("Road intelligence")
-        .task { bytes = await road.cacheBytes() }
+        .task(id: road.coverage) { bytes = await road.cacheBytes() }
     }
 
     private var cameraPolicy: LocalizedStringKey {
-        "Camera alerts are informational only and may be restricted in some jurisdictions."
+        guard let country = road.cameraCountry else { return "Camera alerts need a confirmed location in a supported country." }
+        if JurisdictionPolicy.permitsMappedEnforcement(in: country) { return "Mapped camera alerts are permitted here. Coverage varies." }
+        return "Camera alerts are disabled for this location."
+    }
+
+    private var status: LocalizedStringKey {
+        if !settings.road.enabled { return "Off" }
+        switch road.coverage {
+        case .idle: return "Waiting for a driving location"
+        case .loading: return "Loading road data"
+        case .available: return "Road data available"
+        case .unavailable: return "Road data unavailable"
+        case .stale: return "Road data out of date"
+        }
     }
 }
