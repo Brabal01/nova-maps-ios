@@ -22,7 +22,7 @@ def export(bundle: Path, output: Path) -> int:
     with TemporaryDirectory() as temporary:
         temp = Path(temporary)
         subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path",
-                        str(bundle), "--output-path", str(temp)], check=True)
+                        str(bundle), "--output-path", str(temp)], check=True, timeout=90)
         manifest = temp / "manifest.json"
         if not manifest.exists():
             return 0
@@ -43,13 +43,20 @@ def export(bundle: Path, output: Path) -> int:
 
 
 if __name__ == "__main__":
+    required = os.getenv("REQUIRE_SCREENSHOTS", "true").lower() == "true"
     captured = 0
     for name, stem in BUNDLES.items():
-        results = list(BUILD.glob(f"{stem}*.xcresult"))
+        results = [path for path in BUILD.glob(f"{stem}*.xcresult") if (path / "Info.plist").is_file()]
         if results:
             result = max(results, key=lambda path: path.stat().st_mtime)
-            count = export(result, BUILD / "screenshots" / name)
+            try:
+                count = export(result, BUILD / "screenshots" / name)
+            except subprocess.SubprocessError as error:
+                if required:
+                    raise
+                print(f"{name}: attachments unavailable from the incomplete result ({error})")
+                continue
             print(f"{name}: {count} named simulator screenshots")
             captured += count
-    if not captured and os.getenv("REQUIRE_SCREENSHOTS", "true").lower() == "true":
+    if not captured and required:
         raise SystemExit("No named simulator screenshots in the available test results")
