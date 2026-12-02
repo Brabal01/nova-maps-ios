@@ -72,6 +72,37 @@ final class RouteFlow {
             content.paths.append(.init(id: partialID, geometry: session.partialLegs.map(\.option.geometry), style: .partial))
         }
 
+        // Emit interactive ETA callout bubbles along each calculated alternative route.
+        if let selected = session.selected {
+            let fractions: [Double] = [0.50, 0.36, 0.64, 0.28, 0.72]
+            let fastestDuration = session.alternatives.map(\.duration).min() ?? selected.duration
+            for (index, alt) in session.alternatives.enumerated() {
+                let allPoints = alt.legs.flatMap(\.option.geometry)
+                guard let anchor = Self.samplePoint(along: allPoints, fraction: fractions[index % fractions.count]) else { continue }
+                let durationText = RouteText.duration(alt.duration, locale: .current)
+                let isSelected = alt.id == selected.id
+                let subtitle: String?
+                if isSelected && alt.duration <= fastestDuration + 30 && session.alternatives.count > 1 {
+                    subtitle = String(localized: "Fastest")
+                } else if !isSelected {
+                    let delta = alt.duration - selected.duration
+                    if abs(delta) >= 60 {
+                        let diff = RouteText.duration(abs(delta), locale: .current)
+                        subtitle = delta > 0 ? "+\(diff)" : "-\(diff)"
+                    } else {
+                        subtitle = nil
+                    }
+                } else {
+                    subtitle = nil
+                }
+                content.markers.append(.init(
+                    point: anchor,
+                    title: durationText,
+                    kind: .routeBubble(routeID: alt.id, duration: durationText, subtitle: subtitle, isSelected: isSelected)
+                ))
+            }
+        }
+
         let points = session.resolvedWaypoints
         func marker(_ waypoint: RouteWaypoint?, kind: RouteMapMarker.Kind) -> RouteMapMarker? {
             guard let waypoint else { return nil }
@@ -234,5 +265,30 @@ final class RouteFlow {
               let id = session.library.save(itinerary, name: name, replacing: openedSavedID) else { return false }
         openedSavedID = id
         return true
+    }
+
+    private static func samplePoint(along points: [GeoPoint], fraction: Double) -> GeoPoint? {
+        guard !points.isEmpty else { return nil }
+        if points.count == 1 { return points[0] }
+        let clamped = min(0.85, max(0.15, fraction))
+        var distances: [Double] = [0]
+        distances.reserveCapacity(points.count)
+        var total = 0.0
+        for index in 1..<points.count {
+            total += points[index - 1].distance(to: points[index])
+            distances.append(total)
+        }
+        guard total > 1 else { return points[points.count / 2] }
+        let target = total * clamped
+        for index in 1..<distances.count where distances[index] >= target {
+            let prevDist = distances[index - 1]
+            let span = max(1e-6, distances[index] - prevDist)
+            let t = (target - prevDist) / span
+            let a = points[index - 1]
+            let b = points[index]
+            return GeoPoint(latitude: a.latitude + (b.latitude - a.latitude) * t,
+                            longitude: a.longitude + (b.longitude - a.longitude) * t)
+        }
+        return points[points.count / 2]
     }
 }

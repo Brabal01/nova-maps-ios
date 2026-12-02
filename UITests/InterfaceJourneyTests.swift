@@ -65,7 +65,7 @@ final class InterfaceJourneyTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
         capture("23-restaurant-to-guidance")
-        app.buttons["endNavigation"].tap()
+        endActiveNavigation(in: app)
 
         let steps = app.buttons["previewRouteSteps"]
         reveal(steps, in: app)
@@ -189,5 +189,17 @@ extension XCTestCase {
             if panel.exists { panel.swipeUp() } else { app.swipeUp() }
         }
         XCTAssertTrue(element.isHittable, "Could not reveal \(element)")
+    }
+
+    @MainActor
+    func endActiveNavigation(in app: XCUIApplication) {
+        let end = app.buttons["endNavigation"]
+        if !end.isHittable {
+            let toggle = app.buttons["navigationOptions"]
+            XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+            toggle.tap()
+        }
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        end.tap()
     }
 }

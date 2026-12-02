@@ -1,12 +1,18 @@
 # Changelog
 
-## 1.4.0 V5 Routing, Navigation Engine & UI/UX Reconstruction (`feature/v5-ui-ux-overhaul`)
+## 2.0.0 build 9 — Nova Maps 2.0 Complete Visual & UX Overhaul (`feature/v5-ui-ux-overhaul`)
 
+- Complete ground-up UI/UX reconstruction blending iOS 26 Liquid Glass, Google Maps usability, and Nova Maps visual identity while keeping MapKit and zero-entitlement SideStore/LiveContainer compatibility.
+- Full-bleed edge-to-edge MapKit canvas with dynamic `layoutMargins` keeping Apple Maps attribution cleanly visible, plus real `showPOIs` and `mutedMap` layer settings.
+- Hybrid Explorer home screen: floating Liquid Glass top category strip, sleek right-side glass map controls, inline floating `FloatingLayersPanel` with visual Standard/Satellite/Hybrid preview cards, and floating Liquid Glass bottom search dock with modern quick-action tiles.
+- Rebuilt `SavedPlacesSheet` (`SavedPlacesView.swift`) with Home/Work shortcut cards, live search, filter pills, sorting, async `MKMapSnapshotter` map thumbnails, direct Directions buttons, and List/Map view toggle.
+- Rebuilt `PlaceDetailView` with hero category/distance badges, Apple Maps–style action bar, full-bleed Look Around card with floating overlay pill, and grouped information card with copy feedback.
+- Rebuilt Route Planner & Preview with connected waypoint rail, synchronized horizontal Liquid Glass route carousel, interactive clickable ETA callout bubbles directly on MapKit polylines (`RouteBubbleAnnotationView`), blue active vs. gray alternative strokes, and persistent green gradient `GO` button.
+- Rebuilt Adaptive Navigation Screen honoring dynamic safe area insets (classic notch and Dynamic Island alike): compact dark top HUD with dynamic lane guidance & `"Then …"` strip, pure circular European speed limit sign + glass speedometer at bottom-left, floating circular Liquid Glass controls on right, current street name pill, and 1-row telemetry bar expanding into an action drawer with accidental-tap-protected `End navigation`.
+- Rebuilt `SettingsView` as a modern Nova Dashboard with hero header, visual 4-mode Appearance cards, live value badges, and visual `LayersView`.
 - Reconstructed routing architecture with multi-provider orchestration (`CompositeRoutingProvider`): Apple MapKit default for driving/walking with automatic Valhalla and OSRM fallback, Valhalla default for cycling across iOS 18+, and Transitous (MOTIS) for public transit (bus, tram, metro, rail, ferry).
 - Added `RouteValidator` and `PolylineCodec` (precision 5/6/7) with structured maneuver kinds, roundabout exit counts, signposts, road refs, and OSRM lane guidance.
 - Fixed directed map matching (removed symmetric 180° bug), added continuity hysteresis, match confidence, per-segment cumulative duration for non-linear smoothed ETA, controlled backward re-anchor, explicit `OffRouteState` machine, 4-stage adaptive voice cues (highway/urban/cycling/walking), heading-aware rerouting, `TransitNavigationTracker`, and `NavigationActivityState`.
-- Upgraded map rendering with diff-based flicker-free overlays, route casing, dashed walking legs, line-colored transit routes, and one-shot local initial user camera framing.
-- Redesigned UI/UX inspired by Apple Maps: dark high-contrast maneuver HUD with top lane guidance strip, roundabout exit badges, road shields, attached secondary cue, `TransitNavigationView`, always-visible transport mode pill switcher, horizontal preference pills, green `GO` button, keyboard-safe bottom sheets, compact Search Recents & Find Nearby, and Advanced Routing settings.
 - Added deterministic unit tests (`RoutingArchitectureTests`, `NavigationEngineV5Tests`) and 6-city GPS replay tests (`CityReplayScenariosTests`: Olomouc, Valašské Meziříčí, Brno, Prague, Vienna, London).
 
 ## 1.3.1 build 8

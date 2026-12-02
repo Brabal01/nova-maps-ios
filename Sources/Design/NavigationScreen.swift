@@ -15,78 +15,153 @@ struct NavigationScreen: View {
     let favorites: [SavedPin]
     let offline: Bool
     let planWalk: (RouteWaypoint) -> Void
+
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var map = MapEngine()
     @State private var camera: Camera = .following
     @State private var pitch = false
     @State private var fit: RouteCameraRequest?
     @State private var sheet: Sheet?
+    @State private var showLayersOverlay = false
+    @State private var drawerExpanded = false
     @State private var recentre: Task<Void, Never>?
     @State private var drawing: RouteMapContent = RouteMapContent()
     @State private var drawnOffset: Double?
     @State private var traveledID = UUID()
+    @State private var topHudHeight: CGFloat = 110
+    @State private var bottomBarHeight: CGFloat = 96
     #if DEBUG
     @State private var simulator = NavigationSimulation()
     #endif
 
-    var body: some View {
-        MapCanvas(engine: map, settings: mapSettings, showLocation: false,
-                  planningRoute: false, selectingRoutePoint: false, routeContent: drawingWithRoadMarker, routeCamera: fit,
-                  awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in }, onFeature: { _ in },
-                  onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
-                  navigationActive: true, forceTraffic: session.guided, navigationFrame: cameraFrame, onNavigationGesture: gesture)
-            .ignoresSafeArea(.container, edges: .horizontal)
-            .overlay(alignment: .bottomTrailing) { mapControls.padding(.trailing, 14).padding(.bottom, 28) }
-            .overlay(alignment: .bottomLeading) { speedIndicator.padding(.leading, 14).padding(.bottom, 28) }
-            .safeAreaInset(edge: .top, spacing: 0) { topPanel }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomPanel }
-            .onAppear {
-                pitch = session.mode == .driving && session.settings.value.startsIn3D
-                camera = .following
-                redraw(force: true)
-            }
-            .onChange(of: session.routeID) {
-                redraw(force: true)
-            }
-            .onChange(of: session.geometryOffset) { redraw(force: false) }
-            .onChange(of: session.offer?.route.id) { redraw(force: true) }
-            .onChange(of: session.settings.value) { session.settingsChanged() }
-            .onChange(of: session.settings.road) { session.roadSettingsChanged() }
-            .onChange(of: scenePhase, initial: true) { _, value in
-                session.setForeground(value != .background)
-                if value == .active { redraw(force: true) }
-            }
-            .onDisappear {
-                recentre?.cancel()
-                #if DEBUG
-                simulator.stop()
-                #endif
-            }
+    private var currentRoadTitle: String? {
+        if session.roadOptions.showRoadName, let name = session.road.details?.roadName, !name.isEmpty {
+            return name
+        }
+        if session.guided, let road = session.progress?.current?.roadName, !road.isEmpty {
+            return road
+        }
+        return nil
+    }
 
-            .sheet(item: $sheet) { requested in
-                switch requested {
-                case .layers:
-                    LayersView(settings: mapSettings, showsTrafficControl: !session.guided, navigation: session.settings)
-                case .configuration:
-                    NavigationStack {
-                        NavigationSettingsView(settings: session.settings, appearance: mapSettings, road: session.road)
-                            .toolbar { dismissToolbar }
+    var body: some View {
+        GeometryReader { geometry in
+            let bottomInset = max(0, bottomBarHeight - geometry.safeAreaInsets.bottom)
+            let topInset = max(0, topHudHeight - geometry.safeAreaInsets.top)
+
+            ZStack(alignment: .bottom) {
+                MapCanvas(engine: map, settings: mapSettings, showLocation: false,
+                          planningRoute: false, selectingRoutePoint: false,
+                          routeContent: drawingWithRoadMarker, routeCamera: fit,
+                          awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in }, onFeature: { _ in },
+                          onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
+                          navigationActive: true, forceTraffic: session.guided,
+                          navigationFrame: cameraFrame, onNavigationGesture: gesture,
+                          topOverlayInset: topInset, bottomOverlayInset: bottomInset)
+                    .ignoresSafeArea()
+
+                // Dynamic safe-area Top HUD (supports classic notch & Dynamic Island with zero hardcoded insets)
+                VStack(spacing: 0) {
+                    topPanel
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            if abs(topHudHeight - h) > 2 { topHudHeight = h }
+                        }
+                    Spacer(minLength: 0)
+                }
+
+                // Floating Layers overlay inside navigation
+                if showLayersOverlay {
+                    Color.black.opacity(0.22)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                                showLayersOverlay = false
+                            }
+                        }
+                        .transition(.opacity)
+
+                    VStack {
+                        Spacer()
+                        FloatingLayersPanel(settings: mapSettings, showsTrafficControl: !session.guided,
+                                            navigation: session.settings) {
+                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                                showLayersOverlay = false
+                            }
+                        }
+                        .padding(.horizontal, NovaLayout.gutter)
+                        .padding(.bottom, bottomInset + 16)
                     }
-                case .waypoints:
-                    NavigationStack {
-                        NavigationStopEditor(session: session, region: map.region, favorites: favorites)
-                            .toolbar { dismissToolbar }
+                    .transition(.scale(scale: 0.94, anchor: .bottom).combined(with: .opacity))
+                    .zIndex(5)
+                }
+
+                // Bottom-anchored floating instruments + expandable telemetry bar
+                VStack(spacing: 10) {
+                    if !drawerExpanded {
+                        HStack(alignment: .bottom, spacing: 10) {
+                            speedIndicator
+                            Spacer(minLength: 8)
+                            floatingMapButtons
+                        }
+                        .padding(.horizontal, 14)
+
+                        if let roadName = currentRoadTitle {
+                            currentStreetPill(roadName)
+                                .transition(.scale(scale: 0.92).combined(with: .opacity))
+                        }
                     }
+
+                    bottomPanel
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+                            if abs(bottomBarHeight - h) > 2 { bottomBarHeight = h }
+                        }
                 }
             }
-
+        }
+        .onAppear {
+            pitch = session.mode == .driving && session.settings.value.startsIn3D
+            camera = .following
+            redraw(force: true)
+        }
+        .onChange(of: session.routeID) { redraw(force: true) }
+        .onChange(of: session.geometryOffset) { redraw(force: false) }
+        .onChange(of: session.offer?.route.id) { redraw(force: true) }
+        .onChange(of: session.settings.value) { session.settingsChanged() }
+        .onChange(of: session.settings.road) { session.roadSettingsChanged() }
+        .onChange(of: scenePhase, initial: true) { _, value in
+            session.setForeground(value != .background)
+            if value == .active { redraw(force: true) }
+        }
+        .onDisappear {
+            recentre?.cancel()
             #if DEBUG
-            .task {
-                if session.simulated { simulator.start(on: session) }
-            }
+            simulator.stop()
             #endif
+        }
+        .sheet(item: $sheet) { requested in
+            switch requested {
+            case .layers:
+                LayersView(settings: mapSettings, showsTrafficControl: !session.guided, navigation: session.settings)
+            case .configuration:
+                NavigationStack {
+                    NavigationSettingsView(settings: session.settings, appearance: mapSettings, road: session.road)
+                        .toolbar { dismissToolbar }
+                }
+            case .waypoints:
+                NavigationStack {
+                    NavigationStopEditor(session: session, region: map.region, favorites: favorites)
+                        .toolbar { dismissToolbar }
+                }
+            }
+        }
+        #if DEBUG
+        .task {
+            if session.simulated { simulator.start(on: session) }
+        }
+        #endif
     }
 
     private var drawingWithRoadMarker: RouteMapContent {
@@ -115,13 +190,20 @@ struct NavigationScreen: View {
                                      mode: session.mode)
     }
 
+    // MARK: - Compact Adaptive Top Maneuver HUD
 
     private var topPanel: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             if session.simulated {
-                NovaNotice(title: "SIMULATION", icon: "testtube.2", tone: .critical)
-                    .accessibilityIdentifier("navigationSimulationBanner")
+                HStack(spacing: 6) {
+                    NovaNotice(title: "SIMULATION", icon: "testtube.2", tone: .critical)
+                        .accessibilityIdentifier("navigationSimulationBanner")
+                    #if DEBUG
+                    simulationControls
+                    #endif
+                }
             }
+
             if session.guided {
                 if session.mode == .transit, let transit = session.transitProgress {
                     TransitNavigationView(snapshot: transit, locale: locale) { forward in
@@ -135,33 +217,38 @@ struct NavigationScreen: View {
                            icon: session.state == .gpsUnavailable ? "location.slash" : "location",
                            tone: session.state == .gpsUnavailable ? .critical : .information)
             }
+
             if session.log.showLiveOverlay, let progress = session.progress {
                 liveDiagnosticsBar(progress)
             }
         }
         .frame(maxWidth: 620, alignment: .leading)
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        .padding(.top, 4)
+        .frame(maxWidth: .infinity)
     }
 
     private var instructionPanel: some View {
         let showsDarkHUD = session.validInstructions
         return VStack(spacing: 0) {
-            // Lane guidance strip at top of HUD (driving only, disappears automatically after maneuver).
+            // Dynamically expandable lane guidance strip (only when active lane data exists)
             if session.mode == .driving, let lanes = session.progress?.activeLanes {
                 laneStrip(lanes)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                     .padding(.top, 10)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .center, spacing: 14) {
                 Image(systemName: instructionIcon)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(showsDarkHUD ? Color.white : instructionTone.color)
-                    .frame(width: 48, height: 48)
-                    .background(showsDarkHUD ? Color.white.opacity(0.12) : NovaPalette.inset,
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(width: 52, height: 52)
+                    .background(
+                        showsDarkHUD ? Color.white.opacity(0.12) : NovaPalette.inset,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    )
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
@@ -169,46 +256,48 @@ struct NavigationScreen: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             if let distance = progress.maneuverDistance {
                                 Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
-                                    .font(.title.bold().monospacedDigit())
+                                    .font(.system(.title, design: .rounded).weight(.heavy).monospacedDigit())
                             }
                             Spacer(minLength: 4)
                             if let exit = step.exitNumber, exit > 0 {
-                                Text("Exit \(exit)")
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            } else if let exitBadge = step.signpost?.exitNumber, !exitBadge.isEmpty {
-                                Text("Exit \(exitBadge)")
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.white.opacity(0.18), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                exitBadge("Exit \(exit)")
+                            } else if let exitNumber = step.signpost?.exitNumber, !exitNumber.isEmpty {
+                                exitBadge("Exit \(exitNumber)")
                             }
                         }
 
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             if let ref = step.roadRef, !ref.isEmpty {
                                 Text(ref)
-                                    .font(.caption.bold())
+                                    .font(.caption.weight(.black))
                                     .foregroundStyle(.black)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             }
                             Text(step.presentationInstruction)
-                                .font(.title3.weight(.semibold))
+                                .font(.headline.weight(.semibold))
                                 .lineLimit(2)
                                 .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                         }
+
+                        if let towards = step.signpost?.towards, !towards.isEmpty {
+                            Text(towards)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.76))
+                                .lineLimit(1)
+                        }
                     } else {
-                        Text(stateLabel).font(.headline)
+                        Text(stateLabel).font(.headline.weight(.bold))
                     }
+
                     if let message = session.message {
-                        Text(message.label).font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
+                        Text(message.label).font(.footnote)
+                            .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
                     } else if offline {
                         Label("No internet connection", systemImage: "wifi.slash")
-                            .font(.footnote).foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
+                            .font(.footnote)
+                            .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
                     }
                     if session.state == .gpsUnavailable, let time = session.lastFixTime {
                         TimelineView(.periodic(from: .now, by: 2)) { context in
@@ -220,54 +309,70 @@ struct NavigationScreen: View {
                         Label { Text("Reached \(reached)") } icon: {
                             Image(systemName: "checkmark.circle.fill").foregroundStyle(NovaPalette.positive)
                         }
-                        .font(.footnote)
+                        .font(.footnote.weight(.medium))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(14)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
 
+            // Seamlessly attached "Then ..." secondary maneuver strip
             if showsDarkHUD, let next = session.progress?.following,
                let current = session.progress?.current, next.offset - current.offset <= 500 {
                 HStack(spacing: 8) {
                     Image(systemName: next.kind.symbol)
                         .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(.white.opacity(0.92))
                     if let ref = next.roadRef, !ref.isEmpty {
                         Text(ref)
-                            .font(.caption2.bold())
+                            .font(.caption2.weight(.black))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
+                            .padding(.vertical, 1.5)
                             .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 4))
                     }
                     Text("Then \(next.presentationInstruction)")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.92))
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.vertical, 9)
                 .background(NovaPalette.guidanceSecondaryFill)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .foregroundStyle(showsDarkHUD ? Color.white : Color.primary)
-        .background(showsDarkHUD ? NovaPalette.guidanceFill : NovaPalette.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+        .background(showsDarkHUD ? NovaPalette.guidanceFill : NovaPalette.card)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(showsDarkHUD ? NovaPalette.guidanceTopHighlight : NovaPalette.cardBorder, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("navigationInstruction")
     }
 
+    private func exitBadge(_ title: LocalizedStringKey) -> some View {
+        Text(title)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(Color.white.opacity(0.18), in: Capsule())
+    }
+
     private func laneStrip(_ guidance: LaneGuidance) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 16) {
             ForEach(Array(guidance.lanesInTravelOrder.enumerated()), id: \.offset) { _, lane in
                 HStack(spacing: 2) {
                     ForEach(lane.allowed, id: \.self) { direction in
                         Image(systemName: laneIcon(direction))
                             .font(.title3.weight(.bold))
-                            .foregroundStyle(lane.recommended ? Color.white : Color.white.opacity(0.32))
+                            .foregroundStyle(lane.recommended ? Color.white : Color.white.opacity(0.28))
                     }
                 }
             }
@@ -297,6 +402,432 @@ struct NavigationScreen: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(Color.black.opacity(0.75), in: Capsule())
+    }
+
+    // MARK: - Current Street Pill
+
+    private func currentStreetPill(_ name: String) -> some View {
+        Text(verbatim: name)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(NovaPalette.streetPillFill, in: Capsule())
+            .overlay(Capsule().strokeBorder(NovaPalette.accent, lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
+            .accessibilityIdentifier("roadCurrentName")
+    }
+
+    // MARK: - Right-Side Floating Liquid Glass Controls
+
+    private var floatingMapButtons: some View {
+        VStack(spacing: 10) {
+            if session.mode == .walking, let frame = session.frame {
+                Image(systemName: "location.north.circle.fill")
+                    .font(.title3)
+                    .rotationEffect(.degrees(-frame.heading))
+                    .foregroundStyle(NovaPalette.accent)
+                    .novaGlassCircle(size: 46, interactive: false)
+                    .accessibilityLabel("Compass heading")
+                    .accessibilityValue(Text(verbatim: "\(Int(frame.heading.rounded()) % 360)°"))
+            }
+
+            if session.guided && !session.simulated && session.state != .arrived {
+                Button {
+                    NovaHaptics.selection(enabled: mapSettings.haptics)
+                    session.pauseVoice()
+                } label: {
+                    Image(systemName: session.voicePaused ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(session.voicePaused ? NovaPalette.critical : .primary)
+                        .novaGlassCircle(size: 46)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(LocalizedStringKey(session.voicePaused ? "Resume voice" : "Pause voice"))
+            }
+
+            Button {
+                NovaHaptics.selection(enabled: mapSettings.haptics)
+                pitch.toggle()
+            } label: {
+                Text(pitch ? "2D" : "3D")
+                    .font(.caption.weight(.heavy))
+                    .foregroundStyle(pitch ? NovaPalette.accent : .primary)
+                    .novaGlassCircle(size: 46)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(LocalizedStringKey(pitch ? "Switch to 2D" : "Switch to 3D"))
+            .accessibilityIdentifier("navigationPitch")
+
+            if session.geometry != nil {
+                Button {
+                    NovaHaptics.selection(enabled: mapSettings.haptics)
+                    showOverview()
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(camera == .overview ? NovaPalette.accent : .primary)
+                        .novaGlassCircle(size: 46)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Fit route on map")
+                .accessibilityIdentifier("navigationOverview")
+            }
+
+            if camera != .following {
+                Button {
+                    NovaHaptics.selection(enabled: mapSettings.haptics)
+                    follow()
+                } label: {
+                    Image(systemName: "location.fill")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(NovaPalette.accent)
+                        .novaGlassCircle(size: 46)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Return to navigation camera")
+                .accessibilityIdentifier("navigationRecentre")
+                .transition(.scale(scale: 0.7).combined(with: .opacity))
+            }
+        }
+    }
+
+    // MARK: - Bottom-Left Speedometer & European Speed Limit Sign
+
+    @ViewBuilder
+    private var speedIndicator: some View {
+        if session.mode == .driving, session.state != .arrived {
+            let speed = session.state == .gpsUnavailable ? nil : session.frame?.speed
+            VStack(alignment: .leading, spacing: 8) {
+                if let road = session.road.details {
+                    RoadContextView(info: road, options: session.roadOptions, units: mapSettings.units,
+                                    locale: locale, navigation: session.settings, includeRoadName: false)
+                }
+                HStack(alignment: .center, spacing: 8) {
+                    speedReadout(speed)
+                    if session.settings.road.showLimit, let limit = session.road.details?.limit, let numeric = limit.numeric {
+                        RoadSpeedSign(value: numeric.value, unit: numeric.symbol)
+                    }
+                }
+            }
+        }
+    }
+
+    private func speedReadout(_ speed: Double?) -> some View {
+        let overspeed = session.settings.road.warnOverspeed && session.road.details?.overspeed == true
+        return VStack(spacing: -1) {
+            if let speed {
+                let display = session.settings.speedPresentation(speed, locale: locale)
+                Text(display.amount)
+                    .font(.system(.title2, design: .rounded).weight(.black).monospacedDigit())
+                Text(display.unit)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(overspeed ? Color.white.opacity(0.9) : Color.secondary)
+            } else {
+                Text("–").font(.title3.weight(.bold)).foregroundStyle(.secondary)
+            }
+        }
+        .foregroundStyle(overspeed ? Color.white : Color.primary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minWidth: 58, minHeight: 52)
+        .background {
+            if overspeed {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(NovaPalette.destructiveGradient)
+                    .shadow(color: NovaPalette.critical.opacity(0.4), radius: 8, y: 3)
+            } else {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.clear)
+                    .novaSurface(floatingControl: true, radius: 18)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(LocalizedStringKey(overspeed ? "Speed limit exceeded" : speed == nil ? "Speed unavailable" : "Current speed"))
+        .accessibilityValue(Text(verbatim: speed.map {
+            let display = session.settings.speedPresentation($0, locale: locale)
+            return "\(display.amount) \(display.unit)"
+        } ?? ""))
+        .accessibilityIdentifier("navigationSpeed")
+    }
+
+    // MARK: - Compact 1-Row Telemetry Bar + Expandable Drawer
+
+    private var bottomPanel: some View {
+        VStack(spacing: 0) {
+            // Grab handle for swipe up/down
+            Capsule()
+                .fill(.secondary.opacity(0.38))
+                .frame(width: 36, height: 4)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
+
+            VStack(alignment: .leading, spacing: 10) {
+                if let offer = session.offer { offerView(offer) }
+                stateActions
+
+                // Compact 1-row primary telemetry bar
+                HStack(spacing: 12) {
+                    if session.guided, let progress = session.progress, session.state != .arrived && session.state != .paused {
+                        compactMetrics(progress)
+                    } else if session.state == .arrived, let destination = session.destination {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Destination reached").font(.caption.weight(.bold)).foregroundStyle(NovaPalette.positive)
+                            Text(destination.title).font(.headline.weight(.bold)).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                    } else if !session.guided {
+                        HStack(spacing: 10) {
+                            Image(systemName: "steeringwheel")
+                                .font(.body.weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 34, height: 34)
+                                .background(NovaPalette.startGradient, in: Circle())
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Free Drive")
+                                    .font(.headline.weight(.bold))
+                                    .accessibilityIdentifier("freeDriveTitle")
+                                Text("Speed and road alerts active")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                    } else {
+                        Text(stateLabel).font(.headline.weight(.bold))
+                        Spacer(minLength: 4)
+                    }
+
+                    Button {
+                        NovaHaptics.selection(enabled: mapSettings.haptics)
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+                            drawerExpanded.toggle()
+                        }
+                    } label: {
+                        Image(systemName: drawerExpanded ? "chevron.down" : "chevron.up")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 40, height: 40)
+                            .background(NovaPalette.inset, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Navigation options")
+                    .accessibilityIdentifier("navigationOptions")
+                }
+
+                // Expandable Navigation Drawer (with accidental-tap-protected End Navigation)
+                if drawerExpanded {
+                    Divider()
+                    drawerActions
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+        }
+        .frame(maxWidth: 620)
+        .novaGlassSheet(topCornersOnly: true, radius: 28)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .gesture(
+            DragGesture(minimumDistance: 20).onEnded { value in
+                if value.translation.height < -24 && !drawerExpanded {
+                    NovaHaptics.selection(enabled: mapSettings.haptics)
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { drawerExpanded = true }
+                } else if value.translation.height > 24 && drawerExpanded {
+                    NovaHaptics.selection(enabled: mapSettings.haptics)
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { drawerExpanded = false }
+                }
+            }
+        )
+        .frame(maxWidth: .infinity)
+    }
+
+    private func compactMetrics(_ progress: NavigationProgress) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                metricColumn(value: RouteText.clock(progress.eta, locale: locale), label: "arrival")
+                metricColumn(value: RouteText.duration(progress.remainingTime, locale: locale),
+                             label: "remaining", highlight: true)
+                metricColumn(value: mapSettings.units.navigationDistance(meters: progress.remainingDistance, locale: locale),
+                             label: "distance")
+            }
+            if progress.remainingStops > 0 {
+                Text("Next stop \(progress.waypoint.title) · \(RouteText.duration(progress.waypointTime, locale: locale))")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if offline || session.needsRefresh || !progress.reliable || session.state == .gpsUnavailable ||
+                (session.etaSourceTime.map { Date().timeIntervalSince($0) > 900 } ?? false) {
+                Label("Last estimate", systemImage: "clock.badge.exclamationmark")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func metricColumn(value: String, label: LocalizedStringKey, highlight: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value)
+                .font(.system(.headline, design: .rounded).weight(.bold).monospacedDigit())
+                .foregroundStyle(highlight ? NovaPalette.startFill : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var drawerActions: some View {
+        VStack(spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                if session.guided && session.state != .arrived && !session.simulated {
+                    drawerTile("Add stop", icon: "plus.circle.fill", tint: NovaPalette.accent,
+                               disabled: !session.canModify || session.geometry == nil) {
+                        sheet = .waypoints
+                    }
+                    drawerTile("Repeat instruction", icon: "arrow.counterclockwise", tint: .indigo,
+                               disabled: !session.hasLastPrompt) {
+                        session.repeatInstruction()
+                    }
+                    if session.state != .paused && session.state != .stoppedAtWaypoint {
+                        drawerTile("Pause navigation", icon: "pause.fill", tint: .orange) {
+                            session.pause()
+                        }
+                    }
+                    if session.mode == .driving {
+                        drawerTile("Check faster routes", icon: "point.topleft.down.to.point.bottomright.curvepath",
+                                   tint: .teal, disabled: session.state != .navigating || session.needsRefresh) {
+                            session.alternativePreview()
+                        }
+                    }
+                    if session.remainingTargets.count > 1 {
+                        drawerTile("Skip next stop", icon: "forward.end.fill", tint: .purple,
+                                   disabled: !session.canModify) {
+                            session.skipWaypoint()
+                        }
+                    }
+                }
+
+                drawerTile("Map layers", icon: "square.3.layers.3d", tint: .blue) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
+                        drawerExpanded = false
+                        showLayersOverlay = true
+                    }
+                }
+
+                drawerTile("Navigation settings", icon: "gearshape.fill", tint: .secondary) {
+                    sheet = .configuration
+                }
+            }
+
+            if session.guided && !session.canModify && !session.simulated {
+                Text("Stop to change waypoints.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            // Prominent red End Navigation button protected inside the expanded drawer
+            Button(role: .destructive) {
+                NovaHaptics.impact(.medium, enabled: mapSettings.haptics)
+                session.end()
+            } label: {
+                Label("End navigation", systemImage: "xmark.circle.fill")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(NovaPalette.destructiveGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: NovaPalette.critical.opacity(0.28), radius: 8, y: 3)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("endNavigation")
+        }
+    }
+
+    private func drawerTile(_ title: LocalizedStringKey, icon: String, tint: Color,
+                            disabled: Bool = false, action: @escaping () -> Void) -> some View {
+        Button {
+            NovaHaptics.selection(enabled: mapSettings.haptics)
+            action()
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: icon)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 30, height: 30)
+                    .background(tint.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .novaGlassCard(radius: 14)
+            .opacity(disabled ? 0.45 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+    }
+
+    @ViewBuilder
+    private var stateActions: some View {
+        if session.state == .startMismatch || session.needsRefresh && session.state == .navigating {
+            Button("Recalculate from here", systemImage: "arrow.clockwise") { session.replanFromHere() }
+                .buttonStyle(.borderedProminent)
+                .disabled(session.simulated)
+        }
+        if session.state == .stoppedAtWaypoint {
+            Button("Continue to next stop", action: session.continueFromWaypoint)
+                .buttonStyle(.borderedProminent)
+        }
+        if session.state == .paused {
+            Button("Resume navigation", action: session.resume)
+                .buttonStyle(.borderedProminent)
+        }
+        if (session.message == .permission || session.message == .approximate),
+           let url = URL(string: UIApplication.openSettingsURLString) {
+            Link("Open Settings", destination: url)
+        }
+        if session.state == .arrived, let destination = session.originalDestination {
+            Button("Plan a walk to destination", systemImage: "figure.walk") {
+                session.end()
+                planWalk(destination)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private func offerView(_ offer: NavigationOffer) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "bolt.fill").foregroundStyle(NovaPalette.positive)
+                Text("Save about \(RouteText.duration(offer.secondsSaved, locale: locale))")
+                    .font(.subheadline.weight(.bold))
+            }
+            if abs(offer.distanceChange) > 25 {
+                let difference = mapSettings.units.navigationDistance(meters: abs(offer.distanceChange), locale: locale)
+                Text(offer.distanceChange > 0 ? "\(difference) farther" : "\(difference) shorter")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 8) {
+                Button("Preview") { showOverview() }.buttonStyle(.bordered)
+                Button("Use route") { session.acceptOffer(); follow() }.buttonStyle(.borderedProminent)
+                Button("Dismiss", action: session.rejectOffer).buttonStyle(.bordered)
+            }
+            .font(.caption.weight(.bold))
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .novaGlassCard(radius: 16, highlighted: true)
     }
 
     private var instructionIcon: String {
@@ -337,256 +868,6 @@ struct NavigationScreen: View {
         }
     }
 
-
-    private var bottomPanel: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            if session.guided, let progress = session.progress, session.state != .arrived && session.state != .paused {
-                metrics(progress)
-            }
-            if session.state == .arrived, let destination = session.destination {
-                Text(destination.title).font(.headline)
-            }
-            stateActions
-            if let offer = session.offer { offerView(offer) }
-
-            HStack(spacing: 8) {
-                Button("End", role: .destructive) { session.end() }
-                    .buttonStyle(.bordered)
-                    .tint(NovaPalette.critical)
-                    .frame(minHeight: NovaLayout.tap)
-                    .accessibilityIdentifier("endNavigation")
-                if !session.guided {
-                    Text("Free Drive").font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("freeDriveTitle")
-                }
-                Spacer(minLength: 0)
-                if session.guided && !session.simulated && session.state != .arrived {
-                    NovaIconButton(title: session.voicePaused ? "Resume voice" : "Pause voice",
-                                   icon: session.voicePaused ? "speaker.slash" : "speaker.wave.2",
-                                   action: session.pauseVoice)
-                }
-                #if DEBUG
-                if session.simulated { simulationControls }
-                #endif
-                options
-            }
-        }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 7)
-        .frame(maxWidth: session.guided ? 620 : 330)
-        .novaSurface(floatingControl: !session.guided, radius: 25)
-        .padding(.horizontal, 10)
-        .padding(.bottom, 4)
-        .frame(maxWidth: .infinity)
-    }
-
-    private func metrics(_ progress: NavigationProgress) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if dynamicType.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 4) { timeValues(progress) }
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { timeValues(progress) }
-                    VStack(alignment: .leading, spacing: 4) { timeValues(progress) }
-                }
-            }
-            if progress.remainingStops > 0 {
-                Text("Next stop \(progress.waypoint.title) · \(RouteText.duration(progress.waypointTime, locale: locale))")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            if offline || session.needsRefresh || !progress.reliable || session.state == .gpsUnavailable ||
-                (session.etaSourceTime.map { Date().timeIntervalSince($0) > 900 } ?? false) {
-                Label("Last estimate", systemImage: "clock.badge.exclamationmark")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.top, 5)
-    }
-
-    @ViewBuilder
-    private func timeValues(_ progress: NavigationProgress) -> some View {
-        metric("Estimated arrival", RouteText.clock(progress.eta, locale: locale))
-        metric("Time remaining", RouteText.duration(progress.remainingTime, locale: locale))
-        metric("Distance remaining", mapSettings.units.navigationDistance(meters: progress.remainingDistance, locale: locale))
-    }
-
-    private func metric(_ label: LocalizedStringKey, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.headline.monospacedDigit())
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var stateActions: some View {
-        if session.state == .startMismatch || session.needsRefresh && session.state == .navigating {
-            Button("Recalculate from here", systemImage: "arrow.clockwise") { session.replanFromHere() }
-                .buttonStyle(.borderedProminent)
-                .disabled(session.simulated)
-        }
-        if session.state == .stoppedAtWaypoint {
-            Button("Continue to next stop", action: session.continueFromWaypoint).buttonStyle(.borderedProminent)
-        }
-        if session.state == .paused {
-            Button("Resume navigation", action: session.resume).buttonStyle(.borderedProminent)
-        }
-        if (session.message == .permission || session.message == .approximate),
-           let url = URL(string: UIApplication.openSettingsURLString) {
-            Link("Open Settings", destination: url)
-        }
-        if session.state == .arrived, let destination = session.originalDestination {
-            Button("Plan a walk to destination", systemImage: "figure.walk") {
-                session.end()
-                planWalk(destination)
-            }
-            .buttonStyle(.borderedProminent)
-        }
-    }
-
-    private func offerView(_ offer: NavigationOffer) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Save about \(RouteText.duration(offer.secondsSaved, locale: locale))").font(.headline)
-            if abs(offer.distanceChange) > 25 {
-                let difference = mapSettings.units.navigationDistance(meters: abs(offer.distanceChange), locale: locale)
-                if offer.distanceChange > 0 { Text("\(difference) farther") }
-                else { Text("\(difference) shorter") }
-            }
-            if offer.route.tolls == .present { Text("Contains toll roads").font(.footnote) }
-            else if offer.route.tolls == .absent { Text("No tolls reported by Apple").font(.footnote) }
-            ViewThatFits(in: .horizontal) {
-                HStack { offerActions }
-                VStack(alignment: .leading, spacing: 3) { offerActions }
-            }
-            .buttonStyle(.bordered)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
-    }
-
-    @ViewBuilder
-    private var offerActions: some View {
-        Button("Preview") { showOverview() }.novaHitTarget()
-        Button("Use route") { session.acceptOffer(); follow() }.novaHitTarget()
-        Button("Dismiss", action: session.rejectOffer).novaHitTarget()
-    }
-
-    private var options: some View {
-        Menu {
-            if session.guided && session.state != .arrived && !session.simulated {
-                Button("Repeat instruction", systemImage: "arrow.counterclockwise", action: session.repeatInstruction)
-                    .disabled(!session.hasLastPrompt)
-                if session.state != .paused && session.state != .stoppedAtWaypoint {
-                    Button("Pause navigation", systemImage: "pause", action: session.pause)
-                }
-                if session.guided {
-                    if !session.parkingResults.isEmpty {
-                        Button("Parking near destination", systemImage: "parkingsign.circle") { sheet = .waypoints }
-                    }
-                    Button("Add stop", systemImage: "plus.circle") { sheet = .waypoints }
-                        .disabled(!session.canModify || session.geometry == nil)
-                    if session.remainingTargets.count > 1 {
-                        Button("Skip next stop", systemImage: "forward.end", action: session.skipWaypoint)
-                            .disabled(!session.canModify)
-                    }
-                    if session.mode == .driving {
-                        Button("Check faster routes", systemImage: "point.topleft.down.to.point.bottomright.curvepath",
-                               action: session.alternativePreview)
-                            .disabled(session.state != .navigating || session.needsRefresh)
-                    }
-                    if !session.canModify { Text("Stop to change waypoints.") }
-                }
-            }
-            Button("Map layers", systemImage: "square.2.layers.3d") { sheet = .layers }
-            Button("Navigation settings", systemImage: "gearshape") { sheet = .configuration }
-        } label: {
-            Label("Navigation options", systemImage: "ellipsis.circle")
-                .labelStyle(.iconOnly)
-                .font(.title2)
-                .frame(width: 46, height: 46)
-        }
-        .accessibilityIdentifier("navigationOptions")
-    }
-
-
-    private var mapControls: some View {
-        VStack(spacing: 1) {
-            if session.mode == .walking, let frame = session.frame {
-                Image(systemName: "location.north.circle")
-                    .rotationEffect(.degrees(-frame.heading))
-                    .foregroundStyle(.secondary)
-                    .novaHitTarget()
-                    .accessibilityLabel("Compass heading")
-                    .accessibilityValue(Text(verbatim: "\(Int(frame.heading.rounded()) % 360)°"))
-            }
-            Button(pitch ? "2D" : "3D") { pitch.toggle() }
-                .font(.caption.bold())
-                .novaHitTarget()
-                .accessibilityLabel(LocalizedStringKey(pitch ? "Switch to 2D" : "Switch to 3D"))
-                .accessibilityIdentifier("navigationPitch")
-            if session.geometry != nil {
-                NovaIconButton(title: "Fit route on map", icon: "arrow.up.left.and.arrow.down.right", action: showOverview)
-                    .accessibilityIdentifier("navigationOverview")
-            }
-            if camera != .following {
-                NovaIconButton(title: "Return to navigation camera", icon: "location.fill", action: follow)
-                    .accessibilityIdentifier("navigationRecentre")
-            }
-        }
-        .buttonStyle(.plain)
-        .novaSurface(floatingControl: true, radius: 24)
-    }
-
-    @ViewBuilder
-    private var speedIndicator: some View {
-        if session.mode == .driving, session.state != .arrived {
-            let speed = session.state == .gpsUnavailable ? nil : session.frame?.speed
-            VStack(alignment: .leading, spacing: 5) {
-                if let road = session.road.details {
-                    RoadContextView(info: road, options: session.roadOptions, units: mapSettings.units, locale: locale,
-                                    navigation: session.settings)
-                }
-                HStack(alignment: .bottom, spacing: 6) {
-                    speedReadout(speed)
-                    if session.settings.road.showLimit, let limit = session.road.details?.limit, let numeric = limit.numeric {
-                        RoadSpeedSign(value: numeric.value, unit: numeric.symbol)
-                    }
-                }
-            }
-        }
-    }
-
-    private func speedReadout(_ speed: Double?) -> some View {
-        let overspeed = session.settings.road.warnOverspeed && session.road.details?.overspeed == true
-        return VStack(spacing: 0) {
-            if let speed {
-                let display = session.settings.speedPresentation(speed, locale: locale)
-                Text(display.amount).font(.system(.title, design: .rounded).bold().monospacedDigit())
-                Text(display.unit).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                if overspeed {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.red)
-                }
-            } else {
-                Text("–").font(.title2.weight(.semibold)).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 6)
-        .frame(minWidth: 58, minHeight: 48)
-        .novaSurface(radius: 17)
-        .foregroundStyle(overspeed ? Color.red : Color.primary)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(LocalizedStringKey(overspeed ? "Speed limit exceeded" : speed == nil ? "Speed unavailable" : "Current speed"))
-        .accessibilityValue(Text(verbatim: speed.map {
-            let display = session.settings.speedPresentation($0, locale: locale)
-            return "\(display.amount) \(display.unit)"
-        } ?? ""))
-        .accessibilityIdentifier("navigationSpeed")
-    }
-
     #if DEBUG
     private var simulationControls: some View {
         Menu {
@@ -602,9 +883,11 @@ struct NavigationScreen: View {
                 }
             }
         } label: {
-            Label("Simulation controls", systemImage: "playpause")
+            Label("Simulation controls", systemImage: "playpause.fill")
                 .labelStyle(.iconOnly)
-                .frame(width: 44, height: 44)
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.primary)
+                .novaGlassCircle(size: 36)
         }
         .accessibilityIdentifier("simulationControls")
     }
@@ -627,7 +910,6 @@ struct NavigationScreen: View {
                 content.paths.append(.init(id: leg.id, geometry: [leg.geometry], style: style))
             }
         } else {
-            // Keep full active route ID stable so RouteOverlayManager never flickers the main route line.
             let full = geometry.paths(from: 0, through: geometry.length)
             let style: RouteMapContent.Path.Style = session.mode == .walking ? .walking : .selected
             if !full.isEmpty { content.paths.append(.init(id: session.routeID, geometry: full, style: style)) }

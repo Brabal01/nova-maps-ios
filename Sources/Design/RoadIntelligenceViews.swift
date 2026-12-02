@@ -3,23 +3,23 @@ import SwiftUI
 struct RoadSpeedSign: View {
     let value: Int
     let unit: String
-    @ScaledMetric(relativeTo: .title3) private var diameter: CGFloat = 42
+    @ScaledMetric(relativeTo: .title3) private var diameter: CGFloat = 52
 
     var body: some View {
-        VStack(spacing: 2) {
+        ZStack {
+            Circle()
+                .fill(.white)
+                .shadow(color: .black.opacity(0.24), radius: 8, y: 3)
+            Circle()
+                .strokeBorder(Color(red: 0.88, green: 0.11, blue: 0.14), lineWidth: 5)
             Text(value.formatted(.number.grouping(.never)))
-                .font(.system(.title3, design: .rounded).bold().monospacedDigit())
+                .font(.system(.title3, design: .rounded).weight(.black).monospacedDigit())
                 .foregroundStyle(.black)
                 .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .padding(4)
-                .frame(width: diameter, height: diameter)
-                .background(.white, in: Circle())
-                .overlay(Circle().strokeBorder(.red, lineWidth: 3))
-            Text(verbatim: unit).font(.caption2.weight(.semibold))
+                .minimumScaleFactor(0.55)
+                .padding(7)
         }
-        .padding(4)
-        .novaSurface(radius: 14)
+        .frame(width: diameter, height: diameter)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Posted speed limit"))
         .accessibilityValue(Text(verbatim: "\(value) \(unit)"))
@@ -33,58 +33,73 @@ struct RoadContextView: View {
     let options: NavigationSettings.RoadValues
     let units: DistanceUnits
     let locale: Locale
-
     let navigation: NavigationSettings
+    var includeRoadName: Bool = true
 
     private var hasDetails: Bool {
-        options.showRoadName && info.roadName != nil || options.showStructures && info.structure != nil ||
-            options.showLimit && info.limit?.numeric != nil || options.warnOverspeed && info.overspeed ||
-            options.showToll && info.toll || options.upcomingLimit && info.upcoming != nil ||
+        (includeRoadName && options.showRoadName && info.roadName != nil) ||
+            (options.showStructures && info.structure != nil) ||
+            (options.showToll && info.toll) ||
+            (options.upcomingLimit && info.upcoming != nil) ||
             camera != nil || average != nil
     }
 
     var body: some View {
         if hasDetails {
-            VStack(alignment: .leading, spacing: 3) {
-                if options.showRoadName, let name = info.roadName {
-                    Text(verbatim: name).font(.caption.weight(.semibold)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 5) {
+                if includeRoadName, options.showRoadName, let name = info.roadName {
+                    Text(verbatim: name)
+                        .font(.caption.weight(.bold))
+                        .lineLimit(1)
                         .accessibilityIdentifier("roadCurrentName")
                 }
                 if options.showStructures, let structure = info.structure {
-                    Label(LocalizedStringKey(structure == .tunnel ? "Tunnel" : "Bridge"), systemImage: structure == .tunnel ? "car.tunnel" : "road.lanes")
-                        .font(.caption.weight(.medium))
+                    Label(LocalizedStringKey(structure == .tunnel ? "Tunnel" : "Bridge"),
+                          systemImage: structure == .tunnel ? "car.tunnel" : "road.lanes")
+                        .font(.caption.weight(.semibold))
                 }
                 if options.showToll && info.toll {
-                    Label("Toll road", systemImage: "exclamationmark.circle").font(.caption.weight(.medium))
+                    Label("Toll road", systemImage: "banknote")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
                 }
                 if options.upcomingLimit, let next = info.upcoming, let limit = next.limit.numeric {
                     let distance = units.navigationDistance(meters: next.distance, locale: locale)
-                    Label("\(limit.value) \(limit.symbol) in \(distance)", systemImage: "arrow.up")
-                        .font(.caption.weight(.medium)).accessibilityIdentifier("roadUpcomingLimit")
+                    Label("\(limit.value) \(limit.symbol) in \(distance)", systemImage: "arrow.up.circle.fill")
+                        .font(.caption.weight(.bold))
+                        .accessibilityIdentifier("roadUpcomingLimit")
                 }
                 if let camera {
-                    Label(camera.kind.title, systemImage: "camera.fill")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(verbatim: camera.kind.title))
-                        .accessibilityIdentifier("roadCameraWarning.\(camera.kind.rawValue)")
-                    eventMetrics(distance: camera.distance, limit: camera.limit)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(camera.kind.title, systemImage: "camera.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.orange)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(verbatim: camera.kind.title))
+                            .accessibilityIdentifier("roadCameraWarning.\(camera.kind.rawValue)")
+                        eventMetrics(distance: camera.distance, limit: camera.limit)
+                    }
                 }
                 if let average {
                     let speed = navigation.speedPresentation(average.meanSpeed, locale: locale)
-                    Label("Estimated average \(speed.amount) \(speed.unit)", systemImage: "gauge.with.dots.needle.50percent")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.orange)
-                        .accessibilityIdentifier("roadAverageSpeed")
-                    eventMetrics(distance: average.remaining, limit: average.limit)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Estimated average \(speed.amount) \(speed.unit)", systemImage: "gauge.with.dots.needle.50percent")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.orange)
+                            .accessibilityIdentifier("roadAverageSpeed")
+                        eventMetrics(distance: average.remaining, limit: average.limit)
+                    }
                 }
                 OSMAttribution().font(.caption2).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .frame(maxWidth: 210, alignment: .leading)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 224, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
-            .novaSurface(radius: 12)
+            .novaSurface(floatingControl: true, radius: 16)
         }
     }
+
     private var camera: SpeedCameraEncounter? {
         guard options.cameraVisual, let camera = info.camera, options.cameraEnabled(camera.kind) else { return nil }
         return camera
@@ -100,7 +115,8 @@ struct RoadContextView: View {
             Text(verbatim: measure)
             if let numeric = limit?.numeric { Text("Limit \(numeric.value) \(numeric.symbol)") }
         }
-        .font(.caption2.weight(.medium))
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(.secondary)
     }
 }
 
@@ -159,40 +175,26 @@ struct RoadIntelligenceSettingsView: View {
                 Toggle("Show road name or number", isOn: $settings.road.showRoadName)
                 Toggle("Show tunnels and bridges", isOn: $settings.road.showStructures)
                 Toggle("Show toll roads", isOn: $settings.road.showToll)
+                Toggle("Show mapped camera markers", isOn: $settings.road.showCameraMarkers)
             }
-            Section("Road data and diagnostics") {
-                LabeledContent("Road data status") { Text(status) }
+            Section("Cache and attribution") {
                 if let bytes {
-                    LabeledContent("Road data cache", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                    LabeledContent("Cached road data", value: ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
                 }
                 Button("Clear road data cache", role: .destructive) {
                     Task {
-                        await road.clear()
+                        await road.clearCache()
                         bytes = await road.cacheBytes()
                     }
                 }
-                .disabled(bytes == nil || bytes == 0)
                 OSMAttribution()
             }
         }
         .navigationTitle("Road intelligence")
-        .task(id: road.coverage) { bytes = await road.cacheBytes() }
+        .task { bytes = await road.cacheBytes() }
     }
 
     private var cameraPolicy: LocalizedStringKey {
-        guard let country = road.cameraCountry else { return "Camera alerts need a confirmed location in a supported country." }
-        if JurisdictionPolicy.permitsMappedEnforcement(in: country) { return "Mapped camera alerts are permitted here. Coverage varies." }
-        return "Camera alerts are disabled for this location."
-    }
-
-    private var status: LocalizedStringKey {
-        if !settings.road.enabled { return "Off" }
-        switch road.coverage {
-        case .idle: return "Waiting for a driving location"
-        case .loading: return "Loading road data"
-        case .available: return "Road data available"
-        case .unavailable: return "Road data unavailable"
-        case .stale: return "Road data out of date"
-        }
+        "Camera alerts are informational only and may be restricted in some jurisdictions."
     }
 }

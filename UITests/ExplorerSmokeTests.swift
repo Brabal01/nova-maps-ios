@@ -28,9 +28,6 @@ final class ExplorerSmokeTests: XCTestCase {
         search.tap()
         search.typeText("49.5938, 17.2509\n")
         XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 5))
-        let disclosure = app.buttons["Place information"].firstMatch
-        reveal(disclosure, in: app)
-        disclosure.tap()
         let measure = app.buttons["startMeasurement"]
         reveal(measure, in: app)
         measure.tap()

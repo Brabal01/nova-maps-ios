@@ -12,12 +12,11 @@ enum PanelHeight: Int, Equatable {
     }
 
     func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
-        // Account for panel header and safe keyboard headroom so scroll content never clips behind keyboard.
-        let safeAvailable = max(120, available - 110)
+        let safeAvailable = max(140, available - 115)
         switch self {
         case .compact: return 0
-        case .middle: return results ? min(safeAvailable * 0.32, 230) : min(safeAvailable * 0.44, 310)
-        case .expanded: return editing ? min(safeAvailable * 0.72, 360) : min(safeAvailable * 0.68, 520)
+        case .middle: return results ? min(safeAvailable * 0.34, 250) : min(safeAvailable * 0.46, 330)
+        case .expanded: return editing ? min(safeAvailable * 0.72, 390) : min(safeAvailable * 0.70, 560)
         }
     }
 
@@ -35,13 +34,13 @@ struct PanelHandle: View {
             onChange(height == .expanded ? .compact : height.moved(1))
         } label: {
             Capsule()
-                .fill(.secondary.opacity(0.55))
-                .frame(width: 34, height: 4)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .fill(.secondary.opacity(0.42))
+                .frame(width: 38, height: 4.5)
+                .frame(maxWidth: .infinity, minHeight: 36)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded {
+        .simultaneousGesture(DragGesture(minimumDistance: 22).onEnded {
             if abs($0.translation.height) > abs($0.translation.width) {
                 onChange(height.moved($0.translation.height < 0 ? 1 : -1))
             }
@@ -71,35 +70,282 @@ struct MapControls: View {
     let onTracking: (TrackingMode) -> Void
 
     var body: some View {
-        let layout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        layout {
+        let outerLayout = horizontal ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 10))
+        let groupLayout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        outerLayout {
             if compassRelevant {
                 Button(action: onNorth) {
-                    Image(systemName: "location.north")
+                    Image(systemName: "location.north.fill")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(NovaPalette.critical)
                         .rotationEffect(.degrees(-heading))
-                        .novaHitTarget()
+                        .novaGlassCircle(size: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Orient north")
+                .transition(.scale(scale: 0.7).combined(with: .opacity))
             }
-            Menu {
-                Button("Map layers", systemImage: "square.2.layers.3d", action: onLayers)
-                Button(LocalizedStringKey(pitched ? "Switch to 2D" : "Switch to 3D"),
-                       systemImage: pitched ? "map" : "view.3d", action: onPitch)
-                Button("Follow compass heading", systemImage: "location.north.line") { onTracking(.compass) }
-                Button("Follow direction of travel", systemImage: "location.north.line.fill") { onTracking(.course) }
-            } label: {
-                Image(systemName: "square.3.layers.3d").foregroundStyle(.primary).novaHitTarget()
-            }
-            .accessibilityLabel("Map controls")
 
-            NovaIconButton(title: "Current location", icon: tracking == .off ? "location" : "location.fill",
-                           tint: tracking == .off ? .primary : NovaPalette.accent) {
-                onTracking(tracking == .off ? .position : .off)
+            groupLayout {
+                Button(action: onLayers) {
+                    Image(systemName: "square.3.layers.3d")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .novaHitTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Map layers")
+                .accessibilityIdentifier("mapLayersButton")
+
+                dividerLine
+
+                Button(action: onPitch) {
+                    Text(pitched ? "2D" : "3D")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(pitched ? NovaPalette.accent : .primary)
+                        .novaHitTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(LocalizedStringKey(pitched ? "Switch to 2D" : "Switch to 3D"))
+
+                dividerLine
+
+                Menu {
+                    Button {
+                        onTracking(tracking == .off ? .position : .off)
+                    } label: {
+                        Label(tracking == .off ? "Follow my location" : "Stop following",
+                              systemImage: tracking == .off ? "location.fill" : "location.slash")
+                    }
+                    Button("Follow compass heading", systemImage: "location.north.line") { onTracking(.compass) }
+                    Button("Follow direction of travel", systemImage: "location.north.line.fill") { onTracking(.course) }
+                } label: {
+                    Image(systemName: trackingIcon)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(tracking == .off ? Color.primary : NovaPalette.accent)
+                        .novaHitTarget()
+                } primaryAction: {
+                    onTracking(tracking == .off ? .position : .off)
+                }
+                .accessibilityLabel("Current location")
+                .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
             }
-            .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
+            .novaSurface(floatingControl: true, radius: 22)
         }
-        .font(.body.weight(.semibold))
-        .novaSurface(floatingControl: true, radius: 24)
+    }
+
+    private var trackingIcon: String {
+        switch tracking {
+        case .off: "location"
+        case .position: "location.fill"
+        case .compass: "location.north.line"
+        case .course: "location.north.line.fill"
+        }
+    }
+
+    @ViewBuilder
+    private var dividerLine: some View {
+        if horizontal {
+            Rectangle().fill(NovaPalette.cardBorder).frame(width: 0.75, height: 22)
+        } else {
+            Rectangle().fill(NovaPalette.cardBorder).frame(width: 24, height: 0.75)
+        }
+    }
+}
+
+// MARK: - Floating Liquid Glass Map Layers Panel
+
+@MainActor
+struct FloatingLayersPanel: View {
+    @Bindable var settings: MapSettings
+    var showsTrafficControl = true
+    var navigation: NavigationSettings?
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("Map layers", systemImage: "square.3.layers.3d")
+                    .font(.headline.weight(.bold))
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .background(NovaPalette.inset, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Done")
+            }
+
+            HStack(spacing: 10) {
+                ForEach(MapStyle.allCases, id: \.self) { style in
+                    MapStylePreviewCard(style: style, selected: settings.style == style) {
+                        NovaHaptics.selection(enabled: settings.haptics)
+                        withAnimation(.snappy(duration: 0.24)) {
+                            settings.style = style
+                        }
+                    }
+                }
+            }
+
+            VStack(spacing: 8) {
+                if showsTrafficControl {
+                    layerToggleRow(title: "Traffic", icon: "car.2.fill", tint: .orange, isOn: $settings.traffic)
+                }
+                layerToggleRow(title: "Terrain relief", icon: "mountain.2.fill", tint: .green, isOn: $settings.terrain)
+                if settings.style != .satellite {
+                    layerToggleRow(title: "Points of Interest", icon: "mappin.and.ellipse", tint: .pink, isOn: $settings.showPOIs)
+                }
+                if settings.style == .standard {
+                    layerToggleRow(title: "Muted map", icon: "circle.lefthalf.filled", tint: .indigo, isOn: $settings.mutedMap)
+                }
+                if let navigation, navigation.road.camerasEnabled {
+                    @Bindable var navigation = navigation
+                    layerToggleRow(title: "Show mapped camera markers", icon: "camera.fill", tint: .red,
+                                   isOn: $navigation.road.showCameraMarkers)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 340)
+        .novaGlassSheet(topCornersOnly: false, radius: 26)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("floatingLayersPanel")
+    }
+
+    private func layerToggleRow(title: LocalizedStringKey, icon: String, tint: Color, isOn: Binding<Bool>) -> some View {
+        Button {
+            NovaHaptics.selection(enabled: settings.haptics)
+            withAnimation(.snappy(duration: 0.2)) {
+                isOn.wrappedValue.toggle()
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isOn.wrappedValue ? .white : tint)
+                    .frame(width: 30, height: 30)
+                    .background(isOn.wrappedValue ? tint : tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 4)
+                Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isOn.wrappedValue ? NovaPalette.accent : .secondary.opacity(0.45))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(isOn.wrappedValue ? NovaPalette.accent.opacity(0.45) : NovaPalette.cardBorder, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct MapStylePreviewCard: View {
+    let style: MapStyle
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(previewGradient)
+                    previewArtwork
+                    if selected {
+                        VStack {
+                            HStack {
+                                Spacer()
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.white, NovaPalette.accent)
+                                    .padding(5)
+                            }
+                            Spacer()
+                        }
+                    }
+                }
+                .frame(height: 62)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(selected ? NovaPalette.accent : NovaPalette.cardBorder,
+                                      lineWidth: selected ? 2.5 : 1)
+                )
+
+                Text(style.title)
+                    .font(.caption.weight(selected ? .bold : .semibold))
+                    .foregroundStyle(selected ? NovaPalette.accent : .primary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var previewGradient: LinearGradient {
+        switch style {
+        case .standard:
+            LinearGradient(colors: [Color(red: 0.86, green: 0.93, blue: 0.86), Color(red: 0.78, green: 0.87, blue: 0.96)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .satellite:
+            LinearGradient(colors: [Color(red: 0.13, green: 0.25, blue: 0.21), Color(red: 0.09, green: 0.18, blue: 0.26)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .hybrid:
+            LinearGradient(colors: [Color(red: 0.16, green: 0.27, blue: 0.24), Color(red: 0.15, green: 0.24, blue: 0.36)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+
+    @ViewBuilder
+    private var previewArtwork: some View {
+        switch style {
+        case .standard:
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: 46))
+                    path.addCurve(to: CGPoint(x: 96, y: 18), control1: CGPoint(x: 32, y: 44), control2: CGPoint(x: 56, y: 12))
+                }
+                .stroke(Color.white, lineWidth: 5)
+                Path { path in
+                    path.move(to: CGPoint(x: 16, y: 0))
+                    path.addLine(to: CGPoint(x: 52, y: 62))
+                }
+                .stroke(Color(red: 0.98, green: 0.82, blue: 0.28), lineWidth: 3)
+                Image(systemName: "map.fill")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(NovaPalette.accent)
+            }
+        case .satellite:
+            ZStack {
+                Circle().fill(Color.green.opacity(0.28)).frame(width: 44, height: 44).offset(x: -16, y: 10)
+                Circle().fill(Color.teal.opacity(0.24)).frame(width: 36, height: 36).offset(x: 18, y: -10)
+                Image(systemName: "globe.europe.africa.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+        case .hybrid:
+            ZStack {
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: 42))
+                    path.addLine(to: CGPoint(x: 96, y: 20))
+                }
+                .stroke(Color(red: 0.98, green: 0.82, blue: 0.28).opacity(0.85), lineWidth: 2.5)
+                Image(systemName: "square.2.layers.3d.top.filled")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+        }
     }
 }

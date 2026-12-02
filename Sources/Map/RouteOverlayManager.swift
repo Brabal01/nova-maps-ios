@@ -4,6 +4,7 @@ import UIKit
 struct RouteMapMarker: Equatable {
     enum Kind: Equatable {
         case start, finish, stop(Int), candidate, nearby(UUID), roadCamera, transitStop
+        case routeBubble(routeID: UUID, duration: String, subtitle: String?, isSelected: Bool)
     }
 
     let point: GeoPoint
@@ -102,7 +103,7 @@ final class RouteOverlayManager {
 
     private func needsCasing(_ style: RouteMapContent.Path.Style) -> Bool {
         switch style {
-        case .selected, .transit: return true
+        case .selected, .alternative, .transit: return true
         default: return false
         }
     }
@@ -115,19 +116,20 @@ final class RouteOverlayManager {
         switch line.path.style {
         case .selected:
             if line.isCasing {
-                renderer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.35)
-                renderer.lineWidth = 11
+                renderer.strokeColor = NovaPalette.routeCasing
+                renderer.lineWidth = 12
             } else {
                 renderer.strokeColor = NovaPalette.route
-                renderer.lineWidth = 7
+                renderer.lineWidth = 8
             }
         case .alternative:
-            renderer.strokeColor = UIColor { traits in
-                traits.userInterfaceStyle == .dark
-                    ? UIColor.systemBlue.withAlphaComponent(0.42)
-                    : UIColor.systemBlue.withAlphaComponent(0.34)
+            if line.isCasing {
+                renderer.strokeColor = NovaPalette.alternativeCasing
+                renderer.lineWidth = 9
+            } else {
+                renderer.strokeColor = NovaPalette.alternative
+                renderer.lineWidth = 6
             }
-            renderer.lineWidth = 6
         case .partial:
             renderer.strokeColor = NovaPalette.route
             renderer.lineWidth = 5
@@ -142,11 +144,11 @@ final class RouteOverlayManager {
         case let .transit(hexColor):
             let color = hexColor.flatMap(Self.color(fromHex:)) ?? NovaPalette.route
             if line.isCasing {
-                renderer.strokeColor = color.withAlphaComponent(0.3)
-                renderer.lineWidth = 10
+                renderer.strokeColor = color.withAlphaComponent(0.32)
+                renderer.lineWidth = 11
             } else {
                 renderer.strokeColor = color
-                renderer.lineWidth = 6.5
+                renderer.lineWidth = 7
             }
         }
         return renderer
@@ -162,6 +164,16 @@ final class RouteOverlayManager {
     }
 
     func view(for annotation: RouteMarkerAnnotation, in map: MKMapView) -> MKAnnotationView {
+        if case let .routeBubble(_, duration, subtitle, isSelected) = annotation.descriptor.kind {
+            let reuse = "NovaRouteBubble"
+            let bubble = map.dequeueReusableAnnotationView(withIdentifier: reuse) as? RouteBubbleAnnotationView
+                ?? RouteBubbleAnnotationView(annotation: annotation, reuseIdentifier: reuse)
+            bubble.annotation = annotation
+            bubble.configure(duration: duration, subtitle: subtitle, selected: isSelected)
+            bubble.accessibilityLabel = subtitle.map { "\(duration), \($0)" } ?? duration
+            bubble.accessibilityIdentifier = "routeMapBubble"
+            return bubble
+        }
         let reuse = "NovaRoutePin"
         let marker = map.dequeueReusableAnnotationView(withIdentifier: reuse) as? MKMarkerAnnotationView
             ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: reuse)
@@ -197,6 +209,8 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: "tram.fill")
             marker.displayPriority = .defaultHigh
             marker.titleVisibility = .adaptive
+        case .routeBubble:
+            break
         }
         marker.accessibilityLabel = annotation.title
         return marker
@@ -267,11 +281,129 @@ enum RouteCameraController {
         let minimum = MKMapPointsPerMeterAtLatitude(first.latitude) * minimumMeters
         let dx = max(0, (minimum - rect.width) / 2)
         let dy = max(0, (minimum - rect.height) / 2)
-        let top = min(76, max(map.safeAreaInsets.top, map.bounds.height * 0.16))
-        let trailing = min(84, map.bounds.width * 0.23)
-        let bottom = min(62, map.bounds.height * 0.23)
+        let top = max(map.layoutMargins.top + 18, min(76, max(map.safeAreaInsets.top, map.bounds.height * 0.14)))
+        let trailing = min(84, map.bounds.width * 0.20)
+        let bottom = max(map.layoutMargins.bottom + 18, min(68, map.bounds.height * 0.22))
         map.setVisibleMapRect(rect.insetBy(dx: -dx, dy: -dy),
                               edgePadding: UIEdgeInsets(top: top, left: 24, bottom: bottom, right: trailing),
                               animated: animated && !UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+@MainActor
+final class RouteBubbleAnnotationView: MKAnnotationView {
+    private let pill = UIView()
+    private let stack = UIStackView()
+    private let durationLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let pointer = CAShapeLayer()
+    private var isSelectedBubble = false
+
+    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        setup()
+    }
+
+    @available(*, unavailable)
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup() {
+        canShowCallout = false
+        displayPriority = .required
+        collisionMode = .none
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+
+        pill.layer.cornerCurve = .continuous
+        pill.layer.cornerRadius = 13
+        pill.layer.shadowColor = UIColor.black.cgColor
+        pill.layer.shadowOpacity = 0.20
+        pill.layer.shadowRadius = 6
+        pill.layer.shadowOffset = CGSize(width: 0, height: 2)
+        pill.translatesAutoresizingMaskIntoConstraints = false
+
+        durationLabel.font = .systemFont(ofSize: 13, weight: .bold)
+        durationLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        subtitleLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
+        subtitleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(durationLabel)
+        stack.addArrangedSubview(subtitleLabel)
+
+        pill.addSubview(stack)
+        addSubview(pill)
+        layer.addSublayer(pointer)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: pill.topAnchor, constant: 5),
+            stack.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -5),
+            stack.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -10),
+            pill.topAnchor.constraint(equalTo: topAnchor),
+            pill.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pill.trailingAnchor.constraint(equalTo: trailingAnchor),
+            pill.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6)
+        ])
+    }
+
+    func configure(duration: String, subtitle: String?, selected: Bool) {
+        isSelectedBubble = selected
+        durationLabel.text = duration
+        if let subtitle, !subtitle.isEmpty {
+            subtitleLabel.text = subtitle
+            subtitleLabel.isHidden = false
+        } else {
+            subtitleLabel.isHidden = true
+        }
+        applyColors()
+        setNeedsLayout()
+        layoutIfNeeded()
+        let fitted = systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        bounds = CGRect(origin: .zero, size: fitted)
+        centerOffset = CGPoint(x: 0, y: -fitted.height / 2)
+        zPriority = selected ? .max : .defaultUnselected
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let midX = bounds.midX
+        let bottomY = bounds.maxY
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: midX - 6, y: bottomY - 7))
+        path.addLine(to: CGPoint(x: midX + 6, y: bottomY - 7))
+        path.addLine(to: CGPoint(x: midX, y: bottomY))
+        path.close()
+        pointer.path = path.cgPath
+        applyColors()
+    }
+
+    private func applyColors() {
+        if isSelectedBubble {
+            pill.backgroundColor = NovaPalette.route
+            pill.layer.borderWidth = 1.2
+            pill.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
+            durationLabel.textColor = .white
+            subtitleLabel.textColor = UIColor.white.withAlphaComponent(0.88)
+            pointer.fillColor = NovaPalette.route.cgColor
+        } else {
+            let bg = traitCollection.userInterfaceStyle == .dark
+                ? UIColor(red: 0.16, green: 0.17, blue: 0.20, alpha: 0.96)
+                : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.97)
+            pill.backgroundColor = bg
+            pill.layer.borderWidth = 1.0
+            pill.layer.borderColor = (traitCollection.userInterfaceStyle == .dark
+                ? UIColor.white.withAlphaComponent(0.16)
+                : UIColor.black.withAlphaComponent(0.10)).cgColor
+            durationLabel.textColor = .label
+            subtitleLabel.textColor = .secondaryLabel
+            pointer.fillColor = bg.cgColor
+        }
     }
 }

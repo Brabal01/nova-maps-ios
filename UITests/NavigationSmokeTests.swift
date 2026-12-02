@@ -31,7 +31,7 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(guidance.waitForExistence(timeout: 5))
         XCTAssertTrue(guidance.label.contains("Silent") || guidance.value as? String == "Silent")
         app.buttons["Done"].tap()
-        app.buttons["endNavigation"].tap()
+        endActiveNavigation(in: app)
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))
     }
 
@@ -43,7 +43,7 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
         XCTAssertFalse(app.descendants(matching: .any)["navigationSpeed"].firstMatch.exists)
         capture("10-walking-navigation")
-        app.buttons["endNavigation"].tap()
+        endActiveNavigation(in: app)
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))
     }
 
@@ -63,7 +63,7 @@ final class NavigationSmokeTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         capture("11-free-drive")
         app.buttons["navigationPitch"].tap()
-        app.buttons["endNavigation"].tap()
+        endActiveNavigation(in: app)
         XCTAssertTrue(free.waitForExistence(timeout: 6))
     }
 

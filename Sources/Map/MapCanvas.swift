@@ -25,6 +25,8 @@ struct MapCanvas: UIViewRepresentable {
     var forceTraffic = true
     var navigationFrame: NavigationCameraFrame?
     var onNavigationGesture: ((Bool) -> Void)?
+    var topOverlayInset: CGFloat = 0
+    var bottomOverlayInset: CGFloat = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -76,21 +78,35 @@ struct MapCanvas: UIViewRepresentable {
 
         let pitched = navigationFrame?.pitch ?? engine.isPitched
         let terrain = settings.terrain || pitched
-        if coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain {
+        let muted = settings.mutedMap || navigationActive
+        let pois = settings.showPOIs
+        if coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain ||
+            coordinator.lastPOIs != pois || coordinator.lastMuted != muted {
             coordinator.lastStyle = settings.style
             coordinator.lastTerrain = terrain
+            coordinator.lastPOIs = pois
+            coordinator.lastMuted = muted
             let elevation: MKMapConfiguration.ElevationStyle = terrain ? .realistic : .flat
+            let poiFilter: MKPointOfInterestFilter = pois ? .includingAll : .excludingAll
             switch settings.style {
             case .standard:
-                let configuration = MKStandardMapConfiguration(elevationStyle: elevation)
-                configuration.pointOfInterestFilter = .includingAll
+                let emphasis: MKStandardMapConfiguration.EmphasisStyle = muted ? .muted : .default
+                let configuration = MKStandardMapConfiguration(elevationStyle: elevation, emphasisStyle: emphasis)
+                configuration.pointOfInterestFilter = poiFilter
                 map.preferredConfiguration = configuration
-            case .satellite: map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: elevation)
+            case .satellite:
+                map.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: elevation)
             case .hybrid:
                 let configuration = MKHybridMapConfiguration(elevationStyle: elevation)
-                configuration.pointOfInterestFilter = .includingAll
+                configuration.pointOfInterestFilter = poiFilter
                 map.preferredConfiguration = configuration
             }
+        }
+        let targetMargins = UIEdgeInsets(top: max(0, topOverlayInset), left: 0,
+                                         bottom: max(0, bottomOverlayInset), right: 0)
+        if abs(map.layoutMargins.top - targetMargins.top) > 1 ||
+            abs(map.layoutMargins.bottom - targetMargins.bottom) > 1 {
+            map.layoutMargins = targetMargins
         }
         let traffic = navigationActive && forceTraffic || settings.traffic
         if map.showsTraffic != traffic { map.showsTraffic = traffic }
@@ -135,6 +151,8 @@ struct MapCanvas: UIViewRepresentable {
         var parent: MapCanvas
         var lastStyle: MapStyle?
         var lastTerrain: Bool?
+        var lastPOIs: Bool?
+        var lastMuted: Bool?
         var lastCommand: UUID?
         var routeTap: UITapGestureRecognizer?
         let routeOverlays = RouteOverlayManager()
@@ -271,9 +289,15 @@ struct MapCanvas: UIViewRepresentable {
                 return
             }
             if let marker = annotation as? RouteMarkerAnnotation {
-                if case let .nearby(id) = marker.descriptor.kind {
+                switch marker.descriptor.kind {
+                case let .nearby(id):
                     mapView.deselectAnnotation(marker, animated: false)
                     parent.onRoutePlaceTap(id)
+                case let .routeBubble(routeID, _, _, _):
+                    mapView.deselectAnnotation(marker, animated: false)
+                    parent.onRouteTap(routeID)
+                default:
+                    break
                 }
                 return
             }

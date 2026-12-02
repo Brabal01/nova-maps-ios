@@ -1,12 +1,12 @@
 # Project status
 
-## V5 Routing, Navigation Engine & UI/UX Reconstruction (In Verification)
+## Nova Maps 2.0 (build 9) — V5 Routing, Navigation Engine & Complete UI/UX Reconstruction (In Verification)
 
-`feature/v5-ui-ux-overhaul` branches from verified V4.1 (`88f7e7f`). It delivers the complete routing reconstruction (`CompositeRoutingProvider`, `ValhallaRoutingProvider`, `OSRMRoutingProvider`, `TransitousRoutingProvider`, `RouteValidator`, `PolylineCodec`), navigation engine overhaul (directed map matching, `OffRouteState` machine, non-linear ETA, 4-stage adaptive cues, heading-aware rerouting, `TransitNavigationTracker`, `NavigationActivityState`), flicker-free map rendering, Apple Maps–inspired UI redesign, and 6-city deterministic replay tests.
+`feature/v5-ui-ux-overhaul` branches from verified V4.1 (`88f7e7f`). It delivers the complete routing reconstruction (`CompositeRoutingProvider`, `ValhallaRoutingProvider`, `OSRMRoutingProvider`, `TransitousRoutingProvider`, `RouteValidator`, `PolylineCodec`), navigation engine overhaul (directed map matching, `OffRouteState` machine, non-linear ETA, 4-stage adaptive cues, heading-aware rerouting, `TransitNavigationTracker`, `NavigationActivityState`), flicker-free map rendering with interactive route ETA callout bubbles, full-bleed Liquid Glass UI/UX reconstruction across Explorer, Search, Saved Places, Place Detail, Route Planner, Adaptive Navigation HUD, Floating Layers, and Settings Dashboard, plus 6-city deterministic replay tests.
 
-- **Local Windows checks**: Live public schema probes succeeded against Valhalla, OSRM, and Transitous (confirmed precision-7 polyline and Prague PID real-time data). Localization parity and Swift syntax checks passed locally.
-- **GitHub Actions CI (Xcode 27.2)**: Pending / triggered on push to `feature/v5-ui-ux-overhaul`.
-- **Physical iPhone checks**: Pending SideStore IPA installation and live driving/walking/cycling/transit testing (see [TEST_PLAN.md](TEST_PLAN.md) and [KNOWN_ISSUES.md](KNOWN_ISSUES.md)).
+- **Local Windows checks**: Live public schema probes succeeded against Valhalla, OSRM, and Transitous (confirmed precision-7 polyline and Prague PID real-time data). Localization parity (494 unique keys, 0 duplicates, 0 diffs) verified locally.
+- **GitHub Actions CI (Xcode 27.2)**: Pending / triggered on push to `feature/v5-ui-ux-overhaul` for Nova Maps 2.0 (build 9).
+- **Physical iPhone checks**: Pending SideStore / LiveContainer IPA installation and live driving/walking/cycling/transit testing (see [TEST_PLAN.md](TEST_PLAN.md) and [KNOWN_ISSUES.md](KNOWN_ISSUES.md)).
 
 ## V4.1 Navigation Accuracy and Reliability
 

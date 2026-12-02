@@ -11,27 +11,65 @@ struct RouteLibraryView: View {
 
     var body: some View {
         @Bindable var library = flow.session.library
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Saved routes").font(.headline).accessibilityAddTraits(.isHeader)
-            if library.saved.isEmpty {
-                Text("No saved itineraries").font(.footnote).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Saved routes")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                if library.saved.isEmpty {
+                    Text("No saved itineraries")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .novaGlassCard(radius: 16)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(library.saved) { record in
+                            row(record, saved: true)
+                            if record.id != library.saved.last?.id {
+                                Divider().padding(.leading, 48)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .novaGlassCard(radius: 18)
+                }
             }
-            ForEach(library.saved) { record in
-                row(record, saved: true)
-            }
-            Divider()
-            Text("Recent routes").font(.headline).accessibilityAddTraits(.isHeader)
-            Toggle("Keep route history", isOn: $library.historyEnabled)
-                .frame(minHeight: 44)
-            if library.recent.isEmpty {
-                Text("No recent routes").font(.footnote).foregroundStyle(.secondary)
-            }
-            ForEach(library.recent) { record in
-                row(record, saved: false)
-            }
-            if !library.recent.isEmpty {
-                Button("Clear route history", role: .destructive) { clearing = true }
-                    .frame(minHeight: 44)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Recent routes")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                Toggle("Keep route history", isOn: $library.historyEnabled)
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
+                    .novaGlassCard(radius: 16)
+
+                if library.recent.isEmpty {
+                    Text("No recent routes")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(library.recent) { record in
+                            row(record, saved: false)
+                            if record.id != library.recent.last?.id {
+                                Divider().padding(.leading, 48)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .novaGlassCard(radius: 18)
+
+                    Button("Clear route history", role: .destructive) { clearing = true }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minHeight: 44)
+                }
             }
         }
         .alert("Rename itinerary", isPresented: $showingRename) {
@@ -49,18 +87,29 @@ struct RouteLibraryView: View {
     }
 
     private func row(_ record: RouteRecord, saved: Bool) -> some View {
-        HStack {
+        HStack(spacing: 10) {
             Button {
                 flow.openRecord(record)
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    if !record.name.isEmpty { Text(record.name).font(.headline) }
-                    Text("\(waypointTitle(record.itinerary.waypoints.first)) → \(waypointTitle(record.itinerary.waypoints.last))")
-                        .font(.subheadline)
-                    Text("\(record.itinerary.mode.title) · \(RouteText.date(record.lastUsedAt, locale: locale))")
-                        .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Image(systemName: record.itinerary.mode.symbol)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(NovaPalette.accentGradient, in: Circle())
+                    VStack(alignment: .leading, spacing: 3) {
+                        if !record.name.isEmpty {
+                            Text(record.name).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                        }
+                        Text("\(waypointTitle(record.itinerary.waypoints.first)) → \(waypointTitle(record.itinerary.waypoints.last))")
+                            .font(.subheadline.weight(record.name.isEmpty ? .semibold : .regular))
+                            .foregroundStyle(record.name.isEmpty ? .primary : .secondary)
+                            .lineLimit(1)
+                        Text("\(record.itinerary.mode.title) · \(RouteText.date(record.lastUsedAt, locale: locale))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -78,7 +127,8 @@ struct RouteLibraryView: View {
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .frame(width: 44, height: 44)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 40, height: 44)
             }
             .accessibilityLabel("Manage itinerary")
         }
@@ -104,23 +154,32 @@ struct RouteNearbyDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(place.place.title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(place.place.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
             if let subtitle = place.place.subtitle, !subtitle.isEmpty {
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
             Text("\(units.navigationDistance(meters: place.proximity.distance, locale: locale)) from route")
-                .font(.subheadline)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(NovaPalette.accent)
             if let phone = place.place.item.phoneNumber, !phone.isEmpty {
-                Label(phone, systemImage: "phone")
+                Label(phone, systemImage: "phone").font(.subheadline)
             }
             if let url = place.place.item.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 Link(destination: url) { Label("Website", systemImage: "safari").frame(minHeight: 44) }
             }
-            Button("Add as stop", systemImage: "plus.circle", action: add)
-                .buttonStyle(.borderedProminent)
-                .disabled(!canAdd)
-            if !canAdd { Text("Remove a stop to add another.").font(.footnote) }
+            Button(action: add) {
+                Label("Add as stop", systemImage: "plus.circle.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(NovaPalette.accentGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canAdd)
+            if !canAdd { Text("Remove a stop to add another.").font(.footnote).foregroundStyle(.secondary) }
         }
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .novaGlassCard(radius: 20)
     }
 }
