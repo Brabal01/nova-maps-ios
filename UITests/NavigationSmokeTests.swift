@@ -149,6 +149,17 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testDarkDrivingNavigationHUD() {
+        let app = launchNova(arguments: ["-map.appearance", "dark"])
+        openSimulation("openNavigationSimulation", in: app)
+        XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
+        capture("40-dark-driving-navigation")
+        endActiveNavigation(in: app)
+        XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     private func openSimulation(_ id: String, in app: XCUIApplication) {
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))

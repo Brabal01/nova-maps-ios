@@ -3,9 +3,27 @@ set -euo pipefail
 
 mkdir -p build/logs
 xcrun simctl list devices available -j > build/logs/simulators.json
-simulator_id="$(python3 scripts/select-simulator.py standard < build/logs/simulators.json ||
-  python3 scripts/select-simulator.py < build/logs/simulators.json)"
-echo "Using iPhone simulator $simulator_id"
+
+# Prefer iPhone 14 (classic notch, no Dynamic Island); create one if the device type is installed.
+simulator_id="$(python3 scripts/select-simulator.py iphone14 < build/logs/simulators.json 2>/dev/null || true)"
+if [[ -z "$simulator_id" ]]; then
+  runtime_id="$(python3 scripts/select-simulator.py runtime < build/logs/simulators.json 2>/dev/null || true)"
+  if [[ -n "$runtime_id" ]]; then
+    if created_id="$(xcrun simctl create "iPhone 14" com.apple.CoreSimulator.SimDeviceType.iPhone-14 "$runtime_id" 2>/dev/null)"; then
+      echo "Created iPhone 14 simulator ($created_id) on $runtime_id"
+      simulator_id="$created_id"
+      xcrun simctl list devices available -j > build/logs/simulators.json
+    fi
+  fi
+fi
+
+if [[ -z "$simulator_id" ]]; then
+  simulator_id="$(python3 scripts/select-simulator.py notch < build/logs/simulators.json 2>/dev/null ||
+    python3 scripts/select-simulator.py standard < build/logs/simulators.json ||
+    python3 scripts/select-simulator.py < build/logs/simulators.json)"
+fi
+
+echo "Using primary iPhone simulator $simulator_id"
 xcrun simctl bootstatus "$simulator_id" -b 2>&1 | tee build/logs/simulator-boot.log
 xcrun simctl status_bar "$simulator_id" override --time '9:41'
 # The simulated position is only used by the Free Drive UX check.

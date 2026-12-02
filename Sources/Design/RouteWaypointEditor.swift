@@ -13,58 +13,173 @@ struct RouteWaypointEditor: View {
 
     var body: some View {
         @Bindable var search = flow.search
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if flow.isPickingOnMap {
-                Button("Use map center", systemImage: "scope") {
-                    if let point = GeoPoint(coordinate: map.region.center) { flow.pick(point) }
-                }
-                .frame(minHeight: 44)
-                if let candidate = flow.candidate, let point = candidate.point {
-                    Text(candidate.title).font(.headline)
-                    Text(point.displayText(locale: locale)).font(.footnote).foregroundStyle(.secondary)
-                    Button("Confirm point", systemImage: "checkmark") { flow.choose(candidate) }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityIdentifier("confirmRoutePoint")
-                } else {
-                    Text("Touch and hold the map to place a point.").font(.subheadline)
-                }
-            } else {
-                TextField("Search places or coordinates", text: $search.query)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .submitLabel(.search)
-                    .onChange(of: flow.search.query) { flow.search.queryChanged(region: map.region) }
-                    .onSubmit(submit)
-                    .accessibilityIdentifier("routeWaypointSearch")
+                VStack(alignment: .leading, spacing: 10) {
+                    Button {
+                        if let point = GeoPoint(coordinate: map.region.center) { flow.pick(point) }
+                    } label: {
+                        Label("Use map center", systemImage: "scope")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(NovaPalette.accent)
+                            .padding(.horizontal, 14)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .novaGlassCard(radius: 14)
+                    }
+                    .buttonStyle(.plain)
 
-                Button("Choose on map", systemImage: "map") { focused = false; selectOnMap() }
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("chooseRoutePointOnMap")
-
-                Button("Use current location", systemImage: "location") {
-                    flow.choose(RoutePlanningSession.currentWaypoint())
-                    requestLocation()
-                }
-                .frame(minHeight: 44)
-
-                results
-                if flow.search.query.isEmpty && !favorites.isEmpty {
-                    Text("Saved places").font(.headline)
-                    ForEach(favorites) { pin in
-                        Button {
-                            flow.chooseSaved(pin)
-                        } label: {
-                            Label {
-                                if pin.name.isEmpty { Text(pin.role.title) } else { Text(pin.name) }
-                            } icon: {
-                                Image(systemName: pin.role.symbol)
-                            }
+                    if let candidate = flow.candidate, let point = candidate.point {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(candidate.title).font(.headline.weight(.bold))
+                            Text(point.displayText(locale: locale))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
                         }
-                        .frame(minHeight: 44)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .novaGlassCard(radius: 16)
+
+                        Button {
+                            NovaHaptics.impact(.light)
+                            flow.choose(candidate)
+                        } label: {
+                            Label("Confirm point", systemImage: "checkmark")
+                                .font(.headline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(NovaPalette.accentGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("confirmRoutePoint")
+                    } else {
+                        Text("Touch and hold the map to place a point.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 }
-                if flow.loadingReference { ProgressView("Loading place details") }
-                if flow.placeUnavailable { Text("Place details are unavailable").foregroundStyle(.secondary) }
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(NovaPalette.accent)
+                        .accessibilityHidden(true)
+                    TextField("Search places or coordinates", text: $search.query)
+                        .font(.body.weight(.medium))
+                        .focused($focused)
+                        .submitLabel(.search)
+                        .onChange(of: flow.search.query) { flow.search.queryChanged(region: map.region) }
+                        .onSubmit(submit)
+                        .accessibilityIdentifier("routeWaypointSearch")
+                    if !search.query.isEmpty {
+                        NovaIconButton(title: "Clear search", icon: "xmark.circle.fill", tint: .secondary) {
+                            search.clear()
+                            focused = true
+                        }
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, search.query.isEmpty ? 12 : 4)
+                .frame(minHeight: 46)
+                .novaGlassCard(radius: 999)
+
+                HStack(spacing: 10) {
+                    Button {
+                        NovaHaptics.selection()
+                        focused = false
+                        selectOnMap()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "map.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .background(NovaPalette.accent.gradient, in: Circle())
+                            Text("Choose on map")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                        .novaGlassCard(radius: 16)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("chooseRoutePointOnMap")
+
+                    Button {
+                        NovaHaptics.selection()
+                        flow.choose(RoutePlanningSession.currentWaypoint())
+                        requestLocation()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "location.fill")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .background(NovaPalette.startFill.gradient, in: Circle())
+                            Text("Current location")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                        .novaGlassCard(radius: 16)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Use current location")
+                }
+
+                results
+
+                if flow.search.query.isEmpty && !favorites.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Saved places")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        VStack(spacing: 0) {
+                            ForEach(favorites) { pin in
+                                Button {
+                                    flow.chooseSaved(pin)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: pin.role.symbol)
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 28, height: 28)
+                                            .background(pinRoleTint(pin.role).gradient, in: Circle())
+                                        savedPinTitle(pin)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 46)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if pin.id != favorites.last?.id {
+                                    Divider().padding(.leading, 48)
+                                }
+                            }
+                        }
+                        .novaGlassCard(radius: 18)
+                    }
+                }
+
+                if flow.loadingReference {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("Loading place details").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                if flow.placeUnavailable {
+                    Text("Place details are unavailable").font(.subheadline).foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -74,50 +189,83 @@ struct RouteWaypointEditor: View {
     private var results: some View {
         switch flow.search.state {
         case .idle, .typing, .suggesting:
-            ForEach(flow.search.suggestions) { suggestion in
-                Button {
-                    focused = false
-                    flow.search.run(.suggestion(suggestion), region: map.region)
-                } label: {
-                    resultLabel(suggestion.title, detail: suggestion.subtitle, icon: "magnifyingglass")
+            let hasQuery = !flow.search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if !flow.search.suggestions.isEmpty || hasQuery {
+                VStack(spacing: 0) {
+                    ForEach(flow.search.suggestions) { suggestion in
+                        Button {
+                            focused = false
+                            flow.search.run(.suggestion(suggestion), region: map.region)
+                        } label: {
+                            resultLabel(suggestion.title, detail: suggestion.subtitle, icon: "magnifyingglass", tint: .secondary)
+                        }
+                        .buttonStyle(.plain)
+                        Divider().padding(.leading, 48)
+                    }
+                    if hasQuery {
+                        Button(action: submit) {
+                            resultLabel(String(localized: "Search for \(flow.search.query)"),
+                                        detail: nil, icon: "arrow.turn.down.left", tint: NovaPalette.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("submitRouteWaypoint")
+                    }
                 }
-                .buttonStyle(.plain)
-            }
-            if !flow.search.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button("Search for \(flow.search.query)", systemImage: "magnifyingglass", action: submit)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("submitRouteWaypoint")
+                .padding(.horizontal, 10)
+                .novaGlassCard(radius: 18)
             }
         case .loading:
-            ProgressView("Searching Apple Maps")
-        case let .results(places):
-            ForEach(places) { place in
-                Button {
-                    let query = flow.search.query.trimmingCharacters(in: .whitespacesAndNewlines)
-                    flow.choose(RouteWaypoint(place: place, customName: query.isEmpty ? nil : query))
-                } label: {
-                    resultLabel(place.title, detail: place.subtitle, icon: "mappin.circle")
-                }
-                .buttonStyle(.plain)
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Searching Apple Maps").font(.subheadline).foregroundStyle(.secondary)
             }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .novaGlassCard(radius: 16)
+        case let .results(places):
+            VStack(spacing: 0) {
+                ForEach(places) { place in
+                    Button {
+                        let query = flow.search.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                        flow.choose(RouteWaypoint(place: place, customName: query.isEmpty ? nil : query))
+                    } label: {
+                        resultLabel(place.title, detail: place.subtitle, icon: "mappin.circle.fill", tint: NovaPalette.accent)
+                    }
+                    .buttonStyle(.plain)
+                    if place.id != places.last?.id {
+                        Divider().padding(.leading, 48)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .novaGlassCard(radius: 18)
         case .empty:
-            Text("No places found").foregroundStyle(.secondary)
+            Text("No places found").font(.subheadline).foregroundStyle(.secondary)
         case .failed:
-            Text("Search is temporarily unavailable").foregroundStyle(.secondary)
-            Button("Try again", action: submit)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Search is temporarily unavailable").font(.subheadline).foregroundStyle(.secondary)
+                Button("Try again", action: submit).font(.subheadline.weight(.semibold))
+            }
         }
     }
 
-    private func resultLabel(_ title: String, detail: String?, icon: String) -> some View {
-        Label {
-            VStack(alignment: .leading) {
-                Text(title)
-                if let detail, !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
-            }
-        } icon: {
+    private func resultLabel(_ title: String, detail: String?, icon: String, tint: Color) -> some View {
+        HStack(spacing: 10) {
             Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .background(tint.opacity(0.12), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                if let detail, !detail.isEmpty {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .contentShape(Rectangle())
     }
 
