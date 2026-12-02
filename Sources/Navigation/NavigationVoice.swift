@@ -4,6 +4,11 @@ import OSLog
 
 @MainActor
 final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    struct VoiceChoice: Sendable {
+        let identifier: String
+        let name: String
+    }
+
     private let synthesizer = AVSpeechSynthesizer()
     private let audio = AVAudioSession.sharedInstance()
     private var interruption: (any NSObjectProtocol)?
@@ -32,11 +37,19 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         if let interruption { NotificationCenter.default.removeObserver(interruption) }
     }
 
-    static func languages(_ choice: NavigationSettings.SpeechLanguage) -> [AVSpeechSynthesisVoice] {
+    static func voiceChoices(_ choice: NavigationSettings.SpeechLanguage) async -> [VoiceChoice] {
+        let prefix = languagePrefix(choice)
+        // The system can take time to enumerate voice assets. Only immutable display data crosses back to the UI.
+        return await Task.detached(priority: .utility) {
+            AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(prefix) }
+                .map { VoiceChoice(identifier: $0.identifier, name: $0.name) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }.value
+    }
+
+    private static func languagePrefix(_ choice: NavigationSettings.SpeechLanguage) -> String {
         let appLanguage = Bundle.main.preferredLocalizations.first ?? "en"
-        let prefix = (choice.code ?? appLanguage).split(separator: "-").first.map(String.init) ?? "en"
-        return AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(prefix) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return (choice.code ?? appLanguage).split(separator: "-").first.map(String.init) ?? "en"
     }
 
     func speak(_ text: String, settings: NavigationSettings.Values, paused: Bool) {
@@ -67,10 +80,13 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
 
     private func speak(_ text: String, settings: NavigationSettings.Values) {
         let utterance = AVSpeechUtterance(string: text)
-        let voices = Self.languages(settings.language)
-        utterance.voice = voices.first { $0.identifier == settings.voiceIdentifier }
-            ?? AVSpeechSynthesisVoice(language: settings.language.code ??
+        let preferred = settings.voiceIdentifier.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: settings.voiceIdentifier)
+        if let preferred, preferred.language.hasPrefix(Self.languagePrefix(settings.language)) {
+            utterance.voice = preferred
+        } else {
+            utterance.voice = AVSpeechSynthesisVoice(language: settings.language.code ??
                 ((Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("cs") ? "cs-CZ" : "en-US"))
+        }
         do {
             try beginAudio(settings)
             current = utterance

@@ -10,14 +10,15 @@ final class LiveNavigationAccuracyTests: XCTestCase {
         }
         let sites: [(String, (Double, Double), (Double, Double), NavigationManeuver.Kind?, (Double, Double)?)] = [
             ("right", (49.58197, 17.2470), (49.57995, 17.25075), .right, nil),
-            ("left at Schweitzerova", (49.58164, 17.24857), (49.58234, 17.24942), .left, (49.58153, 17.24931)),
-            ("straight at Schweitzerova", (49.58164, 17.24857), (49.58118, 17.25090), .straight, (49.58150, 17.24935)),
+            ("left at Schweitzerova", (49.58177, 17.247409), (49.58272, 17.249448), .left, (49.58147, 17.24923)),
+            ("straight at Schweitzerova", (49.58177, 17.247409), (49.581106, 17.2505905), .straight, (49.58141, 17.24918)),
             ("signal at Schweitzerova", (49.58105, 17.24925), (49.58234, 17.24942), nil, (49.58155, 17.24933)),
             ("Wittgensteinova roundabout", (49.58845, 17.26210), (49.58875, 17.26152), .roundabout, (49.58854, 17.26175)),
             ("Wittgensteinova alternate approach", (49.58832, 17.26127), (49.588405, 17.2621), .roundabout, (49.58854, 17.26175)),
             ("fork area", (49.58155, 17.25340), (49.5887, 17.2638), .fork, nil),
             ("successive streets", (49.59283, 17.24745), (49.59484, 17.25270), nil, nil),
-            ("Slavonin exit area", (49.5535, 17.2092), (49.5704, 17.2244), .exit, nil)
+            ("Slavonin exit area", (49.5535, 17.2092), (49.5704, 17.2244), .exit, (49.56239, 17.22110)),
+            ("D35 Slavonin westbound", (49.556283, 17.2252584), (49.5641988, 17.2201124), .exit, (49.56239, 17.22110))
         ]
         let provider = AppleRoutingProvider()
         var received = 0
@@ -50,10 +51,14 @@ final class LiveNavigationAccuracyTests: XCTestCase {
                     XCTAssertEqual(cue.instruction, option.steps[cue.stepIndex].instruction)
                     XCTAssertEqual(cue.voiceInstruction, cue.confidence == .conflict ? nil : cue.presentationInstruction)
                 }
-                let matchesIntent = expected.map { kind in maneuvers.contains { $0.kind == kind } }
                 let conflictCount = maneuvers.filter { $0.confidence == .conflict }.count
                 let kinds = Set(maneuvers.map { $0.kind.rawValue }).sorted().joined(separator: ",")
                 let publicPoint = landmark.flatMap { GeoPoint(latitude: $0.0, longitude: $0.1) }
+                let matchesIntent = expected.map { kind in
+                    maneuvers.contains { cue in
+                        cue.kind == kind && (publicPoint.map { $0.distance(to: cue.location) <= 45 } ?? true)
+                    }
+                }
                 let crossed = publicPoint.map { point in
                     index.segments.contains { NavigationMath.project(point, from: $0.a, to: $0.b).distance <= 20 }
                 }
@@ -63,7 +68,7 @@ final class LiveNavigationAccuracyTests: XCTestCase {
                 }
                 let audit = turnAnchorAgreement(maneuvers, index: index)
                 let iconKinds = Set(maneuvers.map { $0.kind.symbol }).sorted().joined(separator: ",")
-                print("NOVA_LIVE_ROUTES \(name) provider_steps=\(visibleSteps) anchored=\(maneuvers.count) conflicts=\(conflictCount) kinds=\(kinds) symbols=\(iconKinds) expected_kind=\(matchesIntent.map(String.init) ?? "n/a") near_public_landmark=\(crossed.map(String.init) ?? "n/a") provider_circle=\(explicitCircle) left_right_start_end=\(audit.start)/\(audit.end)/\(audit.total)")
+                print("NOVA_LIVE_ROUTES \(name) provider_steps=\(visibleSteps) anchored=\(maneuvers.count) conflicts=\(conflictCount) kinds=\(kinds) symbols=\(iconKinds) expected_kind=\(matchesIntent.map(String.init) ?? "n/a") near_public_landmark=\(crossed.map(String.init) ?? "n/a") provider_circle=\(explicitCircle) left_right_start_end=\(audit.start)/\(audit.end)/\(audit.total) left_right_selected=\(audit.selected)/\(audit.total)")
             } catch let error as RoutingIssue {
                 print("NOVA_LIVE_ROUTES \(name) unavailable=\(error)")
                 if error == .throttled { break }
@@ -74,8 +79,8 @@ final class LiveNavigationAccuracyTests: XCTestCase {
     }
 
     private func turnAnchorAgreement(_ maneuvers: [NavigationManeuver], index: RouteGeometryIndex)
-        -> (start: Int, end: Int, total: Int) {
-        var result = (start: 0, end: 0, total: 0)
+        -> (start: Int, end: Int, selected: Int, total: Int) {
+        var result = (start: 0, end: 0, selected: 0, total: 0)
         for cue in maneuvers {
             let instructions = cue.instruction.lowercased()
             let sign: Double
@@ -85,6 +90,7 @@ final class LiveNavigationAccuracyTests: XCTestCase {
             result.total += 1
             if let begin = cue.stepStartOffset, agrees(index, offset: begin, sign: sign) { result.start += 1 }
             if let end = cue.stepEndOffset, agrees(index, offset: end, sign: sign) { result.end += 1 }
+            if agrees(index, offset: cue.offset, sign: sign) { result.selected += 1 }
         }
         return result
     }
