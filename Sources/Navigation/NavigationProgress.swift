@@ -1,41 +1,80 @@
 import Foundation
 
-enum NavigationDeviation: Equatable {
+enum NavigationDeviation: Equatable, Sendable {
     case offRoute, oppositeDirection
+}
+
+enum OffRouteState: String, Equatable, Sendable {
+    case onRoute, uncertain, likelyOffRoute, confirmedOffRoute, recalculating, returnedToRoute
 }
 
 struct DeviationDetector {
     private var offSince: Date?
     private var offCount = 0
+    private var previousDistance: Double?
+    private var increasingCount = 0
     private var reverseOrigin: (time: Date, offset: Double)?
     private var lastReverseOffset: Double?
     private var reverseCount = 0
+    private var wasOffRoute = false
+    private(set) var state: OffRouteState = .onRoute
 
     mutating func update(_ fix: FilteredNavigationFix, match: NavigationMatch?,
                          profile: NavigationProfile) -> NavigationDeviation? {
         let trustworthy = fix.raw.accuracy <= profile.eventAccuracy
-        let moving = (fix.speed ?? 0) >= (profile.walking ? 0.7 : 2.3)
+        let moving = !fix.isStationary && (fix.speed ?? 0) >= (profile.walking ? 0.7 : profile.cycling ? 1.5 : 2.3)
         let disagreement = match.flatMap { match in
             fix.course.map { abs(NavigationMath.delta(match.bearing, $0)) }
         }
-        let headingMargin = disagreement.map { $0 > 50 && $0 < 135 ? 0.9 : 1.0 } ?? 1
+        let headingMargin = disagreement.map { $0 > 50 && $0 < 135 ? 0.85 : 1.0 } ?? 1
         let threshold = (profile.baseCorridor + min(26, fix.raw.accuracy * 1.12)) * headingMargin
         let distance = match?.distance ?? .infinity
         let time = fix.raw.time
-        if trustworthy && moving && distance > threshold {
-            offSince = offSince ?? time
-            offCount += 1
-        } else if !trustworthy || !moving || distance <= threshold * 0.77 {
+
+        if !trustworthy {
+            state = .uncertain
             offSince = nil
             offCount = 0
+            increasingCount = 0
+            previousDistance = nil
+            return nil
         }
 
-        if let offSince, offCount >= 3, time.timeIntervalSince(offSince) >= (profile.walking ? 5 : 4) {
+        if moving && distance > threshold {
+            if let prev = previousDistance, distance > prev + 1.5 {
+                increasingCount += 1
+            } else {
+                increasingCount = 0
+            }
+            previousDistance = distance
+            offSince = offSince ?? time
+            offCount += 1
+            state = .likelyOffRoute
+        } else if !moving || distance <= threshold * 0.77 {
+            if wasOffRoute && distance <= threshold * 0.77 && match?.reliable == true {
+                state = .returnedToRoute
+                wasOffRoute = false
+            } else {
+                state = match?.reliable == true ? .onRoute : .uncertain
+            }
+            offSince = nil
+            offCount = 0
+            increasingCount = 0
+            previousDistance = nil
+        } else {
+            state = .uncertain
+        }
+
+        let requiredDuration: TimeInterval = profile.walking ? 5.0 : profile.cycling ? 4.5 : 3.5
+        let fastDivergence = increasingCount >= 2 && distance > threshold * 1.6
+        if let offSince, offCount >= 3, (time.timeIntervalSince(offSince) >= requiredDuration || fastDivergence) {
+            state = .confirmedOffRoute
+            wasOffRoute = true
             return .offRoute
         }
 
-        if trustworthy, let match, match.reliable, let disagreement, disagreement >= 135,
-           (fix.speed ?? 0) >= (profile.walking ? 1.0 : 4.0) {
+        if let match, let disagreement, disagreement >= 135,
+           (fix.speed ?? 0) >= (profile.walking ? 1.0 : profile.cycling ? 2.5 : 4.0) {
             if let lastReverseOffset, match.offset > lastReverseOffset + 8 {
                 reverseOrigin = nil
                 reverseCount = 0
@@ -44,8 +83,12 @@ struct DeviationDetector {
             lastReverseOffset = match.offset
             reverseCount += 1
             if let origin = reverseOrigin, reverseCount >= 3,
-               origin.offset - match.offset >= (profile.walking ? 15 : 28),
-               time.timeIntervalSince(origin.time) >= (profile.walking ? 7 : 5) { return .oppositeDirection }
+               origin.offset - match.offset >= (profile.walking ? 15 : profile.cycling ? 20 : 28),
+               time.timeIntervalSince(origin.time) >= (profile.walking ? 7 : 5) {
+                state = .confirmedOffRoute
+                wasOffRoute = true
+                return .oppositeDirection
+            }
         } else {
             reverseOrigin = nil
             lastReverseOffset = nil
@@ -55,7 +98,7 @@ struct DeviationDetector {
     }
 }
 
-struct NavigationProgress: Equatable {
+struct NavigationProgress: Equatable, Sendable {
     let legIndex: Int
     let offset: Double
     let previousDistance: Double
@@ -69,9 +112,22 @@ struct NavigationProgress: Equatable {
     let waypoint: RouteWaypoint
     let remainingStops: Int
     let reliable: Bool
+    var matchConfidence: Double = 1.0
+    var distanceFromRoute: Double = 0
+    var offRouteState: OffRouteState = .onRoute
+    var currentSegment: Int? = nil
+    var maneuverChangeReason: String? = nil
+
+    var activeLanes: LaneGuidance? {
+        guard reliable, let current, let lanes = current.lanes,
+              let distance = maneuverDistance else { return nil }
+        let maxLead = lanes.appliesBeforeMeters ?? 350
+        guard distance <= maxLead && distance >= 0 else { return nil }
+        return lanes
+    }
 }
 
-struct NavigationUpdate {
+struct NavigationUpdate: Equatable, Sendable {
     let position: GeoPoint
     let raw: GeoPoint
     let filtered: GeoPoint
@@ -80,8 +136,9 @@ struct NavigationUpdate {
     let progress: NavigationProgress?
     let deviation: NavigationDeviation?
     let arrival: Arrival?
+    var isEstimated: Bool = false
 
-    enum Arrival: Equatable {
+    enum Arrival: Equatable, Sendable {
         case stop(Int), destination
     }
 }
@@ -97,6 +154,8 @@ struct NavigationTracker {
     private var lastMatch: NavigationMatch?
     private var lastMatchTime: Date?
     private var lastOffset: Double = 0
+    private var smoothedRemainingTime: TimeInterval?
+    private var backwardSamples = 0
     private var arrivalSince: Date?
     private var arrivalCount = 0
     private var leg = 0
@@ -104,6 +163,7 @@ struct NavigationTracker {
     private var maneuverIndex = 0
     private var passageSamples = 0
     private var hasGuidanceFix = false
+    private var lastChangeReason: String?
 
     init(mode: RouteMode, index: RouteGeometryIndex? = nil, targets: [RouteWaypoint] = [], simulated: Bool = false) {
         profile = NavigationProfile(mode: mode)
@@ -116,6 +176,7 @@ struct NavigationTracker {
     var offset: Double { lastOffset }
     var lastFix: FilteredNavigationFix? { filter.last }
     var hasNextLeg: Bool { index.map { $0.legs.indices.contains(leg + 1) } ?? false }
+    var offRouteState: OffRouteState { detector.state }
 
     mutating func receive(_ input: NavigationFix, now: Date, allowArrival: Bool = true) -> NavigationUpdate? {
         guard let fix = filter.accept(input, now: now, profile: profile, simulation: simulated) else { return nil }
@@ -134,25 +195,49 @@ struct NavigationTracker {
             fix.course.map { abs(NavigationMath.delta(match.bearing, $0)) >= 120 }
         } == true && (fix.speed ?? 0) >= profile.courseSpeed
         let guidanceQuality = reliable && deviation == nil && !opposed && input.accuracy <= profile.eventAccuracy
+
         if let match, reliable, input.accuracy <= profile.eventAccuracy {
             lastMatch = match
             lastMatchTime = input.time
         }
+
+        lastChangeReason = nil
         if let match, guidanceQuality {
-            if !hasGuidanceFix || (fix.speed ?? 0) > 0.38 {
-                updateManeuver(offset: match.offset, accuracy: input.accuracy, in: currentLeg)
-                lastOffset = max(lastOffset, match.offset)
+            let moving = !hasGuidanceFix || !fix.isStationary || (fix.speed ?? 0) > 0.38
+            if moving {
+                if match.offset >= lastOffset - 3 {
+                    backwardSamples = 0
+                    lastOffset = max(lastOffset, match.offset)
+                } else if lastOffset - match.offset > 20 && match.confidence >= 0.72 {
+                    // Allow controlled backward re-anchor if 3 consecutive high-confidence matches agree.
+                    backwardSamples += 1
+                    if backwardSamples >= 3 {
+                        lastOffset = match.offset
+                        backwardSamples = 0
+                        maneuverIndex = currentLeg.maneuvers.prefix { $0.offset + 12 < lastOffset }.count
+                        lastChangeReason = "reanchoredBackward"
+                    }
+                }
+                updateManeuver(offset: lastOffset, fix: fix, in: currentLeg)
             }
         } else {
             passageSamples = 0
+            backwardSamples = 0
         }
 
         let arrival = allowArrival && guidanceQuality ? checkArrival(fix, match: match, currentLeg: currentLeg) : nil
-        let progress = makeProgress(currentLeg, now: input.time, reliable: guidanceQuality)
-        return NavigationUpdate(position: reliable ? match?.point ?? fix.point : fix.point,
-                                raw: input.point, filtered: fix.point,
-                                heading: heading.resolve(fix, matchedBearing: reliable ? match?.bearing : nil, profile: profile),
-                                speed: fix.speed, progress: progress, deviation: deviation, arrival: arrival)
+        let progress = makeProgress(currentLeg, now: input.time, reliable: guidanceQuality, match: match)
+        return NavigationUpdate(
+            position: reliable ? match?.point ?? fix.point : fix.point,
+            raw: input.point,
+            filtered: fix.point,
+            heading: heading.resolve(fix, matchedBearing: reliable ? match?.bearing : nil, profile: profile),
+            speed: fix.speed,
+            progress: progress,
+            deviation: deviation,
+            arrival: arrival,
+            isEstimated: false
+        )
     }
 
     mutating func advance() -> Bool {
@@ -161,6 +246,8 @@ struct NavigationTracker {
         lastOffset = index.legs[leg].from
         lastMatch = nil
         lastMatchTime = nil
+        smoothedRemainingTime = nil
+        backwardSamples = 0
         detector = DeviationDetector()
         arrivalSince = nil
         arrivalCount = 0
@@ -168,50 +255,93 @@ struct NavigationTracker {
         maneuverIndex = 0
         passageSamples = 0
         hasGuidanceFix = false
+        lastChangeReason = "legAdvanced"
         return true
     }
 
-    private func makeProgress(_ active: RouteGeometryIndex.Leg, now: Date, reliable: Bool) -> NavigationProgress {
+    private mutating func makeProgress(_ active: RouteGeometryIndex.Leg, now: Date, reliable: Bool,
+                                       match: NavigationMatch?) -> NavigationProgress {
         let later = index.map { Array($0.legs.dropFirst(leg + 1)) } ?? []
         let length = max(1, active.to - active.from)
         let remainingFraction = min(1, max(0, (active.to - lastOffset) / length))
-        let waypointTime = active.route.option.duration * remainingFraction
-        let remainingTime = waypointTime + later.reduce(0) { $0 + $1.route.option.duration }
-        let remainingDistance = active.route.option.distance * remainingFraction +
-            later.reduce(0) { $0 + $1.route.option.distance }
-        let traveled = (index?.legs.prefix(leg).reduce(0) { $0 + $1.route.option.distance } ?? 0) +
-            active.route.option.distance * (1 - remainingFraction)
+
+        // Non-linear remaining time from per-segment cumulative duration table.
+        let rawWaypointTime = index?.remainingTime(in: leg, from: lastOffset) ?? (active.route.option.duration * remainingFraction)
+        let rawRemainingTime = rawWaypointTime + later.reduce(0) { $0 + $1.route.option.duration }
+        let finalRemainingTime: TimeInterval
+        if let previous = smoothedRemainingTime, abs(rawRemainingTime - previous) < 300 {
+            finalRemainingTime = previous * 0.35 + rawRemainingTime * 0.65
+        } else {
+            finalRemainingTime = rawRemainingTime
+        }
+        smoothedRemainingTime = finalRemainingTime
+
+        let remainingDistance = max(0, (active.to - lastOffset)) + later.reduce(0) { $0 + ($1.to - $1.from) }
+        let traveled = (index?.legs.prefix(leg).reduce(0) { $0 + ($1.to - $1.from) } ?? 0) + max(0, lastOffset - active.from)
         let maneuvers = active.maneuvers.dropFirst(maneuverIndex)
         let current = maneuvers.first
         let following = maneuvers.dropFirst().first
-        return NavigationProgress(legIndex: leg, offset: lastOffset, previousDistance: traveled,
-                                  remainingDistance: remainingDistance, remainingTime: remainingTime,
-                                  waypointTime: waypointTime, eta: now.addingTimeInterval(remainingTime),
-                                  current: current, following: following,
-                                  maneuverDistance: current.map { max(0, $0.offset - lastOffset) },
-                                  waypoint: targets[leg], remainingStops: max(0, targets.count - leg - 1),
-                                  reliable: reliable)
+        return NavigationProgress(
+            legIndex: leg,
+            offset: lastOffset,
+            previousDistance: traveled,
+            remainingDistance: remainingDistance,
+            remainingTime: finalRemainingTime,
+            waypointTime: rawWaypointTime,
+            eta: now.addingTimeInterval(finalRemainingTime),
+            current: current,
+            following: following,
+            maneuverDistance: current.map { max(0, $0.offset - lastOffset) },
+            waypoint: targets[leg],
+            remainingStops: max(0, targets.count - leg - 1),
+            reliable: reliable,
+            matchConfidence: match?.confidence ?? 0,
+            distanceFromRoute: match?.distance ?? .infinity,
+            offRouteState: detector.state,
+            currentSegment: match?.segment,
+            maneuverChangeReason: lastChangeReason
+        )
     }
 
-    private mutating func updateManeuver(offset: Double, accuracy: Double, in leg: RouteGeometryIndex.Leg) {
+    private mutating func updateManeuver(offset: Double, fix: FilteredNavigationFix, in leg: RouteGeometryIndex.Leg) {
         if !hasGuidanceFix {
             hasGuidanceFix = true
-            maneuverIndex = leg.maneuvers.prefix { $0.offset + 18 < offset }.count
+            // Only skip maneuvers already clearly behind us at startup.
+            maneuverIndex = leg.maneuvers.prefix { $0.offset + 14 < offset }.count
+            if maneuverIndex > 0 { lastChangeReason = "initialSync" }
         }
         guard leg.maneuvers.indices.contains(maneuverIndex) else { return }
-        let margin = min(profile.walking ? 5 : 10, max(3, accuracy * 0.65))
+        let margin = min(profile.walking ? 5 : profile.cycling ? 7 : 10, max(3, fix.raw.accuracy * 0.65))
         let passed = leg.maneuvers.dropFirst(maneuverIndex).prefix { $0.offset + margin < offset }
         guard !passed.isEmpty else { passageSamples = 0; return }
         passageSamples += 1
-        guard passageSamples >= 2 else { return }
+        // Confirm passage on 2 consecutive moving fixes (or 1 fix if already > 25m past and aligned).
+        let farPast = (offset - leg.maneuvers[maneuverIndex].offset) > max(25, margin * 3)
+        guard passageSamples >= 2 || farPast else { return }
         maneuverIndex += passed.count
         passageSamples = 0
+        lastChangeReason = "passedManeuver"
     }
 
     private mutating func checkArrival(_ fix: FilteredNavigationFix, match: NavigationMatch?,
                                        currentLeg: RouteGeometryIndex.Leg) -> NavigationUpdate.Arrival? {
-        guard !arrivalReported, let match, match.reliable, fix.raw.accuracy <= profile.eventAccuracy,
-              currentLeg.to - match.offset <= (profile.walking ? 7 : 12),
+        guard !arrivalReported, let match, match.reliable, fix.raw.accuracy <= profile.eventAccuracy else {
+            arrivalSince = nil
+            arrivalCount = 0
+            return nil
+        }
+        let remainingAlongRoute = currentLeg.to - match.offset
+        let routeEndMargin = profile.walking ? 10.0 : profile.cycling ? 14.0 : 18.0
+        guard remainingAlongRoute <= routeEndMargin else {
+            arrivalSince = nil
+            arrivalCount = 0
+            return nil
+        }
+        // Ensure no unpassed non-arrival maneuvers remain far ahead.
+        let unpassedTurns = currentLeg.maneuvers.dropFirst(maneuverIndex).filter {
+            $0.kind != .destination && $0.kind != .waypoint && ($0.offset - match.offset) > 20
+        }
+        guard unpassedTurns.isEmpty,
               let target = targets[leg].point ?? currentLeg.route.option.geometry.last,
               fix.raw.point.distance(to: target) <= profile.arrivalRadius + min(9, fix.raw.accuracy * 0.45) else {
             arrivalSince = nil
@@ -226,35 +356,105 @@ struct NavigationTracker {
     }
 }
 
-enum NavigationVoiceMode: String, CaseIterable, Codable {
+enum NavigationVoiceMode: String, CaseIterable, Codable, Sendable {
     case full, alerts, muted
+}
+
+enum CueStage: Int, Hashable, Sendable {
+    case far, preparatory, immediate
 }
 
 struct NavigationCuePolicy {
     private struct Key: Hashable {
         let route: UUID
         let maneuver: UUID
-        let near: Bool
+        let stage: CueStage
     }
 
     private var spoken: Set<Key> = []
 
     mutating func cue(route: UUID, progress: NavigationProgress, speed: Double?, walking: Bool,
-                      mode: NavigationVoiceMode, units: DistanceUnits = .system, locale: Locale = .current) -> String? {
+                      mode: NavigationVoiceMode, units: DistanceUnits = .system, locale: Locale = .current,
+                      routeMode: RouteMode? = nil) -> String? {
         guard mode != .muted, progress.reliable, let step = progress.current, step.routeID == route,
               let instruction = step.voiceInstruction, progress.offset <= step.offset + 2,
               let distance = progress.maneuverDistance else { return nil }
-        let pace = max(speed ?? 0, walking ? 1.2 : 5)
-        let near = distance <= min(walking ? 22 : 120, max(walking ? 14 : 42, pace * 3.2))
-        let early = distance <= min(walking ? 75 : 590, max(walking ? 65 : 240, pace * 16))
-        guard near || (early && mode == .full) else { return nil }
-        let key = Key(route: route, maneuver: step.id, near: near)
-        guard spoken.insert(key).inserted else { return nil }
-        if near {
-            spoken.insert(Key(route: route, maneuver: step.id, near: false))
-            return instruction
+
+        let activeMode = routeMode ?? (walking ? .walking : .driving)
+        let pace = max(speed ?? 0, activeMode == .walking ? 1.2 : activeMode == .cycling ? 4.5 : 6.0)
+        let isHighway = activeMode == .driving && pace >= 20.0 // >= 72 km/h
+
+        let immediateThreshold: Double
+        let preparatoryThreshold: Double
+        let farThreshold: Double?
+
+        switch activeMode {
+        case .walking:
+            immediateThreshold = min(24, max(14, pace * 5.0))
+            preparatoryThreshold = min(80, max(55, pace * 22.0))
+            farThreshold = nil
+        case .cycling:
+            immediateThreshold = min(45, max(22, pace * 4.0))
+            preparatoryThreshold = min(200, max(120, pace * 16.0))
+            farThreshold = nil
+        case .driving:
+            if isHighway {
+                immediateThreshold = min(180, max(90, pace * 4.0))
+                preparatoryThreshold = min(600, max(350, pace * 14.0))
+                farThreshold = min(1_500, max(900, pace * 35.0))
+            } else {
+                immediateThreshold = min(110, max(38, pace * 3.5))
+                preparatoryThreshold = min(450, max(200, pace * 15.0))
+                farThreshold = nil
+            }
+        case .transit:
+            return nil
         }
+
+        let stage: CueStage?
+        if distance <= immediateThreshold {
+            stage = .immediate
+        } else if mode == .full && distance <= preparatoryThreshold {
+            stage = .preparatory
+        } else if mode == .full, let far = farThreshold, distance <= far, step.kind.isTurn {
+            stage = .far
+        } else {
+            stage = nil
+        }
+
+        guard let stage else { return nil }
+        let key = Key(route: route, maneuver: step.id, stage: stage)
+        guard spoken.insert(key).inserted else { return nil }
+
+        // Suppress earlier stages once a closer stage fires.
+        if stage == .immediate {
+            spoken.insert(Key(route: route, maneuver: step.id, stage: .preparatory))
+            spoken.insert(Key(route: route, maneuver: step.id, stage: .far))
+            return combineWithFollowUp(instruction, next: progress.following, current: step, locale: locale)
+        }
+        if stage == .preparatory {
+            spoken.insert(Key(route: route, maneuver: step.id, stage: .far))
+        }
+
         let spokenDistance = NavigationValueFormatter.distance(distance, units: units, locale: locale, spoken: true)
-        return String(localized: "In \(spokenDistance), \(instruction)", locale: locale)
+        let body = lowercaseLeadingForClause(instruction, locale: locale)
+        return String(localized: "In \(spokenDistance), \(body)", locale: locale)
+    }
+
+    private func combineWithFollowUp(_ primary: String, next: NavigationManeuver?, current: NavigationManeuver,
+                                     locale: Locale) -> String {
+        guard let next, let nextInstruction = next.voiceInstruction,
+              next.offset - current.offset <= 110, next.kind.isTurn else {
+            return primary
+        }
+        let body = lowercaseLeadingForClause(nextInstruction, locale: locale)
+        let cleanedPrimary = primary.hasSuffix(".") ? String(primary.dropLast()) : primary
+        return String(localized: "\(cleanedPrimary), then \(body)", locale: locale)
+    }
+
+    private func lowercaseLeadingForClause(_ text: String, locale: Locale) -> String {
+        guard let first = text.first, first.isUppercase else { return text }
+        let prefix = String(first).lowercased(with: locale)
+        return prefix + text.dropFirst()
     }
 }

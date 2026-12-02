@@ -81,9 +81,9 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, Nav
             stopUpdates()
             return
         }
-        let walking = mode == .walking
-        manager.activityType = walking ? .fitness : .automotiveNavigation
-        manager.desiredAccuracy = walking || !active ? kCLLocationAccuracyBest : kCLLocationAccuracyBestForNavigation
+        let fitness = mode == .walking || mode == .cycling
+        manager.activityType = fitness ? .fitness : (mode == .transit ? .otherNavigation : .automotiveNavigation)
+        manager.desiredAccuracy = fitness || mode == .transit || !active ? kCLLocationAccuracyBest : kCLLocationAccuracyBestForNavigation
         // The watchdog and arrival confirmation need fresh readings while stationary.
         manager.distanceFilter = kCLDistanceFilterNone
         manager.pausesLocationUpdatesAutomatically = false

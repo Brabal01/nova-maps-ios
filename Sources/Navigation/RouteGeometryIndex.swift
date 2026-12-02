@@ -7,6 +7,9 @@ struct NavigationMatch: Equatable, Sendable {
     let bearing: Double
     let segment: Int
     let reliable: Bool
+    var confidence: Double = 1.0
+    var headingDelta: Double? = nil
+    var isContested: Bool = false
 }
 
 struct RouteGeometryIndex {
@@ -17,8 +20,11 @@ struct RouteGeometryIndex {
         let start: Double
         let length: Double
         let bearing: Double
+        let startTime: TimeInterval
+        let duration: TimeInterval
 
         var end: Double { start + length }
+        var endTime: TimeInterval { startTime + duration }
     }
 
     struct Leg {
@@ -27,6 +33,7 @@ struct RouteGeometryIndex {
         let to: Double
         let segments: Range<Int>
         let maneuvers: [NavigationManeuver]
+        let totalTime: TimeInterval
     }
 
     private struct Cell: Hashable {
@@ -52,33 +59,89 @@ struct RouteGeometryIndex {
         for leg in route.legs {
             let first = segments.count
             let start = offset
-            for (a, b) in zip(leg.option.geometry, leg.option.geometry.dropFirst()) {
+            var rawSegments: [(a: GeoPoint, b: GeoPoint, start: Double, length: Double, bearing: Double)] = []
+            var originalIndexToOffset: [Int: Double] = [0: offset]
+
+            for (pointIdx, (a, b)) in zip(leg.option.geometry, leg.option.geometry.dropFirst()).enumerated() {
                 let length = a.distance(to: b)
-                guard length >= 0.25, length.isFinite else { continue }
+                guard length >= 0.25, length.isFinite else {
+                    originalIndexToOffset[pointIdx + 1] = offset
+                    continue
+                }
                 let count = max(1, Int(ceil(length / 145)))
                 for part in 0..<count {
                     let p = NavigationMath.interpolate(a, b, Double(part) / Double(count))
                     let q = NavigationMath.interpolate(a, b, Double(part + 1) / Double(count))
                     let stepLength = p.distance(to: q)
-                    let segment = Segment(a: p, b: q, leg: leg.index, start: offset, length: stepLength,
-                                          bearing: NavigationMath.bearing(p, q))
-                    let cells = Set([Self.cell(p), Self.cell(q), Self.cell(NavigationMath.interpolate(p, q, 0.5))])
-                    for cell in cells { grid[cell, default: []].append(segments.count) }
-                    segments.append(segment)
+                    rawSegments.append((p, q, offset, stepLength, NavigationMath.bearing(p, q)))
                     offset += stepLength
                 }
+                originalIndexToOffset[pointIdx + 1] = offset
             }
-            guard first < segments.count else { return nil }
+            guard !rawSegments.isEmpty else { return nil }
+
+            let legLength = max(1, offset - start)
+            let legDuration = max(0, leg.option.duration)
+            let stepDurations = Self.buildStepTimeProfile(steps: leg.option.steps, legLength: legLength, legDuration: legDuration)
+
+            var cumulativeTime: TimeInterval = 0
+            for raw in rawSegments {
+                let relativeMid = (raw.start - start) + raw.length * 0.5
+                let rate = Self.secondsPerMeter(at: relativeMid, profile: stepDurations, fallback: legDuration / legLength)
+                let segDuration = raw.length * rate
+                let seg = Segment(
+                    a: raw.a, b: raw.b, leg: leg.index,
+                    start: raw.start, length: raw.length, bearing: raw.bearing,
+                    startTime: cumulativeTime, duration: segDuration
+                )
+                let cells = Set([Self.cell(raw.a), Self.cell(raw.b), Self.cell(NavigationMath.interpolate(raw.a, raw.b, 0.5))])
+                for cell in cells { grid[cell, default: []].append(segments.count) }
+                segments.append(seg)
+                cumulativeTime += segDuration
+            }
+
+            // Normalize cumulative segment durations so leg total matches provider duration exactly.
+            if cumulativeTime > 0 && legDuration > 0 {
+                let scale = legDuration / cumulativeTime
+                var scaledTime: TimeInterval = 0
+                for idx in first..<segments.count {
+                    let s = segments[idx]
+                    let d = s.duration * scale
+                    segments[idx] = Segment(
+                        a: s.a, b: s.b, leg: s.leg, start: s.start, length: s.length,
+                        bearing: s.bearing, startTime: scaledTime, duration: d
+                    )
+                    scaledTime += d
+                }
+            }
+
             let range = first..<segments.count
-            let maneuvers = Self.anchor(leg.option.steps, onto: segments, grid: grid, range: range, routeID: route.id,
-                                        legIndex: leg.index, finalLeg: legs.count == route.legs.count - 1)
-            legs.append(Leg(route: leg, from: start, to: offset, segments: range, maneuvers: maneuvers))
+            let maneuvers = Self.anchor(
+                leg.option.steps, onto: segments, grid: grid, range: range,
+                indexOffsets: originalIndexToOffset, routeID: route.id,
+                legIndex: leg.index, finalLeg: legs.count == route.legs.count - 1
+            )
+            legs.append(Leg(route: leg, from: start, to: offset, segments: range, maneuvers: maneuvers, totalTime: legDuration))
         }
 
         guard !legs.isEmpty else { return nil }
         self.segments = segments
         self.legs = legs
         self.grid = grid
+    }
+
+    func remainingTime(in legIndex: Int, from offset: Double) -> TimeInterval {
+        guard legs.indices.contains(legIndex) else { return 0 }
+        let leg = legs[legIndex]
+        if offset <= leg.from { return leg.totalTime }
+        if offset >= leg.to { return 0 }
+        guard let seg = segment(at: offset) else {
+            let fraction = max(0, min(1, (leg.to - offset) / max(1, leg.to - leg.from)))
+            return leg.totalTime * fraction
+        }
+        let segFrac = max(0, min(1, (offset - seg.start) / max(0.01, seg.length)))
+        let elapsed = seg.startTime + seg.duration * segFrac
+        return max(0, leg.totalTime - elapsed)
     }
 
     func match(_ fix: FilteredNavigationFix, leg: Int, previous: NavigationMatch?,
@@ -88,44 +151,101 @@ struct RouteGeometryIndex {
         let radius = max(120, fix.raw.accuracy * 3)
         var candidates = Self.candidateSegments(near: fix.point, radius: radius, grid: grid).filter { range.contains($0) }
         if let previous, range.contains(previous.segment) {
-            let start = max(range.lowerBound, previous.segment - 8)
-            let end = min(range.upperBound, previous.segment + 20)
+            let start = max(range.lowerBound, previous.segment - 10)
+            let end = min(range.upperBound, previous.segment + 24)
             candidates.formUnion(start..<end)
         }
 
-        let course = (fix.speed ?? 0) >= profile.courseSpeed ? fix.course : nil
-        let continuity = max(50, max(0, elapsed) * (max(fix.speed ?? 0, profile.walking ? 3 : 10) + 10) +
-                             fix.raw.accuracy * 2)
+        let moving = !fix.isStationary && (fix.speed ?? 0) >= profile.courseSpeed
+        let course = moving ? fix.course : nil
+        let expectedTravel = max(0, elapsed) * max(fix.speed ?? 0, profile.walking ? 1.5 : profile.cycling ? 5 : 10)
+        let continuity = max(45, expectedTravel + max(0, elapsed) * (profile.walking ? 3 : 8) + fix.raw.accuracy * 2)
+
         var ranked: [(match: NavigationMatch, score: Double)] = []
+        ranked.reserveCapacity(candidates.count)
+
         for index in candidates.sorted() {
             let segment = segments[index]
             let projection = NavigationMath.project(fix.point, from: segment.a, to: segment.b)
             let offset = segment.start + projection.fraction * segment.length
+
+            // True directed heading penalty (0..180 deg). Opposite carriageway / return leg is strongly penalized.
+            let headingDelta: Double?
             let directionalPenalty: Double
             if let course {
-                let difference = abs(NavigationMath.delta(course, segment.bearing))
-                directionalPenalty = min(difference, 180 - difference) * 0.24
+                let diff = abs(NavigationMath.delta(course, segment.bearing))
+                headingDelta = diff
+                if diff <= 35 {
+                    directionalPenalty = diff * 0.18
+                } else if diff <= 85 {
+                    directionalPenalty = 6.3 + (diff - 35) * 0.55
+                } else {
+                    directionalPenalty = 33.8 + (diff - 85) * 1.10
+                }
             } else {
+                headingDelta = nil
                 directionalPenalty = 0
             }
-            let change = previous.map { abs(offset - $0.offset) } ?? abs(offset - legs[leg].from)
-            let gap = max(0, change - continuity)
-            let score = projection.distance + directionalPenalty + gap * (previous == nil ? 0.16 : 1)
-            let match = NavigationMatch(point: NavigationMath.interpolate(segment.a, segment.b, projection.fraction),
-                                        offset: offset, distance: projection.distance, bearing: segment.bearing,
-                                        segment: index, reliable: false)
+
+            // Continuity & forward-progression hysteresis to handle self-crossing & out-and-back routes.
+            let continuityPenalty: Double
+            if let previous {
+                let deltaOffset = offset - previous.offset
+                if deltaOffset < -12 {
+                    // Penalize jumping backwards unless clearly moving that way.
+                    continuityPenalty = min(140, abs(deltaOffset) * 0.45)
+                } else {
+                    let gap = max(0, deltaOffset - continuity)
+                    continuityPenalty = gap * 1.1
+                }
+            } else {
+                let gap = max(0, abs(offset - legs[leg].from) - continuity)
+                continuityPenalty = gap * 0.14
+            }
+
+            let score = projection.distance + directionalPenalty + continuityPenalty
+            let match = NavigationMatch(
+                point: NavigationMath.interpolate(segment.a, segment.b, projection.fraction),
+                offset: offset,
+                distance: projection.distance,
+                bearing: segment.bearing,
+                segment: index,
+                reliable: false,
+                confidence: 0,
+                headingDelta: headingDelta,
+                isContested: false
+            )
             ranked.append((match, score))
         }
+
         guard let best = ranked.min(by: { $0.score < $1.score }) else { return nil }
         let match = best.match
         let contested = ranked.contains {
-            abs($0.match.offset - match.offset) > 85 && $0.score - best.score < max(7, fix.raw.accuracy * 0.33)
+            abs($0.match.offset - match.offset) > 80 &&
+                $0.score - best.score < max(8, fix.raw.accuracy * 0.35)
         }
-        let grounded = match.distance <= max(profile.baseCorridor * 0.77, fix.raw.accuracy * 0.82)
-        let continuous = previous.map { abs(match.offset - $0.offset) <= continuity + 38 } ?? true
-        return NavigationMatch(point: match.point, offset: match.offset, distance: match.distance,
-                               bearing: match.bearing, segment: match.segment,
-                               reliable: grounded && continuous && !contested)
+        let corridorLimit = max(profile.baseCorridor * 0.80, fix.raw.accuracy * 0.85)
+        let grounded = match.distance <= corridorLimit
+        let continuous = previous.map { abs(match.offset - $0.offset) <= continuity + 42 } ?? true
+        let headingAcceptable = match.headingDelta.map { $0 < 105 } ?? true
+
+        // Compute normalized confidence score in 0...1.
+        let distFactor = max(0, min(1, 1 - match.distance / max(1, corridorLimit * 1.5)))
+        let headingFactor = match.headingDelta.map { max(0, min(1, 1 - $0 / 135)) } ?? 0.85
+        let contestFactor = contested ? 0.45 : 1.0
+        let confidence = max(0, min(1, distFactor * headingFactor * contestFactor))
+
+        return NavigationMatch(
+            point: match.point,
+            offset: match.offset,
+            distance: match.distance,
+            bearing: match.bearing,
+            segment: match.segment,
+            reliable: grounded && continuous && !contested && headingAcceptable,
+            confidence: confidence,
+            headingDelta: match.headingDelta,
+            isContested: contested
+        )
     }
 
     func position(at offset: Double) -> GeoPoint? {
@@ -163,6 +283,30 @@ struct RouteGeometryIndex {
         }
     }
 
+    private static func buildStepTimeProfile(steps: [RouteManeuver], legLength: Double, legDuration: TimeInterval) -> [(endOffset: Double, rate: Double)] {
+        var cursor = 0.0
+        var profile: [(Double, Double)] = []
+        let fallbackRate = legDuration / max(1, legLength)
+        for step in steps where step.distance > 1 {
+            let rate: Double
+            if let duration = step.duration, duration > 0 {
+                rate = min(max(duration / step.distance, 0.015), 2.5)
+            } else {
+                rate = fallbackRate
+            }
+            cursor += step.distance
+            profile.append((cursor, rate))
+        }
+        return profile
+    }
+
+    private static func secondsPerMeter(at offset: Double, profile: [(endOffset: Double, rate: Double)], fallback: Double) -> Double {
+        for entry in profile where offset <= entry.endOffset {
+            return entry.rate
+        }
+        return fallback
+    }
+
     private static func candidateSegments(near point: GeoPoint, radius: Double, grid: [Cell: [Int]]) -> Set<Int> {
         let origin = cell(point)
         let xMeters = 333.6 * max(0.01, cos(point.latitude * .pi / 180))
@@ -193,16 +337,23 @@ struct RouteGeometryIndex {
     }
 
     private static func anchor(_ steps: [RouteManeuver], onto segments: [Segment], grid: [Cell: [Int]], range: Range<Int>,
-                               routeID: UUID, legIndex: Int, finalLeg: Bool) -> [NavigationManeuver] {
+                               indexOffsets: [Int: Double], routeID: UUID, legIndex: Int, finalLeg: Bool) -> [NavigationManeuver] {
         let from = segments[range.lowerBound].start
         let to = segments[range.upperBound - 1].end
+
+        // Structured providers (Valhalla / OSRM / Transitous) supply exact maneuver coordinates or shape indices.
+        if steps.contains(where: { $0.structuredKind != nil }) {
+            return anchorStructured(steps, onto: segments, grid: grid, range: range,
+                                    indexOffsets: indexOffsets, from: from, to: to,
+                                    routeID: routeID, legIndex: legIndex, finalLeg: finalLeg)
+        }
+
         var alignments: [StepAlignment] = []
         var cursor = range.lowerBound
         var expected: Double?
         var minimum = from
         for (stepIndex, step) in steps.enumerated() {
             guard let start = step.geometry.first else {
-                // A missing shape cannot establish where the next step begins.
                 expected = nil
                 continue
             }
@@ -264,9 +415,7 @@ struct RouteGeometryIndex {
             let end = resolve(offset: alignment.end, before: alignment.start, after: upper, circle: nextArc)
             return (start, end)
         }
-        // Apple provides a step shape and text. The text may belong to either junction
-        // bounding that shape. Use exclusive evidence from ordinary turns on this leg
-        // to resolve cases where consecutive junctions have the same direction.
+
         let ordinaryTurns: Set<NavigationManeuver.Kind> = [.left, .right, .slightLeft, .slightRight, .sharpLeft, .sharpRight, .uTurn]
         var preference = 0
         for pair in pairs where pair.start.step.source == .appleDirections && pair.end.offset - pair.start.offset > 8 {
@@ -288,10 +437,14 @@ struct RouteGeometryIndex {
                 selected = pair.start
             } else if preference > 0 {
                 selected = pair.end
+            } else if confirmsStart && confirmsEnd {
+                // Both boundaries confirm the same direction: choose start so guidance fires in time.
+                selected = pair.start
+            } else if pair.start.confidence == .providerOnly {
+                selected = pair.start
             } else {
                 selected = pair.start
-                if confirmsStart || pair.start.kind != .unknown || pair.end.kind != .unknown ||
-                    pair.start.confidence == .providerOnly || pair.end.confidence == .providerOnly {
+                if pair.start.kind != .unknown || pair.end.kind != .unknown {
                     selected.kind = .unknown
                     selected.confidence = .conflict
                     selected.exitNumber = nil
@@ -304,6 +457,43 @@ struct RouteGeometryIndex {
             selected.stepStartOffset = pair.start.offset
             selected.stepEndOffset = pair.end.offset
             result.append(selected)
+        }
+        return result
+    }
+
+    private static func anchorStructured(_ steps: [RouteManeuver], onto segments: [Segment], grid: [Cell: [Int]],
+                                         range: Range<Int>, indexOffsets: [Int: Double], from: Double, to: Double,
+                                         routeID: UUID, legIndex: Int, finalLeg: Bool) -> [NavigationManeuver] {
+        var result: [NavigationManeuver] = []
+        var minimum = from
+        for (stepIndex, step) in steps.enumerated() where step.hasInstruction {
+            let resolvedOffset: Double
+            if let shapeIndex = step.shapeIndex, let exact = indexOffsets[shapeIndex] {
+                resolvedOffset = max(minimum, min(to, exact))
+            } else if let anchorPoint = step.maneuverPoint ?? step.geometry.first {
+                let nearby = candidateSegments(near: anchorPoint, radius: 35, grid: grid).filter { range.contains($0) }
+                let best = nearby.compactMap { idx -> (offset: Double, dist: Double)? in
+                    let seg = segments[idx]
+                    let proj = NavigationMath.project(anchorPoint, from: seg.a, to: seg.b)
+                    let off = seg.start + proj.fraction * seg.length
+                    guard off >= minimum - 5 else { return nil }
+                    return (off, proj.distance)
+                }.min(by: { $0.dist < $1.dist })
+                resolvedOffset = max(minimum, min(to, best?.offset ?? minimum))
+            } else {
+                resolvedOffset = minimum
+            }
+            minimum = resolvedOffset
+            let location = point(at: resolvedOffset, in: segments, range: range)
+            let endsLeg = (to - resolvedOffset) < 12 || stepIndex == steps.count - 1
+            var maneuver = ManeuverResolver.resolve(
+                step, routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
+                location: location, offset: resolvedOffset, shape: .init(angle: nil, circle: false),
+                endsLeg: endsLeg, finalLeg: finalLeg
+            )
+            maneuver.stepStartOffset = resolvedOffset
+            maneuver.stepEndOffset = min(to, resolvedOffset + step.distance)
+            result.append(maneuver)
         }
         return result
     }

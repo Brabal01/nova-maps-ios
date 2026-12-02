@@ -44,11 +44,15 @@ final class NavigationSession {
     @ObservationIgnored var distanceUnits: DistanceUnits = .system
 
     private(set) var state: NavigationState = .idle {
-        didSet { if oldValue != state { log.note(state: state, progress: progress) } }
+        didSet { if oldValue != state { log.note(state: state, progress: progress, provider: activeProvider, routeID: routeID) } }
     }
     private(set) var message: NavigationMessage?
     private(set) var mode: RouteMode = .driving
+    private(set) var activeProvider: RoutingProviderKind = .apple
     private(set) var progress: NavigationProgress?
+    private(set) var transitProgress: TransitProgressSnapshot?
+    private(set) var activeRoute: RouteAlternative?
+    private(set) var activityState: NavigationActivityState?
     private(set) var frame: NavigationUpdate?
     private(set) var geometry: RouteGeometryIndex?
     private(set) var routeID = UUID()
@@ -70,6 +74,7 @@ final class NavigationSession {
     @ObservationIgnored private let router: RoutePlanningEngine
     @ObservationIgnored private let parkingProvider = ApplePlaceSearchProvider()
     @ObservationIgnored private var tracker = NavigationTracker(mode: .driving)
+    @ObservationIgnored private var transitTracker: TransitNavigationTracker?
     @ObservationIgnored private var startupFilter = NavigationLocationFilter()
     @ObservationIgnored private var cues = NavigationCuePolicy()
     @ObservationIgnored private var gate = NavigationRequestGate()
@@ -99,7 +104,7 @@ final class NavigationSession {
         self.road = NavigationRoadIntelligence(provider: roadProvider)
         self.store = NavigationSessionStore(defaults: defaults)
         self.location = location ?? NavigationLocationProvider()
-        self.router = RoutePlanningEngine(provider: provider ?? AppleRoutingProvider())
+        self.router = RoutePlanningEngine(provider: provider ?? CompositeRoutingProvider())
         recovery = store.read()
         self.location.onFix = { [weak self] in self?.receive($0) }
         self.location.onAccessChanged = { [weak self] in self?.accessChanged() }
@@ -144,13 +149,24 @@ final class NavigationSession {
     var geometryOffset: Double { progress?.offset ?? 0 }
 
     func begin(_ route: NavigationRoute) {
-        guard route.mode != .cycling, route.waypoints.count >= 2 else { return }
+        guard route.waypoints.count >= 2 else { return }
         prepare(mode: route.mode, guided: true, simulated: false)
         pendingRoute = route
         targets = Array(route.waypoints.dropFirst())
         preferences = route.preferences
+        activeProvider = route.alternative.providerMetadata.provider
+        if route.mode == .transit {
+            install(route.alternative, targets: targets, with: nil)
+        }
         location.start(mode: mode, background: settings.value.background)
         accessChanged()
+    }
+
+    func stepTransitLeg(forward: Bool) {
+        guard mode == .transit, var tracker = transitTracker else { return }
+        if forward { tracker.stepForward() } else { tracker.stepBackward() }
+        transitTracker = tracker
+        transitProgress = tracker.evaluate(at: Date(), location: frame?.position, accuracy: nil)
     }
 
     func beginFreeDrive() {
@@ -251,6 +267,10 @@ final class NavigationSession {
         targets = []
         geometry = nil
         progress = nil
+        transitProgress = nil
+        transitTracker = nil
+        activeRoute = nil
+        activityState = nil
         frame = nil
         pendingRoute = nil
         originalDestination = nil
@@ -394,7 +414,8 @@ final class NavigationSession {
 
         if let progress, validInstructions, !simulated {
             if let prompt = cues.cue(route: routeID, progress: progress, speed: update.speed,
-                                     walking: mode == .walking, mode: settings.value.voice, units: distanceUnits) {
+                                     walking: mode == .walking, mode: settings.value.voice,
+                                     units: distanceUnits, routeMode: mode) {
                 speak(prompt)
             }
             checkParking(progress)
@@ -403,6 +424,11 @@ final class NavigationSession {
                 requestRoute(to: remainingTargets, purpose: .alternative, manual: false)
             }
         }
+        if mode == .transit, var tTracker = transitTracker {
+            transitProgress = tTracker.evaluate(at: now, location: update.position, accuracy: input.accuracy)
+            transitTracker = tTracker
+        }
+        syncActivityState(at: now)
         if mode == .driving, active || (guided && settings.value.background) {
             let alert = road.receive(input, now: now, options: roadOptions, guided: guided)
             if let alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
@@ -437,6 +463,10 @@ final class NavigationSession {
                 message = !simulated && location.approximate ? .approximate : .stale
             }
             voice.stop()
+        }
+        if mode == .transit, var tTracker = transitTracker {
+            transitProgress = tTracker.evaluate(at: now, location: frame?.position, accuracy: nil)
+            transitTracker = tTracker
         }
         if let offer, !offer.isFresh(at: now, current: latestReliable(now: now)?.raw.point) { self.offer = nil }
     }
@@ -513,8 +543,18 @@ final class NavigationSession {
             return
         }
         geometry = index
+        activeRoute = route
+        activeProvider = route.providerMetadata.provider
         self.targets = targets
         tracker = NavigationTracker(mode: mode, index: index, targets: targets, simulated: simulated)
+        if mode == .transit && !route.transitLegs.isEmpty {
+            var tTracker = TransitNavigationTracker(legs: route.transitLegs)
+            transitProgress = tTracker.evaluate(at: Date(), location: seed?.point, accuracy: seed?.accuracy)
+            transitTracker = tTracker
+        } else {
+            transitTracker = nil
+            transitProgress = nil
+        }
         routeID = route.id
         progress = nil
         frame = nil
@@ -535,7 +575,31 @@ final class NavigationSession {
             frame = update
         }
         if let seed { lastFixTime = seed.time }
+        syncActivityState(at: Date())
         persist(force: true)
+    }
+
+    private func syncActivityState(at now: Date) {
+        guard guided, let progress else {
+            activityState = nil
+            return
+        }
+        activityState = NavigationActivityState(
+            routeID: routeID,
+            mode: mode,
+            state: state,
+            maneuverKind: progress.current?.kind ?? .unknown,
+            instruction: progress.current?.presentationInstruction ?? "",
+            roadName: progress.current?.roadName,
+            maneuverDistanceMeters: progress.maneuverDistance,
+            remainingDistanceMeters: progress.remainingDistance,
+            remainingTimeSeconds: progress.remainingTime,
+            eta: progress.eta,
+            provider: activeProvider,
+            offRouteState: progress.offRouteState,
+            isReliable: progress.reliable,
+            updatedAt: now
+        )
     }
 
     private func accessChanged() {
@@ -707,16 +771,19 @@ private extension NavigationSession {
         let previousIdentity = targetIdentity(remainingTargets)
         let activeGeometry = geometry
         let activeOffset = geometryOffset
+        let currentHeading = latestReliable(now: now)?.course
+        let currentSpeed = latestReliable(now: now)?.speed ?? 0
         routeTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let plan = try await self.router.calculate(draft, now: now)
+                let plan = try await self.router.calculate(draft, now: now, heading: currentHeading)
                 guard self.generation == token, !Task.isCancelled,
                       self.targetIdentity(self.remainingTargets) == previousIdentity else { return }
                 self.routeTask = nil
                 self.gate.completed(at: Date(), failure: false)
+                let maxDrift = purpose.isAlternative ? 140.0 : max(250.0, currentSpeed * 12.0)
                 guard let fix = self.latestReliable()?.raw,
-                      fix.point.distance(to: origin) <= (purpose.isAlternative ? 110 : 210) else {
+                      fix.point.distance(to: origin) <= maxDrift else {
                     if !purpose.isAlternative { self.routeFailed(.stale, purpose: purpose) }
                     return
                 }

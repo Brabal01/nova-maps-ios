@@ -12,18 +12,86 @@ struct NavigationFix: Equatable, Sendable {
     let simulated: Bool
 }
 
-struct NavigationProfile {
-    let walking: Bool
+struct NavigationProfile: Equatable, Sendable {
+    let mode: RouteMode
+    var walking: Bool { mode == .walking }
+    var cycling: Bool { mode == .cycling }
+    var transit: Bool { mode == .transit }
+    var driving: Bool { mode == .driving }
 
-    init(mode: RouteMode) { walking = mode == .walking }
+    init(mode: RouteMode) { self.mode = mode }
 
-    var maxAccuracy: Double { walking ? 37 : 45 }
-    var eventAccuracy: Double { walking ? 18 : 26 }
-    var staleAfter: TimeInterval { walking ? 14 : 12 }
-    var courseSpeed: Double { walking ? 0.9 : 2.8 }
-    var maxSpeed: Double { walking ? 7 : 67 }
-    var baseCorridor: Double { walking ? 15 : 24 }
-    var arrivalRadius: Double { walking ? 22 : 34 }
+    var maxAccuracy: Double {
+        switch mode {
+        case .walking: 37
+        case .cycling: 42
+        case .driving: 45
+        case .transit: 80
+        }
+    }
+
+    var eventAccuracy: Double {
+        switch mode {
+        case .walking: 18
+        case .cycling: 22
+        case .driving: 26
+        case .transit: 45
+        }
+    }
+
+    var staleAfter: TimeInterval {
+        switch mode {
+        case .walking: 14
+        case .cycling: 13
+        case .driving: 12
+        case .transit: 25
+        }
+    }
+
+    var courseSpeed: Double {
+        switch mode {
+        case .walking: 0.9
+        case .cycling: 1.8
+        case .driving: 2.8
+        case .transit: 2.2
+        }
+    }
+
+    var stationarySpeed: Double {
+        switch mode {
+        case .walking: 0.35
+        case .cycling: 0.65
+        case .driving: 0.85
+        case .transit: 0.5
+        }
+    }
+
+    var maxSpeed: Double {
+        switch mode {
+        case .walking: 7
+        case .cycling: 22
+        case .driving: 67
+        case .transit: 90
+        }
+    }
+
+    var baseCorridor: Double {
+        switch mode {
+        case .walking: 15
+        case .cycling: 20
+        case .driving: 24
+        case .transit: 60
+        }
+    }
+
+    var arrivalRadius: Double {
+        switch mode {
+        case .walking: 22
+        case .cycling: 28
+        case .driving: 34
+        case .transit: 55
+        }
+    }
 }
 
 enum NavigationMath {
@@ -62,6 +130,15 @@ enum NavigationMath {
         let fraction = length > 0 ? min(1, max(0, -(x * dx + y * dy) / length)) : 0
         return (fraction, hypot(x + dx * fraction, y + dy * fraction))
     }
+
+    static func offset(_ origin: GeoPoint, bearingDegrees: Double, meters: Double) -> GeoPoint {
+        guard meters.isFinite, meters > 0 else { return origin }
+        let rad = bearingDegrees * .pi / 180
+        let lonScale = max(0.01, cos(origin.latitude * .pi / 180))
+        let lat = origin.latitude + cos(rad) * meters / 111_195
+        let lon = delta(0, origin.longitude + sin(rad) * meters / (111_195 * lonScale))
+        return GeoPoint(latitude: lat, longitude: lon) ?? origin
+    }
 }
 
 struct FilteredNavigationFix: Equatable, Sendable {
@@ -69,10 +146,13 @@ struct FilteredNavigationFix: Equatable, Sendable {
     let point: GeoPoint
     let speed: Double?
     let course: Double?
+    var isStationary: Bool = false
+    var isEstimated: Bool = false
 }
 
 struct NavigationLocationFilter {
     private(set) var last: FilteredNavigationFix?
+    private(set) var history: [FilteredNavigationFix] = []
 
     mutating func accept(_ fix: NavigationFix, now: Date, profile: NavigationProfile,
                          simulation: Bool) -> FilteredNavigationFix? {
@@ -82,7 +162,7 @@ struct NavigationLocationFilter {
 
         let speed = fix.speed.flatMap { value -> Double? in
             guard value.isFinite, (0...profile.maxSpeed).contains(value) else { return nil }
-            if let error = fix.speedAccuracy, !error.isFinite || error < 0 || error > (profile.walking ? 2 : 5) { return nil }
+            if let error = fix.speedAccuracy, !error.isFinite || error < 0 || error > (profile.walking ? 2.5 : 5) { return nil }
             return value
         }
         let course = fix.course.flatMap { value -> Double? in
@@ -93,26 +173,48 @@ struct NavigationLocationFilter {
 
         var point = fix.point
         var smoothedSpeed = speed
+        var stationary = (speed ?? 0) < profile.stationarySpeed
         if let last {
             let elapsed = fix.time.timeIntervalSince(last.raw.time)
             guard elapsed > 0 else { return nil }
             if elapsed <= profile.staleAfter {
                 let separation = last.raw.point.distance(to: fix.point)
                 let expectedSpeed = max(last.speed ?? 0, speed ?? 0)
-                let margin = fix.accuracy + last.raw.accuracy + (profile.walking ? 9 : 28)
-                let credible = min(profile.maxSpeed, max(profile.walking ? 4 : 18, expectedSpeed + 10))
+                let margin = fix.accuracy + last.raw.accuracy + (profile.walking ? 9 : profile.cycling ? 16 : 28)
+                let credible = min(profile.maxSpeed, max(profile.walking ? 4 : profile.cycling ? 10 : 18, expectedSpeed + 10))
                 guard separation <= credible * elapsed + margin else { return nil }
-                let moving = (speed ?? 0) >= (profile.walking ? 0.45 : 1.0)
-                let weight = moving ? (fix.accuracy <= 14 ? 0.88 : 0.68) : 0.42
+
+                let moving = (speed ?? 0) >= profile.stationarySpeed && separation >= (profile.walking ? 0.4 : 0.8)
+                stationary = !moving
+                let weight: Double
+                if moving {
+                    weight = fix.accuracy <= 12 ? 0.88 : fix.accuracy <= 22 ? 0.72 : 0.52
+                } else {
+                    // Damp GPS drift strongly while standing still.
+                    weight = separation < max(4, fix.accuracy * 0.45) ? 0.18 : 0.42
+                }
                 point = NavigationMath.interpolate(last.point, fix.point, weight)
                 if let speed, let previous = last.speed {
                     smoothedSpeed = speed <= 0.35 ? 0 : previous * 0.33 + speed * 0.67
                 }
             }
         }
-        let filtered = FilteredNavigationFix(raw: fix, point: point, speed: smoothedSpeed, course: course)
+        let filtered = FilteredNavigationFix(raw: fix, point: point, speed: smoothedSpeed,
+                                             course: course, isStationary: stationary, isEstimated: false)
         last = filtered
+        history.append(filtered)
+        if history.count > 8 { history.removeFirst(history.count - 8) }
         return filtered
+    }
+
+    func estimatedPosition(at time: Date, profile: NavigationProfile) -> GeoPoint? {
+        guard let last, !last.isStationary, let speed = last.speed, speed >= profile.courseSpeed,
+              let course = last.course else { return nil }
+        let elapsed = time.timeIntervalSince(last.raw.time)
+        // Brief dead-reckoning for tunnel dropouts, capped at 5 seconds.
+        guard elapsed > 0.5, elapsed <= 5.0 else { return nil }
+        let distance = min(150, speed * elapsed)
+        return NavigationMath.offset(last.point, bearingDegrees: course, meters: distance)
     }
 
     func isStale(at time: Date, profile: NavigationProfile) -> Bool {
@@ -125,19 +227,35 @@ struct NavigationHeading {
     private(set) var value: Double?
 
     mutating func resolve(_ fix: FilteredNavigationFix, matchedBearing: Double?, profile: NavigationProfile) -> Double {
-        let moving = (fix.speed ?? 0) >= profile.courseSpeed
+        let moving = !fix.isStationary && (fix.speed ?? 0) >= profile.courseSpeed
         let compass = fix.raw.compass.flatMap { (0..<360).contains($0) ? $0 : nil }
         let target: Double?
         if moving, let course = fix.course {
             target = course
         } else if profile.walking {
+            // While walking slowly, use compass with smoothing to avoid jitter.
             target = compass ?? value ?? matchedBearing
         } else {
+            // Stationary in car/bike: hold last reliable heading so arrow never spins randomly.
             target = value ?? matchedBearing ?? (moving ? compass : nil)
         }
         if let target {
-            let fraction = moving ? 0.60 : 0.34
-            value = value.map { NavigationMath.angle($0 + NavigationMath.delta($0, target) * fraction) } ?? target
+            let fraction: Double
+            if moving {
+                fraction = 0.62
+            } else if profile.walking {
+                fraction = 0.25
+            } else {
+                fraction = 0.15
+            }
+            if let existing = value {
+                let diff = NavigationMath.delta(existing, target)
+                // Ignore tiny stationary compass jitter below 4 degrees.
+                if !moving && abs(diff) < 4 { return existing }
+                value = NavigationMath.angle(existing + diff * fraction)
+            } else {
+                value = target
+            }
         }
         return value ?? 0
     }

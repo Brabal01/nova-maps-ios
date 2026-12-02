@@ -3,7 +3,7 @@ import Foundation
 struct NavigationManeuver: Equatable, Sendable {
     enum Kind: String, Hashable, Sendable {
         case unknown, straight, left, right, slightLeft, slightRight, sharpLeft, sharpRight
-        case fork, merge, exit, uTurn, roundabout, waypoint, destination
+        case keepLeft, keepRight, fork, merge, rampOn, exit, uTurn, roundabout, ferry, waypoint, destination
 
         var symbol: String {
             switch self {
@@ -11,15 +11,27 @@ struct NavigationManeuver: Equatable, Sendable {
             case .straight: "arrow.up"
             case .left, .sharpLeft: "arrow.turn.up.left"
             case .right, .sharpRight: "arrow.turn.up.right"
-            case .slightLeft: "arrow.up.left"
-            case .slightRight: "arrow.up.right"
+            case .slightLeft, .keepLeft: "arrow.up.left"
+            case .slightRight, .keepRight: "arrow.up.right"
             case .fork: "arrow.triangle.branch"
             case .merge: "arrow.merge"
-            case .exit: "arrow.up.square"
+            case .rampOn: "arrow.up.right.square"
+            case .exit: "arrow.up.right.square"
             case .uTurn: "arrow.uturn.down"
             case .roundabout: "arrow.triangle.2.circlepath"
+            case .ferry: "ferry.fill"
             case .waypoint: "flag"
             case .destination: "flag.checkered"
+            }
+        }
+
+        var isTurn: Bool {
+            switch self {
+            case .left, .right, .slightLeft, .slightRight, .sharpLeft, .sharpRight,
+                 .uTurn, .roundabout, .exit, .rampOn, .keepLeft, .keepRight, .fork, .merge:
+                return true
+            default:
+                return false
             }
         }
     }
@@ -35,6 +47,10 @@ struct NavigationManeuver: Equatable, Sendable {
     var kind: Kind
     var confidence: Confidence
     var exitNumber: Int?
+    var roadName: String?
+    var roadRef: String?
+    var signpost: RouteSignpost?
+    var lanes: LaneGuidance?
     var stepStartOffset: Double?
     var stepEndOffset: Double?
 
@@ -53,43 +69,70 @@ enum ManeuverResolver {
     static func resolve(_ step: RouteManeuver, routeID: UUID, legIndex: Int, stepIndex: Int,
                         location: GeoPoint, offset: Double, shape: Shape, endsLeg: Bool,
                         finalLeg: Bool) -> NavigationManeuver {
-        let text = step.presentationInstruction.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        // Structured providers (Valhalla, OSRM, Transitous) supply explicit maneuver kinds.
+        if let structured = step.structuredKind {
+            let mapped = mapStructured(structured, endsLeg: endsLeg, finalLeg: finalLeg)
+            let exit = step.exitNumber ?? (mapped == .roundabout ? exitNumber(normalized(step.presentationInstruction)) : nil)
+            return NavigationManeuver(
+                routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
+                step: step, location: location, offset: offset,
+                kind: mapped, confidence: .confirmed, exitNumber: exit,
+                roadName: step.roadName ?? extractRoadName(from: step.presentationInstruction),
+                roadRef: step.roadRef ?? step.signpost?.roadNumbers.first,
+                signpost: step.signpost, lanes: step.lanes
+            )
+        }
+
+        let text = normalized(step.presentationInstruction)
         let tokens = text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         let words = tokens.joined(separator: " ")
         let angle = shape.angle
         var kind = NavigationManeuver.Kind.unknown
         var confidence = NavigationManeuver.Confidence.unknown
         var exit: Int?
-        if endsLeg, matches(words, #"^(you (have )?arrived|arrive at|destination (is|will be)|dorazili jste|dojeli jste|cil (je|bude)|prijezd do)\b"#) {
+
+        if endsLeg, matches(words, #"^(you (have )?arrived|arrive at|destination (is|will be)|dorazili jste|dojeli jste|cil (je|bude)|prijezd do|jste v cili)\b"#) {
             kind = finalLeg ? .destination : .waypoint
             confidence = .providerOnly
-        } else if matches(words, #"^(at (the |a )?roundabout|enter (the |a )?roundabout|take (the )?(roundabout|[0-9]+(st|nd|rd|th)? exit (at|from) the roundabout)|na kruhovem objezdu|vjedte na kruhovy objezd|vyjedte z kruhoveho objezdu|na rondelu)\b"#) {
+        } else if matches(words, #"^(at (the |a )?roundabout|enter (the |a )?roundabout|take (the )?(roundabout|[0-9]+(st|nd|rd|th)? exit (at|from) the roundabout)|na kruhovem objezdu|vjedte na kruhovy objezd|vyjedte z kruhoveho objezdu|na rondelu|kruhovy objezd)\b"#) {
             if shape.circle {
                 kind = .roundabout
                 confidence = .confirmed
                 exit = exitNumber(text)
             } else {
-                // The original provider text stays visible while geometry cannot support its interpretation.
                 confidence = angle == nil ? .providerOnly : .conflict
             }
-        } else if matches(words, #"^(make (a )?u turn|turn around|otocte se|provedte otocku)\b"#) {
+        } else if matches(words, #"^(make (a )?u turn|turn around|otocte se|provedte otocku|otocka)\b"#) {
             confidence = angle.map { abs($0) >= 145 ? .confirmed : .conflict } ?? .providerOnly
             if confidence == .confirmed { kind = .uTurn }
         } else if matches(words, #"^(take (the )?(left |right )?exit|exit (onto|toward|the)|pouzijte sjezd|sjedte|sjezd)\b"#) {
             kind = .exit
             confidence = .providerOnly
+        } else if matches(words, #"^(take (the )?ramp|najedte|pouzijte najezd|najezd)\b"#) {
+            kind = .rampOn
+            confidence = .providerOnly
         } else if matches(words, #"^(merge|join (the|onto)|pripojte se|zaradte se)\b"#) {
             kind = .merge
             confidence = .providerOnly
-        } else if matches(words, #"^(at the fork|keep (left|right)|stay (left|right)|drzte se (vlevo|vpravo)|na rozvetveni)\b"#) {
-            kind = .fork
+        } else if matches(words, #"^(at the fork|keep (left|right)|stay (left|right)|drzte se (vlevo|vpravo|doleva|doprava)|na rozvetveni)\b"#) {
+            if words.contains("left") || words.contains("vlevo") || words.contains("doleva") {
+                kind = .keepLeft
+            } else if words.contains("right") || words.contains("vpravo") || words.contains("doprava") {
+                kind = .keepRight
+            } else {
+                kind = .fork
+            }
             confidence = .providerOnly
-        } else if matches(words, #"^(go straight|continue straight|projedte rovne|pokracujte rovne|jedte rovne)\b"#) {
-            confidence = angle.map { abs($0) <= 23 ? .confirmed : .conflict } ?? .providerOnly
-            if confidence == .confirmed { kind = .straight }
-        } else if matches(words, #"^(turn|bear|take a (sharp|slight)|odbocte|zahnete|mirne odbocte|ostre odbocte)\b"#) {
-            // Look at the verb phrase only. Street names and directional destinations are not cues.
-            let command = tokens.prefix(5).prefix { !["onto", "on", "at", "toward", "na", "do", "smerem", "u"].contains($0) }
+        } else if matches(words, #"^(go straight|continue straight|continue|proceed|head|projedte rovne|pokracujte|jedte)\b"#) {
+            if let angle {
+                confidence = abs(angle) <= 28 ? .confirmed : .conflict
+                if confidence == .confirmed { kind = .straight }
+            } else {
+                kind = .straight
+                confidence = .providerOnly
+            }
+        } else if matches(words, #"^(turn|bear|take a (sharp|slight)|odbocte|zahnete|mirne odbocte|ostre odbocte|mirne|ostre)\b"#) {
+            let command = tokens.prefix(6).prefix { !["onto", "on", "at", "toward", "na", "do", "smerem", "u"].contains($0) }
             let left = command.contains("left") || command.contains("vlevo") || command.contains("doleva")
             let right = command.contains("right") || command.contains("vpravo") || command.contains("doprava")
             if left != right {
@@ -106,30 +149,81 @@ enum ManeuverResolver {
                         else if slight { kind = left ? .slightLeft : .slightRight }
                         else { kind = left ? .left : .right }
                     }
+                } else if confidence == .providerOnly {
+                    kind = left ? .left : .right
                 }
             }
         }
-        return NavigationManeuver(routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
-                                  step: step, location: location, offset: offset, kind: kind,
-                                  confidence: confidence, exitNumber: exit)
+
+        return NavigationManeuver(
+            routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
+            step: step, location: location, offset: offset,
+            kind: kind, confidence: confidence, exitNumber: exit,
+            roadName: step.roadName ?? extractRoadName(from: step.presentationInstruction),
+            roadRef: step.roadRef ?? step.signpost?.roadNumbers.first,
+            signpost: step.signpost, lanes: step.lanes
+        )
+    }
+
+    private static func mapStructured(_ kind: StructuredManeuverKind, endsLeg: Bool, finalLeg: Bool) -> NavigationManeuver.Kind {
+        switch kind {
+        case .depart, .straight: .straight
+        case .left: .left
+        case .right: .right
+        case .slightLeft: .slightLeft
+        case .slightRight: .slightRight
+        case .sharpLeft: .sharpLeft
+        case .sharpRight: .sharpRight
+        case .keepLeft: .keepLeft
+        case .keepRight: .keepRight
+        case .merge: .merge
+        case .rampOn: .rampOn
+        case .rampOff, .exit: .exit
+        case .uTurn: .uTurn
+        case .roundaboutEnter, .roundaboutExit: .roundabout
+        case .ferry: .ferry
+        case .waypoint: .waypoint
+        case .destination: endsLeg ? (finalLeg ? .destination : .waypoint) : .destination
+        }
+    }
+
+    private static func normalized(_ raw: String) -> String {
+        raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
 
     private static func matches(_ text: String, _ pattern: String) -> Bool {
         text.range(of: pattern, options: .regularExpression) != nil
     }
 
+    static func extractRoadName(from instruction: String) -> String? {
+        let patterns = [
+            #"(?:onto|on|toward)\s+([^.,;]+)"#,
+            #"(?:na ulici|na silnici|na|do ulice|do|směrem na)\s+([^.,;]+)"#,
+            #"—\s*([^.,;]+)"#
+        ]
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+               let match = regex.firstMatch(in: instruction, range: NSRange(instruction.startIndex..., in: instruction)),
+               let range = Range(match.range(at: 1), in: instruction) {
+                let candidate = instruction[range].trimmingCharacters(in: .whitespacesAndNewlines)
+                if candidate.count >= 2 && candidate.count <= 60 { return candidate }
+            }
+        }
+        return nil
+    }
+
     private static func exitNumber(_ text: String) -> Int? {
-        let pattern = #"(?<![\d.,])([1-9][0-9]?)(?:st|nd|rd|th|\.)?\s+(exit|vyjezd(?:em)?)\b|\b(exit|vyjezd)\s+(?:number |cislo )?([1-9][0-9]?)(?!(?:\d|[.,]\d))\b"#
+        let pattern = #"(?<![\d.,])([1-9][0-9]?)(?:st|nd|rd|th|\.)?\s+(exit|vyjezd(?:em|u)?)\b|\b(exit|vyjezd)\s+(?:number |cislo )?([1-9][0-9]?)(?!(?:\d|[.,]\d))\b"#
         if let regex = try? NSRegularExpression(pattern: pattern),
            let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) {
             for group in [1, 4] {
                 if let range = Range(match.range(at: group), in: text) { return Int(text[range]) }
             }
         }
-        let ordinals = [["first", "prvni(?:m)?"], ["second", "druhy(?:m)?"], ["third", "treti(?:m)?"],
-                        ["fourth", "ctvrty(?:m)?"], ["fifth", "paty(?:m)?"]]
+        let ordinals = [["first", "prvni(?:m|ho)?"], ["second", "druhy(?:m|ho)?"], ["third", "treti(?:m|ho)?"],
+                        ["fourth", "ctvrty(?:m|ho)?"], ["fifth", "paty(?:m|ho)?"]]
         for (index, pair) in ordinals.enumerated() {
-            if matches(text, "\\b(\(pair[0]) exit|\(pair[1]) vyjezd(?:em)?)\\b") { return index + 1 }
+            if matches(text, "\\b(\(pair[0]) exit|\(pair[1]) vyjezd(?:em|u)?)\\b") { return index + 1 }
         }
         return nil
     }
