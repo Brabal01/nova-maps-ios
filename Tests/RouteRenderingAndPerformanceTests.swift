@@ -150,7 +150,8 @@ final class RouteRenderingAndPerformanceTests: XCTestCase {
         let step = RouteManeuver(instruction: "Continue straight", notice: nil, distance: 8_000, geometry: geometry)
         let option = LegOption(name: "Perf Route", distance: 8_000, duration: 480, geometry: geometry,
                                steps: [step], notices: [], tolls: .absent, highways: .absent)
-        let leg = RouteLeg(index: 0, option: option, arrival: Date().addingTimeInterval(480))
+        let now = Date()
+        let leg = RouteLeg(index: 0, option: option, departure: now, arrival: now.addingTimeInterval(480))
         let alternative = RouteAlternative(legs: [leg])
         guard let index = RouteGeometryIndex(alternative) else {
             return XCTFail("Failed to build RouteGeometryIndex")
@@ -162,13 +163,14 @@ final class RouteRenderingAndPerformanceTests: XCTestCase {
         map.delegate = delegate
         let routeID = UUID()
         let traveledID = UUID()
-        let profile = NavigationProfile.driving
+        let profile = NavigationProfile(mode: .driving)
 
         measure(metrics: [XCTClockMetric(), XCTMemoryMetric()]) {
             var previous: NavigationMatch?
             for tick in 0..<120 {
                 let samplePoint = geometry[min(geometry.count - 1, tick)]
-                let raw = NavigationFix(point: samplePoint, accuracy: 6, speed: 13.8, course: 42, timestamp: Date())
+                let raw = NavigationFix(point: samplePoint, time: now.addingTimeInterval(Double(tick)),
+                                        accuracy: 6, speed: 13.8, course: 42, simulated: true)
                 let fix = FilteredNavigationFix(raw: raw, point: samplePoint, speed: 13.8, course: 42, isStationary: false)
                 previous = index.match(fix, leg: 0, previous: previous, elapsed: 1.0, profile: profile)
                 if tick % 10 == 0 {
