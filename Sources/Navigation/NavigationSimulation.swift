@@ -69,6 +69,9 @@ final class NavigationSimulation {
     }
 
     static func fixture(mode: RouteMode = .driving, now: Date = Date()) -> NavigationRoute {
+        if mode == .driving, ProcessInfo.processInfo.arguments.contains("--ui-test-guidance-41") {
+            return accuracyFixture(now: now)
+        }
         let coordinates = [(49.591, 17.247), (49.592, 17.249), (49.594, 17.249),
                            (49.594, 17.2525), (49.596, 17.253)]
         let points = coordinates.compactMap { GeoPoint(latitude: $0.0, longitude: $0.1) }
@@ -82,6 +85,23 @@ final class NavigationSimulation {
         let b = leg(last, index: 1, start: a.arrival, pace: pace)
         return NavigationRoute(alternative: RouteAlternative(legs: [a, b]), waypoints: [start, stop, end],
                                mode: mode, preferences: RoutePreferences(), calculatedAt: now, schedule: .now)
+    }
+
+    private static func accuracyFixture(now: Date) -> NavigationRoute {
+        let coordinates = [(49.591, 17.247), (49.591, 17.24825), (49.59048, 17.24825), (49.59048, 17.2505)]
+        let points = coordinates.compactMap { GeoPoint(latitude: $0.0, longitude: $0.1) }
+        let steps = [
+            RouteManeuver(instruction: String(localized: "Turn right onto the next street."), notice: nil,
+                          distance: 58, geometry: Array(points[1...2])),
+            RouteManeuver(instruction: String(localized: "Turn left onto the next street."), notice: nil,
+                          distance: 162, geometry: Array(points[2...3]))
+        ]
+        let option = LegOption(name: "", distance: 310, duration: 85, geometry: points, steps: steps,
+                               notices: [], tolls: .unavailable, highways: .unavailable)
+        let route = RouteAlternative(legs: [.init(index: 0, option: option, departure: now,
+                                                  arrival: now.addingTimeInterval(85))])
+        return NavigationRoute(alternative: route, waypoints: [.coordinate(points[0]), .coordinate(points[3])],
+                               mode: .driving, preferences: RoutePreferences(), calculatedAt: now, schedule: .now)
     }
 
     private static func leg(_ points: [GeoPoint], index: Int, start: Date, pace: Double) -> RouteLeg {

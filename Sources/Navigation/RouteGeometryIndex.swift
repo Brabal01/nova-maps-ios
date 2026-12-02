@@ -26,12 +26,7 @@ struct RouteGeometryIndex {
         let from: Double
         let to: Double
         let segments: Range<Int>
-        let maneuvers: [Maneuver]
-    }
-
-    struct Maneuver {
-        let step: RouteManeuver
-        let at: Double
+        let maneuvers: [NavigationManeuver]
     }
 
     private struct Cell: Hashable {
@@ -75,7 +70,8 @@ struct RouteGeometryIndex {
             }
             guard first < segments.count else { return nil }
             let range = first..<segments.count
-            let maneuvers = Self.anchor(leg.option.steps, onto: segments, range: range)
+            let maneuvers = Self.anchor(leg.option.steps, onto: segments, range: range, routeID: route.id,
+                                        legIndex: leg.index, finalLeg: legs.count == route.legs.count - 1)
             legs.append(Leg(route: leg, from: start, to: offset, segments: range, maneuvers: maneuvers))
         }
 
@@ -184,31 +180,98 @@ struct RouteGeometryIndex {
         return Cell(latitude: latitude, longitude: longitude)
     }
 
-    private static func anchor(_ steps: [RouteManeuver], onto segments: [Segment],
-                               range: Range<Int>) -> [Maneuver] {
-        var result: [Maneuver] = []
+    private static func anchor(_ steps: [RouteManeuver], onto segments: [Segment], range: Range<Int>,
+                               routeID: UUID, legIndex: Int, finalLeg: Bool) -> [NavigationManeuver] {
+        let from = segments[range.lowerBound].start
+        let to = segments[range.upperBound - 1].end
+        var result: [NavigationManeuver] = []
         var cursor = range.lowerBound
-        var offset = segments[cursor].start
-        for step in steps {
-            guard !step.instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  let point = step.geometry.first else { continue }
-            var best: (index: Int, distance: Double, offset: Double)?
+        var expected: Double?
+        var minimum = from
+        for (stepIndex, step) in steps.enumerated() {
+            guard let start = step.geometry.first else {
+                // A missing shape cannot establish where the next step begins.
+                expected = nil
+                continue
+            }
+            var shapeLength = 0.0
+            var distances = [0.0]
+            for (a, b) in zip(step.geometry, step.geometry.dropFirst()) {
+                shapeLength += a.distance(to: b)
+                distances.append(shapeLength)
+            }
+            let sampleIndices = Set([step.geometry.count / 3, step.geometry.count * 2 / 3, step.geometry.count - 1])
+                .filter { $0 > 0 }.sorted()
+            var candidates: [(offset: Double, score: Double, segment: Int)] = []
             for index in cursor..<range.upperBound {
                 let segment = segments[index]
-                let projection = NavigationMath.project(point, from: segment.a, to: segment.b)
-                let target = segment.start + segment.length * projection.fraction
-                guard target >= offset - 2 else { continue }
-                if best == nil || projection.distance + 1.5 < (best?.distance ?? .infinity) {
-                    best = (index, projection.distance, target)
+                let projection = NavigationMath.project(start, from: segment.a, to: segment.b)
+                let offset = segment.start + projection.fraction * segment.length
+                guard projection.distance <= 22, offset >= minimum - 3, offset + shapeLength <= to + 22 else { continue }
+                let errors = sampleIndices.map { sampleIndex in
+                    point(at: offset + distances[sampleIndex], in: segments, range: range)
+                        .distance(to: step.geometry[sampleIndex])
                 }
-                if projection.distance < 2 { break }
+                guard (errors.max() ?? 0) <= 23 else { continue }
+                let continuity = expected.map { min(abs(offset - $0), 250) * 0.12 } ?? 0
+                let score = projection.distance + (errors.reduce(0, +) / Double(max(1, errors.count))) + continuity
+                candidates.append((offset, score, index))
             }
-            guard let best, best.distance <= 50 else { continue }
-            if let previous = result.last, abs(previous.at - best.offset) < 3 { continue }
-            offset = max(offset, best.offset)
-            cursor = best.index
-            result.append(Maneuver(step: step, at: offset))
+            guard let best = candidates.min(by: { $0.score < $1.score }),
+                  !candidates.contains(where: { abs($0.offset - best.offset) > 18 && $0.score < best.score + 5 }) else {
+                expected = nil
+                continue
+            }
+            let offset = max(minimum, best.offset)
+            minimum = offset
+            cursor = best.segment
+            expected = min(to, offset + shapeLength)
+            guard step.hasInstruction else { continue }
+            if let previous = result.last, abs(previous.offset - offset) < 1, previous.instruction == step.instruction { continue }
+            // A step instruction describes how to enter/follow its path. Compare the approach
+            // and departure over several meters on each side, without sampling a later turn.
+            let approachWindow = min(24, offset - from, result.last.map { (offset - $0.offset) * 0.6 } ?? 24)
+            let departureWindow = min(24, to - offset, shapeLength * 0.8)
+            var angle: Double?
+            if approachWindow >= 7, departureWindow >= 7 {
+                let before = point(at: offset - approachWindow, in: segments, range: range)
+                let nearBefore = point(at: offset - 2, in: segments, range: range)
+                let nearAfter = point(at: offset + 2, in: segments, range: range)
+                let after = point(at: offset + departureWindow, in: segments, range: range)
+                if before.distance(to: nearBefore) >= 4, nearAfter.distance(to: after) >= 4 {
+                    angle = NavigationMath.delta(NavigationMath.bearing(before, nearBefore), NavigationMath.bearing(nearAfter, after))
+                }
+            }
+            let shape = ManeuverResolver.Shape(angle: angle, circle: hasCircularArc(step.geometry, distances: distances))
+            let location = point(at: offset, in: segments, range: range)
+            result.append(ManeuverResolver.resolve(step, routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
+                                                   location: location, offset: offset, shape: shape,
+                                                   endsLeg: to - offset < 9, finalLeg: finalLeg))
         }
         return result
+    }
+
+    private static func hasCircularArc(_ shape: [GeoPoint], distances: [Double]) -> Bool {
+        let indices = distances.indices.filter { distances[$0] <= 105 }
+        let points = indices.map { shape[$0] }
+        let bearings = zip(points, points.dropFirst()).compactMap { a, b in
+            a.distance(to: b) >= 2 ? NavigationMath.bearing(a, b) : nil
+        }
+        let bends = zip(bearings, bearings.dropFirst()).map { NavigationMath.delta($0, $1) }
+        let clockwise = bends.filter { (10...85).contains($0) }
+        let counterclockwise = bends.filter { (-85 ... -10).contains($0) }
+        return (clockwise.count >= 3 && clockwise.reduce(0, +) >= 105) ||
+            (counterclockwise.count >= 3 && counterclockwise.reduce(0, +) <= -105)
+    }
+
+    private static func point(at offset: Double, in segments: [Segment], range: Range<Int>) -> GeoPoint {
+        var low = range.lowerBound
+        var high = range.upperBound - 1
+        while low < high {
+            let middle = (low + high) / 2
+            if segments[middle].end < offset { low = middle + 1 } else { high = middle }
+        }
+        let segment = segments[low]
+        return NavigationMath.interpolate(segment.a, segment.b, (offset - segment.start) / segment.length)
     }
 }

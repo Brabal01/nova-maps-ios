@@ -55,6 +55,10 @@ enum DistanceUnits: String, CaseIterable {
         }
     }
 
+    func navigationDistance(meters: Double, locale: Locale) -> String {
+        NavigationValueFormatter.distance(meters, units: self, locale: locale)
+    }
+
     func format(meters: Double, locale: Locale) -> String {
         let formatter = MeasurementFormatter()
         formatter.locale = locale

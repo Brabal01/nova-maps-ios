@@ -143,12 +143,17 @@ struct LaneGuidance: Equatable, Sendable {
 }
 
 struct RouteManeuver: Identifiable, Equatable, Sendable {
+    enum Source: String, Sendable { case appleDirections, fixture }
+
     let id = UUID()
     let instruction: String
     let notice: String?
     let distance: Double
     let geometry: [GeoPoint]
     var lanes: LaneGuidance?
+    var source: Source = .fixture
+
+    var hasInstruction: Bool { !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 struct LegOption: Equatable, Sendable {

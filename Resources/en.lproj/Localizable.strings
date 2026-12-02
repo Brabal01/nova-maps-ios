@@ -397,3 +397,11 @@
 
 "Show mapped camera markers" = "Show mapped camera markers";
 "Show estimated average speed" = "Show estimated average speed";
+"Navigation diagnostics" = "Navigation diagnostics";
+"Record guidance diagnostics" = "Record guidance diagnostics";
+"The report stays on this device until you export it. It contains technical events and GPS quality categories." = "The report stays on this device until you export it. It contains technical events and GPS quality categories.";
+"Export navigation report" = "Export navigation report";
+"Clear recorded events" = "Clear recorded events";
+"Unable to export the navigation report" = "Unable to export the navigation report";
+"Turn right onto the next street." = "Turn right onto the next street.";
+"Turn left onto the next street." = "Turn left onto the next street.";

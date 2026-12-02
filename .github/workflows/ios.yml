@@ -9,6 +9,10 @@ on:
         description: Also compile the unsigned Full configuration
         type: boolean
         default: false
+      smoke_apple:
+        description: Check live Apple navigation steps for public routes in Olomouc
+        type: boolean
+        default: false
       smoke_osm:
         description: Run one optional live OpenStreetMap verification
         type: boolean
@@ -66,6 +70,12 @@ jobs:
         continue-on-error: true
         shell: bash
         run: python3 scripts/smoke-osm.py 2>&1 | tee build/logs/osm-smoke.log
+
+      - name: Verify live Apple guidance in Olomouc
+        if: github.event_name == 'workflow_dispatch' && inputs.smoke_apple
+        continue-on-error: true
+        shell: bash
+        run: bash scripts/test-apple-guidance.sh
 
       - name: Build arm64 Release (SideStore) and package IPA
         shell: bash

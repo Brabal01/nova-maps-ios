@@ -58,7 +58,7 @@ struct RoadContextView: View {
                     Label("Toll road", systemImage: "exclamationmark.circle").font(.caption.weight(.medium))
                 }
                 if options.upcomingLimit, let next = info.upcoming, let limit = next.limit.numeric {
-                    let distance = units.format(meters: (next.distance / 10).rounded() * 10, locale: locale)
+                    let distance = units.navigationDistance(meters: next.distance, locale: locale)
                     Label("\(limit.value) \(limit.symbol) in \(distance)", systemImage: "arrow.up")
                         .font(.caption.weight(.medium)).accessibilityIdentifier("roadUpcomingLimit")
                 }
@@ -95,7 +95,7 @@ struct RoadContextView: View {
     }
 
     @ViewBuilder private func eventMetrics(distance: Double, limit: RoadSpeedLimit?) -> some View {
-        let measure = units.format(meters: (distance / 10).rounded() * 10, locale: locale)
+        let measure = units.navigationDistance(meters: distance, locale: locale)
         HStack(spacing: 5) {
             Text(verbatim: measure)
             if let numeric = limit?.numeric { Text("Limit \(numeric.value) \(numeric.symbol)") }

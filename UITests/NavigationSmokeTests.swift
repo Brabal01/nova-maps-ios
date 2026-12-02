@@ -134,6 +134,21 @@ final class NavigationSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testV41NormalJunctionsAndCurrentInstructionTransition() {
+        let app = launchNova(arguments: ["--ui-test-guidance-41"])
+        openSimulation("openNavigationSimulation", in: app)
+        let panel = app.descendants(matching: .any)["navigationInstruction"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 8))
+        let right = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Turn right onto"), object: panel)
+        XCTAssertEqual(XCTWaiter.wait(for: [right], timeout: 7), .completed)
+        capture("35-v41-right-turn")
+        let left = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ AND NOT label CONTAINS %@",
+                                                                   "Turn left onto", "Turn right onto"), object: panel)
+        XCTAssertEqual(XCTWaiter.wait(for: [left], timeout: 20), .completed)
+        capture("36-v41-left-turn")
+    }
+
+    @MainActor
     private func openSimulation(_ id: String, in app: XCUIApplication) {
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-enum NavigationState: Equatable {
+enum NavigationState: String, Equatable {
     case idle, preparing, startMismatch, navigating, recalculating, gpsUnavailable
     case paused, stoppedAtWaypoint, arrived, ended, freeDrive, simulation
 }
@@ -40,8 +40,12 @@ final class NavigationSession {
     let search = SearchEngine(provider: ApplePlaceSearchProvider())
     let store: NavigationSessionStore
     let road: NavigationRoadIntelligence
+    let log = NavigationEventLog()
+    @ObservationIgnored var distanceUnits: DistanceUnits = .system
 
-    private(set) var state: NavigationState = .idle
+    private(set) var state: NavigationState = .idle {
+        didSet { if oldValue != state { log.note(state: state, progress: progress) } }
+    }
     private(set) var message: NavigationMessage?
     private(set) var mode: RouteMode = .driving
     private(set) var progress: NavigationProgress?
@@ -126,7 +130,13 @@ final class NavigationSession {
         !needsRefresh && progress?.reliable == true &&
             [.navigating, .simulation].contains(state)
     }
-    var hasLastPrompt: Bool { voice.lastPrompt != nil }
+    var hasLastPrompt: Bool { repeatableInstruction != nil }
+
+    private var repeatableInstruction: String? {
+        guard validInstructions, let progress, let cue = progress.current, cue.routeID == routeID,
+              progress.offset <= cue.offset + 2 else { return nil }
+        return cue.voiceInstruction
+    }
     var remainingTargets: [RouteWaypoint] {
         Array(targets.dropFirst(tracker.activeLeg + (holdsForWaypoint ? 1 : 0)))
     }
@@ -210,8 +220,7 @@ final class NavigationSession {
     }
 
     func repeatInstruction() {
-        guard validInstructions || state == .stoppedAtWaypoint else { return }
-        voice.repeatPrompt(settings: settings.value, paused: voicePaused)
+        if let instruction = repeatableInstruction { speak(instruction) }
     }
 
     func pause() {
@@ -340,11 +349,23 @@ final class NavigationSession {
             return
         }
 
-        guard let update = tracker.receive(input, now: now, allowArrival: !needsRefresh && state != .recalculating)
-        else { return }
+        guard let update = tracker.receive(input, now: now, allowArrival: !needsRefresh && state != .recalculating) else {
+            if guided, input.time > (lastFixTime ?? .distantPast), input.accuracy > NavigationProfile(mode: mode).eventAccuracy {
+                state = state == .navigating || state == .simulation ? .gpsUnavailable : state
+                voice.stop()
+                log.note(state: state, progress: nil, accuracy: input.accuracy, event: "lowGPSAccuracy")
+            }
+            return
+        }
         frame = update
         lastFixTime = input.time
-        if let updatedProgress = update.progress { progress = updatedProgress }
+        if let updatedProgress = update.progress {
+            if (progress?.current?.id != updatedProgress.current?.id || !updatedProgress.reliable ||
+                updatedProgress.current.map { updatedProgress.offset > $0.offset + 2 } == true),
+               state == .navigating { voice.stop() }
+            progress = updatedProgress
+        }
+        log.note(state: state, progress: progress, accuracy: input.accuracy)
         if state == .gpsUnavailable || state == .preparing {
             state = guided ? (simulated ? .simulation : .navigating) : .freeDrive
             if !needsRefresh { message = nil }
@@ -358,6 +379,7 @@ final class NavigationSession {
             deviationActive = true
             needsRefresh = true
             voice.stop()
+            log.note(state: state, progress: progress, event: update.deviation == .oppositeDirection ? "opposedCourse" : "offRoute")
             if simulated {
                 message = .deviation
             } else if routeTask == nil, !automaticBlocked {
@@ -372,7 +394,7 @@ final class NavigationSession {
 
         if let progress, validInstructions, !simulated {
             if let prompt = cues.cue(route: routeID, progress: progress, speed: update.speed,
-                                     walking: mode == .walking, mode: settings.value.voice) {
+                                     walking: mode == .walking, mode: settings.value.voice, units: distanceUnits) {
                 speak(prompt)
             }
             checkParking(progress)
@@ -407,7 +429,7 @@ final class NavigationSession {
         road.expire(now: now)
         let profile = NavigationProfile(mode: mode)
         let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
-        if stale && state != .recalculating && state != .startMismatch {
+        if stale && state != .recalculating && state != .startMismatch && state != .gpsUnavailable {
             state = .gpsUnavailable
             if !simulated && location.denied {
                 message = .permission
@@ -486,7 +508,8 @@ final class NavigationSession {
     private func install(_ route: RouteAlternative, targets: [RouteWaypoint], with seed: NavigationFix?) {
         guard let index = RouteGeometryIndex(route), index.legs.count == targets.count else {
             message = .rerouteFailed
-            if geometry == nil { state = .startMismatch }
+            state = geometry == nil ? .startMismatch : (holdsForWaypoint ? .stoppedAtWaypoint : .navigating)
+            log.note(state: state, progress: progress, event: "invalidRouteGeometry")
             return
         }
         geometry = index
@@ -494,6 +517,7 @@ final class NavigationSession {
         tracker = NavigationTracker(mode: mode, index: index, targets: targets, simulated: simulated)
         routeID = route.id
         progress = nil
+        frame = nil
         pendingRoute = nil
         etaSourceTime = Date()
         offer = nil
@@ -608,6 +632,15 @@ private extension NavigationSession {
     enum Purpose {
         case replace, edit, alternative, park(RouteWaypoint)
 
+        var diagnosticReason: String {
+            switch self {
+            case .replace: "routeReplacement"
+            case .edit: "waypointEdit"
+            case .park: "parkingChange"
+            case .alternative: "alternativeCheck"
+            }
+        }
+
         var isAlternative: Bool {
             if case .alternative = self { return true }
             return false
@@ -656,7 +689,9 @@ private extension NavigationSession {
         if purpose.isAlternative {
             nextAlternative = now.addingTimeInterval(max(90, settings.value.alternativeInterval))
         } else {
+            voice.stop()
             state = .recalculating
+            log.note(state: state, progress: progress, event: purpose.diagnosticReason)
             message = nil
             if !purpose.retainsCurrentRouteOnFailure {
                 needsRefresh = true
@@ -719,6 +754,7 @@ private extension NavigationSession {
 
     func routeFailed(_ problem: NavigationMessage, purpose: Purpose) {
         message = problem
+        log.note(state: state, progress: progress, event: "routeRequestFailed")
         if geometry == nil {
             state = .startMismatch
         } else if purpose.isAlternative {

@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Bindable var routes: RouteLibrary
     let navigation: NavigationSettings
     let road: NavigationRoadIntelligence
+    let log: NavigationEventLog
     let onSimulation: (RouteMode) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -83,22 +84,12 @@ struct SettingsView: View {
                        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
                         LabeledContent("Version", value: "\(version) (\(build))")
                     }
-                    #if DEBUG
                     NavigationLink {
-                        Form {
-                            Section("Navigation simulation") {
-                                Button("Simulate driving") { onSimulation(.driving) }
-                                    .accessibilityIdentifier("openNavigationSimulation")
-                                Button("Simulate walking") { onSimulation(.walking) }
-                                    .accessibilityIdentifier("openWalkingSimulation")
-                            }
-                        }
-                        .navigationTitle("Diagnostics")
+                        NavigationDiagnosticsView(log: log, onSimulation: onSimulation)
                     } label: {
                         settingsRow("Diagnostics", icon: "testtube.2", tint: .secondary)
                     }
                     .accessibilityIdentifier("openDiagnostics")
-                    #endif
                 }
             }
             .navigationTitle("Settings")

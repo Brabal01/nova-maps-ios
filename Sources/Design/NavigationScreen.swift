@@ -147,10 +147,11 @@ struct NavigationScreen: View {
             VStack(alignment: .leading, spacing: 4) {
                 if session.validInstructions, let progress = session.progress, let step = progress.current {
                     if let distance = progress.maneuverDistance {
-                        Text(mapSettings.units.format(meters: distance, locale: locale))
+                        Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
                             .font(.title.bold().monospacedDigit())
                     }
-                    Text(step.instruction).font(.headline)
+                    Text(step.instruction).font(.title3.weight(.semibold))
+                        .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                     if let next = progress.following {
                         Text("Then \(next.instruction)").font(.subheadline)
                             .foregroundStyle(showsDrivingCue ? Color.white.opacity(0.84) : Color.secondary)
@@ -193,7 +194,9 @@ struct NavigationScreen: View {
         case .recalculating: "arrow.clockwise"
         case .arrived: "flag.checkered"
         case .stoppedAtWaypoint: "checkmark"
-        default: session.mode == .walking ? "figure.walk" : "location.north.circle"
+        default:
+            if session.validInstructions, let maneuver = session.progress?.current { return maneuver.kind.symbol }
+            return session.mode == .walking ? "figure.walk" : NavigationManeuver.Kind.unknown.symbol
         }
     }
 
@@ -293,7 +296,7 @@ struct NavigationScreen: View {
     private func timeValues(_ progress: NavigationProgress) -> some View {
         metric("Estimated arrival", RouteText.clock(progress.eta, locale: locale))
         metric("Time remaining", RouteText.duration(progress.remainingTime, locale: locale))
-        metric("Distance remaining", mapSettings.units.format(meters: progress.remainingDistance, locale: locale))
+        metric("Distance remaining", mapSettings.units.navigationDistance(meters: progress.remainingDistance, locale: locale))
     }
 
     private func metric(_ label: LocalizedStringKey, _ value: String) -> some View {
@@ -335,7 +338,7 @@ struct NavigationScreen: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Save about \(RouteText.duration(offer.secondsSaved, locale: locale))").font(.headline)
             if abs(offer.distanceChange) > 25 {
-                let difference = mapSettings.units.format(meters: abs(offer.distanceChange), locale: locale)
+                let difference = mapSettings.units.navigationDistance(meters: abs(offer.distanceChange), locale: locale)
                 if offer.distanceChange > 0 { Text("\(difference) farther") }
                 else { Text("\(difference) shorter") }
             }
