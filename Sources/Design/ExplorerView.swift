@@ -32,6 +32,8 @@ struct ExplorerView: View {
 
     init(settings: MapSettings) {
         self.settings = settings
+        _search = State(initialValue: SearchEngine(provider: HybridPlaceSearchProvider(settings: settings)))
+        _routes = State(initialValue: RouteFlow(searchProvider: HybridPlaceSearchProvider(settings: settings)))
         #if DEBUG
         if InterfaceFixtures.cityViewportEnabled {
             let map = MapEngine()
@@ -961,7 +963,8 @@ struct ExplorerView: View {
     }
 
     private func selectSearchPlace(_ place: PlaceResult) {
-        pick(MapSelection(point: place.point, item: place.item, searchResultID: place.id))
+        pick(MapSelection(point: place.point, item: place.item, searchResultID: place.id,
+                          provider: place.provider, externalID: place.externalID))
     }
 
     private func pick(_ place: MapSelection, focus: Bool = true) {
@@ -997,6 +1000,9 @@ struct ExplorerView: View {
         switch pin.reference {
         case let .coordinate(point):
             pick(MapSelection(point: point, name: pin.name))
+        case let .openPlace(provider, id, point):
+            pick(MapSelection(point: point, name: pin.name, provider: provider,
+                              externalID: PlaceIdentifier(provider: provider, rawValue: id)))
         case let .apple(rawID):
             guard let identifier = MKMapItem.Identifier(rawValue: rawID) else { return }
             detail.resolve(MKMapItemRequest(mapItemIdentifier: identifier)) { selection in
@@ -1010,6 +1016,9 @@ struct ExplorerView: View {
     private func navigateToSavedPin(_ pin: SavedPin) {
         switch pin.reference {
         case let .coordinate(point):
+            let title = pin.name.isEmpty ? nil : pin.name
+            openRoutePlanner(destination: .coordinate(point, title: title))
+        case let .openPlace(_, _, point):
             let title = pin.name.isEmpty ? nil : pin.name
             openRoutePlanner(destination: .coordinate(point, title: title))
         case let .apple(rawID):

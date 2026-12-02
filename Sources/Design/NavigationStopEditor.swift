@@ -303,6 +303,7 @@ struct NavigationStopEditor: View {
         let reference: RouteReference
         switch pin.reference {
         case let .coordinate(point): reference = .coordinate(point)
+        case let .openPlace(_, _, point): reference = .coordinate(point)
         case let .apple(id): reference = .applePlace(id)
         }
         lookup = Task {

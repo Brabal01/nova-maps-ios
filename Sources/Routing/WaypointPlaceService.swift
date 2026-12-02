@@ -7,6 +7,7 @@ extension RouteWaypoint {
         switch selection.reference {
         case let .apple(id): reference = .applePlace(id)
         case let .coordinate(point): reference = .coordinate(point)
+        case let .openPlace(_, _, point): reference = .coordinate(point)
         case nil: reference = nil
         }
         self.init(reference: reference, point: selection.point, title: selection.title, customName: selection.name,

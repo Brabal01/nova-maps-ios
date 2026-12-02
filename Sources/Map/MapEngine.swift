@@ -19,6 +19,8 @@ struct MapSelection: Identifiable {
     var item: MKMapItem?
     var name: String?
     var searchResultID: UUID?
+    var provider: PlaceProviderKind = .appleMaps
+    var externalID: PlaceIdentifier? = nil
 
     var title: String {
         if let name, !name.isEmpty { return name }
@@ -26,7 +28,8 @@ struct MapSelection: Identifiable {
     }
 
     var reference: SavedPinReference? {
-        if let item { return item.identifier.map { .apple($0.rawValue) } }
+        if let item, let appleID = item.identifier { return .apple(appleID.rawValue) }
+        if let externalID { return .openPlace(provider: externalID.provider, id: externalID.rawValue, point: point) }
         return .coordinate(point)
     }
 }

@@ -1,6 +1,55 @@
+import Contacts
 import MapKit
 import OSLog
 import SwiftUI
+
+enum PlaceProviderKind: String, Codable, CaseIterable, Sendable, Hashable {
+    case appleMaps
+    case photonOSM
+    case openStreetMap
+    case wikimedia
+    case wikidata
+
+    var displayName: String {
+        switch self {
+        case .appleMaps: "Apple Maps"
+        case .photonOSM: "Photon (OpenStreetMap)"
+        case .openStreetMap: "OpenStreetMap"
+        case .wikimedia: "Wikimedia Commons"
+        case .wikidata: "Wikidata"
+        }
+    }
+}
+
+struct PlaceIdentifier: Hashable, Codable, Sendable {
+    let provider: PlaceProviderKind
+    let rawValue: String
+}
+
+struct PhotonPlaceRecord: Hashable, Sendable {
+    let osmID: Int64?
+    let osmType: String?
+    let name: String
+    let subtitle: String?
+    let street: String?
+    let houseNumber: String?
+    let city: String?
+    let country: String?
+    let osmKey: String?
+    let osmValue: String?
+    let point: GeoPoint
+
+    var osmIdentifier: String? {
+        guard let osmID else { return nil }
+        let prefix = osmType?.uppercased() ?? "N"
+        return "\(prefix)\(osmID)"
+    }
+}
+
+enum PlaceSuggestionToken {
+    case apple(MKLocalSearchCompletion)
+    case photon(PhotonPlaceRecord)
+}
 
 enum PlaceCategory: String, CaseIterable, Identifiable {
     case restaurants, cafes, fuel, parking, charging, shops, hospitals, hotels, transit
@@ -68,17 +117,60 @@ struct PlaceSuggestion: Identifiable {
     let id = UUID()
     let title: String
     let subtitle: String
-    let completion: MKLocalSearchCompletion
+    let provider: PlaceProviderKind
+    let token: PlaceSuggestionToken
+
+    var completion: MKLocalSearchCompletion? {
+        if case let .apple(completion) = token { return completion }
+        return nil
+    }
+
+    init(title: String, subtitle: String, completion: MKLocalSearchCompletion) {
+        self.title = title
+        self.subtitle = subtitle
+        self.provider = .appleMaps
+        self.token = .apple(completion)
+    }
+
+    init(title: String, subtitle: String, provider: PlaceProviderKind, token: PlaceSuggestionToken) {
+        self.title = title
+        self.subtitle = subtitle
+        self.provider = provider
+        self.token = token
+    }
 }
 
 struct PlaceResult: Identifiable {
     let id = UUID()
     let item: MKMapItem
     let point: GeoPoint
+    let provider: PlaceProviderKind
+    let externalID: PlaceIdentifier?
+    let customSubtitle: String?
+    let customCategory: PlaceCategory?
+    let osmTags: [String: String]?
+
+    init(
+        item: MKMapItem,
+        point: GeoPoint,
+        provider: PlaceProviderKind = .appleMaps,
+        externalID: PlaceIdentifier? = nil,
+        customSubtitle: String? = nil,
+        customCategory: PlaceCategory? = nil,
+        osmTags: [String: String]? = nil
+    ) {
+        self.item = item
+        self.point = point
+        self.provider = provider
+        self.externalID = externalID
+        self.customSubtitle = customSubtitle
+        self.customCategory = customCategory
+        self.osmTags = osmTags
+    }
 
     var title: String { item.name ?? String(localized: "Place") }
-    var subtitle: String? { item.placemark.title }
-    var shortAddress: String? { Self.shortAddress(of: item) }
+    var subtitle: String? { customSubtitle ?? item.placemark.title }
+    var shortAddress: String? { customSubtitle ?? Self.shortAddress(of: item) }
 
     static func shortAddress(of item: MKMapItem) -> String? {
         let address = item.placemark
@@ -90,6 +182,7 @@ struct PlaceResult: Identifiable {
         return address.locality ?? address.title
     }
     var category: PlaceCategory? {
+        if let customCategory { return customCategory }
         guard let mapKitCategory = item.pointOfInterestCategory else { return nil }
         return PlaceCategory.allCases.first { $0.mapKitCategories.contains(mapKitCategory) }
     }
@@ -97,16 +190,60 @@ struct PlaceResult: Identifiable {
 
     private enum Identity: Hashable {
         case apple(String)
-        case coordinates(GeoPoint, String, String)
+        case external(PlaceIdentifier)
     }
 
     static func unique(_ places: [PlaceResult]) -> [PlaceResult] {
-        var known = Set<Identity>()
-        return places.filter { place in
-            let key = place.item.identifier.map { Identity.apple($0.rawValue) }
-                ?? .coordinates(place.point, place.title.lowercased(), place.subtitle ?? "")
-            return known.insert(key).inserted
+        var knownIDs = Set<Identity>()
+        var kept: [PlaceResult] = []
+        kept.reserveCapacity(places.count)
+        for place in places {
+            if let appleID = place.item.identifier?.rawValue {
+                guard knownIDs.insert(.apple(appleID)).inserted else { continue }
+            }
+            if let externalID = place.externalID {
+                guard knownIDs.insert(.external(externalID)).inserted else { continue }
+            }
+            let normalizedTitle = place.title
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            let isSpatialDuplicate = kept.contains { existing in
+                let existingTitle = existing.title
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                return existingTitle == normalizedTitle && existing.point.distance(to: place.point) <= 45
+            }
+            if !isSpatialDuplicate {
+                kept.append(place)
+            }
         }
+        return kept
+    }
+
+    static func ranked(_ places: [PlaceResult], query: String?, around center: GeoPoint) -> [PlaceResult] {
+        let normalizedQuery = query?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) ?? ""
+        return places.sorted { lhs, rhs in
+            let lScore = relevanceScore(lhs, query: normalizedQuery, center: center)
+            let rScore = relevanceScore(rhs, query: normalizedQuery, center: center)
+            if abs(lScore - rScore) > 0.01 { return lScore > rScore }
+            return lhs.point.distance(to: center) < rhs.point.distance(to: center)
+        }
+    }
+
+    private static func relevanceScore(_ place: PlaceResult, query: String, center: GeoPoint) -> Double {
+        var score = 0.0
+        if !query.isEmpty {
+            let name = place.title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            if name == query { score += 100 }
+            else if name.hasPrefix(query) { score += 60 }
+            else if name.contains(query) { score += 30 }
+        }
+        let distanceKm = max(0.05, place.point.distance(to: center) / 1_000.0)
+        score += max(0, 40 - log10(distanceKm + 1) * 18)
+        if place.category != nil { score += 5 }
+        return score
     }
 }
 
@@ -178,10 +315,15 @@ final class ApplePlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProv
             request.regionPriority = inVisibleRegion ? .required : .default
             search = MKLocalSearch(request: request)
         case let .suggestion(suggestion):
-            let request = MKLocalSearch.Request(completion: suggestion.completion)
-            request.region = region
-            request.regionPriority = inVisibleRegion ? .required : .default
-            search = MKLocalSearch(request: request)
+            switch suggestion.token {
+            case let .apple(completion):
+                let request = MKLocalSearch.Request(completion: completion)
+                request.region = region
+                request.regionPriority = inVisibleRegion ? .required : .default
+                search = MKLocalSearch(request: request)
+            case let .photon(record):
+                return [PhotonPlaceSearchProvider.makePlaceResult(from: record)]
+            }
         }
 
         return try await perform(search)

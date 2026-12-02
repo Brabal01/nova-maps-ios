@@ -8,8 +8,8 @@ final class RouteFlow {
     }
 
     let session: RoutePlanningSession
-    let along = AlongRouteSearchEngine(provider: ApplePlaceSearchProvider())
-    let search = SearchEngine(provider: ApplePlaceSearchProvider())
+    let along: AlongRouteSearchEngine
+    let search: SearchEngine
 
     private(set) var isOpen = false
     var screen: Screen = .plan
@@ -30,9 +30,14 @@ final class RouteFlow {
     @ObservationIgnored private var trafficTask: Task<Void, Never>?
     @ObservationIgnored private var partialID = UUID()
 
-    init(provider: (any RoutingProvider)? = nil, defaults: UserDefaults = .standard) {
+    init(provider: (any RoutingProvider)? = nil,
+         searchProvider: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil,
+         defaults: UserDefaults = .standard) {
         let engine = RoutePlanningEngine(provider: provider ?? CompositeRoutingProvider())
         session = RoutePlanningSession(engine: engine, library: RouteLibrary(defaults: defaults))
+        let resolvedSearch: any PlaceSearchProvider & NearbyRouteSearchProvider = searchProvider ?? ApplePlaceSearchProvider()
+        along = AlongRouteSearchEngine(provider: resolvedSearch)
+        search = SearchEngine(provider: resolvedSearch)
     }
 
     var scrollSection: String {
@@ -285,6 +290,7 @@ final class RouteFlow {
         let itinerary: RouteItinerary.Waypoint
         switch pin.reference {
         case let .coordinate(point): itinerary = .init(reference: .coordinate(point), customName: pin.name)
+        case let .openPlace(_, _, point): itinerary = .init(reference: .coordinate(point), customName: pin.name)
         case let .apple(id): itinerary = .init(reference: .applePlace(id), customName: pin.name)
         }
         referenceTask = Task { [weak self] in
