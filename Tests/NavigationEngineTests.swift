@@ -162,12 +162,14 @@ final class NavigationEngineTests: XCTestCase {
     func testVoiceDeduplicationAndRequestBackoff() {
         let position = point(49, 17)
         let step = RouteManeuver(instruction: "Turn right", notice: nil, distance: 0, geometry: [position])
+        let route = UUID()
+        let cue = ManeuverResolver.resolve(step, routeID: route, legIndex: 0, stepIndex: 0, location: position,
+                                          offset: 30, shape: .init(angle: 90, circle: false), endsLeg: false, finalLeg: true)
         let progress = NavigationProgress(legIndex: 0, offset: 0, previousDistance: 0, remainingDistance: 500,
-                                          remainingTime: 80, waypointTime: 80, eta: now, current: step,
+                                          remainingTime: 80, waypointTime: 80, eta: now, current: cue,
                                           following: nil, maneuverDistance: 30, waypoint: .coordinate(position),
                                           remainingStops: 0, reliable: true)
         var speech = NavigationCuePolicy()
-        let route = UUID()
         XCTAssertEqual(speech.cue(route: route, progress: progress, speed: 10, walking: false, mode: .full), "Turn right")
         XCTAssertNil(speech.cue(route: route, progress: progress, speed: 10, walking: false, mode: .full))
         XCTAssertNil(speech.cue(route: UUID(), progress: progress, speed: 10, walking: false, mode: .muted))

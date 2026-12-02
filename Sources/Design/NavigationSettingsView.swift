@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 
 @MainActor
@@ -7,7 +6,7 @@ struct NavigationSettingsView: View {
     let appearance: MapSettings
     var road: NavigationRoadIntelligence? = nil
     var voiceOnly = false
-    @State private var voices: [AVSpeechSynthesisVoice] = []
+    @State private var voices: [NavigationVoice.VoiceChoice] = []
 
     var body: some View {
         Form {
@@ -90,10 +89,16 @@ struct NavigationSettingsView: View {
             }
         }
         .navigationTitle(LocalizedStringKey(voiceOnly ? "Voice and audio" : "Navigation settings"))
-        .task { voices = NavigationVoice.languages(settings.value.language) }
+        .task(id: settings.value.language) {
+            let language = settings.value.language
+            voices = []
+            let choices = await NavigationVoice.voiceChoices(language)
+            if !Task.isCancelled, settings.value.language == language {
+                voices = choices
+            }
+        }
         .onChange(of: settings.value.language) {
             settings.value.voiceIdentifier = ""
-            voices = NavigationVoice.languages(settings.value.language)
         }
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1 build 8
+
+- Anchor Apple maneuver instructions to either boundary of the ordered step shape, using local angle evidence and conservative route progress.
+- Correct guidance icons, prevent unsupported roundabout graphics and share display and voice maneuver state.
+- Format distances, speed and time for guidance and planning with consistent localized rounding.
+- Normalize a redundant decimal zero on an explicit Czech roundabout exit ordinal for display and speech.
+- Add voluntary local navigation diagnostics and an opt-in Apple routing smoke test.
+
 ## 1.3.0 build 6 checkpoint
 
 - Added optional independent OpenStreetMap road coverage for guided driving and Free Drive, with bounded local caching.

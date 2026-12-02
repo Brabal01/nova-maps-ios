@@ -397,3 +397,11 @@
 
 "Show mapped camera markers" = "Zobrazovat měření na mapě";
 "Show estimated average speed" = "Zobrazovat odhad průměrné rychlosti";
+"Navigation diagnostics" = "Diagnostika navigace";
+"Record guidance diagnostics" = "Zaznamenávat průběh navigace";
+"The report stays on this device until you export it. It contains technical events and GPS quality categories." = "Report zůstává v zařízení, dokud ho neexportujete. Obsahuje technické události a kategorie kvality GPS.";
+"Export navigation report" = "Exportovat report navigace";
+"Clear recorded events" = "Smazat zaznamenané události";
+"Unable to export the navigation report" = "Report navigace se nepodařilo exportovat";
+"Turn right onto the next street." = "Odbočte doprava do další ulice.";
+"Turn left onto the next street." = "Odbočte doleva do další ulice.";

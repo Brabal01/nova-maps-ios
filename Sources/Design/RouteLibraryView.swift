@@ -108,7 +108,7 @@ struct RouteNearbyDetail: View {
             if let subtitle = place.place.subtitle, !subtitle.isEmpty {
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
-            Text("\(units.format(meters: place.proximity.distance, locale: locale)) from route")
+            Text("\(units.navigationDistance(meters: place.proximity.distance, locale: locale)) from route")
                 .font(.subheadline)
             if let phone = place.place.item.phoneNumber, !phone.isEmpty {
                 Label(phone, systemImage: "phone")

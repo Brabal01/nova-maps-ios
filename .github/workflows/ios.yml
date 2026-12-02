@@ -9,6 +9,14 @@ on:
         description: Also compile the unsigned Full configuration
         type: boolean
         default: false
+      guidance_smoke_only:
+        description: Run only the Apple guidance probe (no release build)
+        type: boolean
+        default: false
+      smoke_apple:
+        description: Check live Apple navigation steps for public routes in Olomouc
+        type: boolean
+        default: false
       smoke_osm:
         description: Run one optional live OpenStreetMap verification
         type: boolean
@@ -24,7 +32,7 @@ concurrency:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -49,30 +57,14 @@ jobs:
             xcodebuild -list -project NovaMaps.xcodeproj
           } 2>&1 | tee build/logs/toolchain.log
 
-      - name: Build and test on iPhone simulator
-        id: simulator_tests
-        shell: bash
-        run: bash scripts/test-ios.sh
-
-      - name: Export simulator screenshots
-        if: ${{ !cancelled() && hashFiles('build/NovaMapsTests.xcresult/Info.plist') != '' }}
-        shell: bash
-        env:
-          REQUIRE_SCREENSHOTS: ${{ steps.simulator_tests.outcome == 'success' }}
-        run: python3 scripts/export-screenshots.py
-
-      - name: Verify live OpenStreetMap road coverage
-        if: github.event_name == 'workflow_dispatch' && inputs.smoke_osm
-        continue-on-error: true
-        shell: bash
-        run: python3 scripts/smoke-osm.py 2>&1 | tee build/logs/osm-smoke.log
-
       - name: Build arm64 Release (SideStore) and package IPA
+        if: github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only
+        id: sidestore
         shell: bash
         run: bash scripts/build-ipa.sh
 
       - name: Compile Full configuration
-        if: github.event_name == 'workflow_dispatch' && inputs.verify_full
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_full && !inputs.guidance_smoke_only
         shell: bash
         run: |
           xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps-Full -configuration Full \
@@ -81,7 +73,7 @@ jobs:
             2>&1 | tee build/logs/full.log
 
       - name: Upload SideStore IPA
-        if: ${{ !cancelled() && hashFiles('build/artifacts/NovaMaps-v*-SideStore.ipa') != '' }}
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}
         uses: actions/upload-artifact@v6
         with:
           name: NovaMaps-SideStore
@@ -89,6 +81,48 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
+
+      - name: Build and test on iPhone simulator
+        if: github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only
+        id: simulator_tests
+        timeout-minutes: 29
+        shell: bash
+        run: bash scripts/test-ios.sh
+
+      - name: Export simulator screenshots
+        if: ${{ !cancelled() && (steps.simulator_tests.outcome == 'success' || steps.simulator_tests.outcome == 'failure') }}
+        id: simulator_screenshots
+        shell: bash
+        env:
+          REQUIRE_SCREENSHOTS: ${{ steps.simulator_tests.outcome == 'success' }}
+        run: |
+          python3 scripts/export-screenshots.py
+          if [[ -d build/screenshots ]]; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload simulator screenshots
+        if: ${{ !cancelled() && steps.simulator_screenshots.outputs.available == 'true' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-Simulator-Screenshots
+          path: build/screenshots
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify live OpenStreetMap road coverage
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke_osm && !inputs.guidance_smoke_only }}
+        continue-on-error: true
+        shell: bash
+        run: python3 scripts/smoke-osm.py 2>&1 | tee build/logs/osm-smoke.log
+
+      - name: Verify live Apple guidance in Olomouc
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.smoke_apple || inputs.guidance_smoke_only) }}
+        continue-on-error: true
+        shell: bash
+        env:
+          NOVA_BUILD_LIVE_TEST: ${{ inputs.guidance_smoke_only || steps.simulator_tests.outcome != 'success' }}
+        run: bash scripts/test-apple-guidance.sh
 
       - name: Upload diagnostic logs
         if: always()
@@ -99,13 +133,4 @@ jobs:
             build/logs
             build/*.xcresult
           if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload simulator screenshots
-        if: ${{ !cancelled() && hashFiles('build/screenshots/**/*.png') != '' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: NovaMaps-Simulator-Screenshots
-          path: build/screenshots
-          if-no-files-found: error
           retention-days: 14

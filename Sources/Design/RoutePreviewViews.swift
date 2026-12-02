@@ -35,7 +35,7 @@ struct RoutePreviewContents: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(RouteText.duration(selected.duration, locale: locale)).font(.title2.bold().monospacedDigit())
-                            Text(units.format(meters: selected.distance, locale: locale))
+                            Text(units.navigationDistance(meters: selected.distance, locale: locale))
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 4)
@@ -145,7 +145,7 @@ struct RoutePreviewContents: View {
 
     @ViewBuilder
     private func distanceAndArrival(_ route: RouteAlternative) -> some View {
-        Text(units.format(meters: route.distance, locale: locale))
+        Text(units.navigationDistance(meters: route.distance, locale: locale))
             .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
         if let arrival = route.arrival {
             let time = Calendar.current.isDateInToday(arrival)
@@ -190,7 +190,7 @@ struct RoutePreviewContents: View {
                     ForEach(route.legs) { leg in
                         VStack(alignment: .leading, spacing: 3) {
                             Text(RouteText.legTitle(leg.index, in: session.resolvedWaypoints)).font(.subheadline.bold())
-                            Text("\(RouteText.duration(leg.option.duration, locale: locale)) · \(units.format(meters: leg.option.distance, locale: locale))")
+                            Text("\(RouteText.duration(leg.option.duration, locale: locale)) · \(units.navigationDistance(meters: leg.option.distance, locale: locale))")
                             Text("Estimated arrival \(RouteText.date(leg.arrival, locale: locale))")
                         }
                         .font(.footnote)
@@ -235,7 +235,7 @@ struct RoutePreviewContents: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(result.place.title).font(.subheadline.bold())
-                        Text("\(units.format(meters: result.proximity.distance, locale: locale)) from route")
+                        Text("\(units.navigationDistance(meters: result.proximity.distance, locale: locale)) from route")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -311,10 +311,10 @@ struct RouteManeuversView: View {
                 ForEach(leg.option.notices, id: \.self) { notice in
                     Label(notice, systemImage: "exclamationmark.triangle").font(.footnote)
                 }
-                if leg.option.steps.isEmpty {
+                if !leg.option.steps.contains(where: \.hasInstruction) {
                     Text("Apple Maps provided no maneuvers for this section.").font(.footnote)
                 }
-                ForEach(leg.option.steps) { step in
+                ForEach(leg.option.steps.filter(\.hasInstruction)) { step in
                     if step.geometry.isEmpty {
                         stepLabel(step)
                     } else {
@@ -332,8 +332,8 @@ struct RouteManeuversView: View {
     private func stepLabel(_ step: RouteManeuver) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(step.instruction).font(.subheadline.bold())
-                Text(units.format(meters: step.distance, locale: locale)).font(.caption)
+                Text(step.presentationInstruction).font(.subheadline.bold())
+                Text(units.navigationDistance(meters: step.distance, locale: locale)).font(.caption)
                 if let notice = step.notice, !notice.isEmpty {
                     Text(notice).font(.caption)
                 }
@@ -401,7 +401,7 @@ private struct ActivitySheet: UIViewControllerRepresentable {
 
 enum RouteText {
     static func clock(_ date: Date, locale: Locale) -> String {
-        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+        NavigationValueFormatter.clock(date, locale: locale)
     }
 
     static func date(_ date: Date, locale: Locale) -> String {
@@ -409,14 +409,7 @@ enum RouteText {
     }
 
     static func duration(_ duration: TimeInterval, locale: Locale) -> String {
-        let formatter = DateComponentsFormatter()
-        var calendar = Calendar.autoupdatingCurrent
-        calendar.locale = locale
-        formatter.calendar = calendar
-        formatter.allowedUnits = [.day, .hour, .minute]
-        formatter.unitsStyle = .abbreviated
-        formatter.maximumUnitCount = 2
-        return formatter.string(from: max(60, duration)) ?? ""
+        NavigationValueFormatter.duration(duration, locale: locale)
     }
 
     static func legTitle(_ index: Int, in waypoints: [RouteWaypoint]) -> String {

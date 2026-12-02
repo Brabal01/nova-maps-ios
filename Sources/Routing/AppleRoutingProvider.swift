@@ -15,11 +15,9 @@ final class AppleRoutingProvider: RoutingProvider {
             }
             try Task.checkCancellation()
             return response.routes.map { route in
-                let steps = route.steps.compactMap { step -> RouteManeuver? in
-                    let instruction = step.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !instruction.isEmpty else { return nil }
-                    return RouteManeuver(instruction: instruction, notice: step.notice, distance: step.distance,
-                                         geometry: Self.geometry(step.polyline))
+                let steps = route.steps.map { step in
+                    RouteManeuver(instruction: step.instructions, notice: step.notice, distance: step.distance,
+                                  geometry: Self.geometry(step.polyline), source: .appleDirections)
                 }
                 return LegOption(name: route.name, distance: route.distance, duration: route.expectedTravelTime,
                                  geometry: Self.geometry(route.polyline), steps: steps, notices: route.advisoryNotices,

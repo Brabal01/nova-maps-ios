@@ -68,6 +68,7 @@ struct ExplorerView: View {
             }
         }
         .tint(NovaPalette.accent)
+        .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
         .onChange(of: scenePhase) { _, value in navigation.setForeground(value != .background) }
     }
 
@@ -173,7 +174,7 @@ struct ExplorerView: View {
             switch sheet {
             case .settings:
                 SettingsView(settings: settings, library: library, routes: routes.session.library,
-                             navigation: navigation.settings, road: navigation.road, onSimulation: prepareSimulation)
+                             navigation: navigation.settings, road: navigation.road, log: navigation.log, onSimulation: prepareSimulation)
             case .layers: LayersView(settings: settings)
             case .savedPlaces: SavedPlacesSheet(library: library, onSelect: { pin in
                 presentation.sheet = nil

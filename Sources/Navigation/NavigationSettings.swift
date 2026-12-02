@@ -97,13 +97,6 @@ final class NavigationSettings {
     func speedPresentation(_ metersPerSecond: Double, locale: Locale) -> (amount: String, unit: String) {
         let metric = value.speedUnits == .kilometers ||
             (value.speedUnits == .automatic && locale.measurementSystem != .us && locale.measurementSystem != .uk)
-        let unit: UnitSpeed = metric ? .kilometersPerHour : .milesPerHour
-        let formatter = MeasurementFormatter()
-        formatter.locale = locale
-        formatter.unitOptions = .providedUnit
-        formatter.unitStyle = .short
-        formatter.numberFormatter.maximumFractionDigits = 0
-        let value = Measurement(value: metersPerSecond, unit: UnitSpeed.metersPerSecond).converted(to: unit).value
-        return (formatter.numberFormatter.string(from: NSNumber(value: value)) ?? "–", formatter.string(from: unit))
+        return NavigationValueFormatter.speed(metersPerSecond, metric: metric, locale: locale)
     }
 }
