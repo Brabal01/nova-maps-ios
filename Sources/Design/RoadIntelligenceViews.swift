@@ -65,7 +65,9 @@ struct RoadContextView: View {
                 if let camera {
                     Label(camera.kind.title, systemImage: "camera.fill")
                         .font(.caption.weight(.semibold)).foregroundStyle(.orange)
-                        .accessibilityIdentifier("roadCameraWarning")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: camera.kind.title))
+                        .accessibilityIdentifier("roadCameraWarning.\(camera.kind.rawValue)")
                     eventMetrics(distance: camera.distance, limit: camera.limit)
                 }
                 if let average {

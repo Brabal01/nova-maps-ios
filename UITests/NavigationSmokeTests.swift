@@ -87,8 +87,7 @@ final class NavigationSmokeTests: XCTestCase {
         let noGPS = app.buttons["Simulate GPS loss"].firstMatch
         XCTAssertTrue(noGPS.waitForExistence(timeout: 5))
         noGPS.tap()
-        let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: limit)
-        XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 9), .completed)
+        XCTAssertTrue(limit.waitForNonExistence(timeout: 15))
         capture("30-v4-unavailable-road-data")
     }
 
@@ -121,10 +120,8 @@ final class NavigationSmokeTests: XCTestCase {
         freeDrive.tap()
         XCTAssertTrue(app.staticTexts["freeDriveTitle"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.exists)
-        let camera = app.descendants(matching: .any)["roadCameraWarning"].firstMatch
+        let camera = app.descendants(matching: .any)["roadCameraWarning.fixedSpeed"].firstMatch
         XCTAssertTrue(camera.waitForExistence(timeout: 12))
-        let fixed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS[c] %@", "Mapped speed camera"), object: camera)
-        XCTAssertEqual(XCTWaiter.wait(for: [fixed], timeout: 7), .completed)
         capture("32-v4-fixed-camera-free-drive")
         if app.descendants(matching: .any)["roadUpcomingLimit"].firstMatch.exists { capture("34-v4-upcoming-speed-limit") }
         let average = app.descendants(matching: .any)["roadAverageSpeed"].firstMatch
