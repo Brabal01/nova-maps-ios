@@ -469,3 +469,13 @@
 "Public transit" = "Veřejná doprava";
 "Transit provider" = "Poskytovatel veřejné dopravy";
 "Show live diagnostics overlay" = "Zobrazit živou diagnostiku na mapě";
+
+"Calculating route" = "Počítání trasy";
+
+"Previous leg" = "Předchozí úsek";
+
+"Next leg" = "Další úsek";
+
+"Scheduled" = "Jízdní řád";
+
+"Travel times are estimates." = "Časy cesty jsou orientační.";
