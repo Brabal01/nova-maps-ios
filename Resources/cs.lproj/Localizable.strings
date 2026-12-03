@@ -764,3 +764,9 @@
 "Map annotations" = "Mapové annotations";
 "Recorded transitions" = "Zaznamenané přechody";
 "Last error" = "Poslední chyba";
+
+"Crash breadcrumbs" = "Diagnostické stopy";
+"Previous launch" = "Předchozí spuštění";
+"Last recorded stage" = "Poslední zaznamenaná fáze";
+"Previous launch ended unexpectedly" = "Předchozí spuštění neskončilo standardně";
+"Stage trail" = "Průběh fází";

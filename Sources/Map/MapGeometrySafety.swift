@@ -92,11 +92,21 @@ enum MapGeometrySafety {
             targetHeight = min(targetHeight, maxPoints)
         }
 
+        // A caller that unwraps coordinates across the antimeridian can produce a rect wider than
+        // the world or with a negative origin. `setVisibleMapRect` raises an invalid-region
+        // exception for those, so the target size is capped to the world and the origin is shifted
+        // back inside it while keeping the requested size.
+        let world = MKMapRect.world
+        targetWidth = min(targetWidth, world.size.width)
+        targetHeight = min(targetHeight, world.size.height)
+
         let midX = rect.origin.x + rect.size.width * 0.5
         let midY = rect.origin.y + rect.size.height * 0.5
+        let clampedX = min(max(midX - targetWidth * 0.5, world.minX), max(world.minX, world.maxX - targetWidth))
+        let clampedY = min(max(midY - targetHeight * 0.5, world.minY), max(world.minY, world.maxY - targetHeight))
         let result = MKMapRect(
-            x: midX - targetWidth * 0.5,
-            y: midY - targetHeight * 0.5,
+            x: clampedX,
+            y: clampedY,
             width: targetWidth,
             height: targetHeight
         )

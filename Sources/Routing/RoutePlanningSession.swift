@@ -222,7 +222,8 @@ final class RoutePlanningSession {
     }
 
     private func calculate(_ snapshot: RouteDraft, token: UUID) async {
-        if isOffline() { state = .failed(.offline); return }
+        CrashBreadcrumbs.mark("route.calculate.begin")
+        if isOffline() { state = .failed(.offline); CrashBreadcrumbs.mark("route.calculate.offline"); return }
         var resolved = snapshot
         if let start = snapshot.start { resolved.start = resolveLocation(in: start) }
         if let destination = snapshot.destination { resolved.destination = resolveLocation(in: destination) }
@@ -230,23 +231,28 @@ final class RoutePlanningSession {
         resolvedWaypoints = resolved.ordered
         if resolved.ordered.contains(where: { $0.reference == .currentLocation && $0.point == nil }) {
             state = .waitingForLocation
+            CrashBreadcrumbs.mark("route.calculate.waitingForLocation")
             return
         }
         do {
             let plan = try await engine.calculate(resolved)
             guard generation == token, !Task.isCancelled else { return }
             state = .ready(plan)
+            CrashBreadcrumbs.mark("route.calculate.ready")
             if let itinerary = RouteItinerary(draft: snapshot) { library.record(itinerary, now: plan.calculatedAt) }
             showOverview()
         } catch {
             guard generation == token, !Task.isCancelled else { return }
             if let failure = error as? RouteFailure {
                 state = failure.completedLegs.isEmpty ? .legFailed(failure) : .partial(failure)
+                CrashBreadcrumbs.mark("route.calculate.partialFailure")
                 if !failure.completedLegs.isEmpty { showOverview() }
             } else if error is CancellationError {
                 state = .cancelled
+                CrashBreadcrumbs.mark("route.calculate.cancelled")
             } else {
                 state = .failed((error as? RoutingIssue) ?? .unavailable)
+                CrashBreadcrumbs.mark("route.calculate.failed")
             }
         }
     }

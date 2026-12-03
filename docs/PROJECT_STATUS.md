@@ -1,5 +1,13 @@
 # Project status
 
+## V6.4 (`1.6.0` build `18`) — Checkpoint 1
+
+- Branch `feature/v6-4-routing-search-google-places` from `511c6f3`. See [V6.4 tracking: decisions, P0 trace, checkpoint log](V6_4_ROUTING_SEARCH_GOOGLE.md).
+- **Scope:** P0 "tap Directions terminates the app" recovery — transparency-layer bounding in `SegmentedDrivingRouteRenderer`, `MKMapRect.world` clamping in `MapGeometrySafety.safeMapRect`, atomic place → planner transition (selection focus released, provider closures installed before `routes.open`, rapid double-tap guard, panel/tracking `onChange` fixes), and privacy-safe persistent `CrashBreadcrumbs` surfaced in Navigation diagnostics.
+- **Tests added:** `V64RoutingRecoveryTests`, `V64DirectionsFlowUITests`. **Executed:** none locally (Windows host, no Xcode); required on GitHub Actions.
+- **Unconfirmed:** no iPhone 14 `.ips` report. Both crash vectors remain hypotheses until field reproduction or the report confirms them.
+- **Not in this checkpoint:** search camera zoom-out, search relevance, Google Places (Checkpoints 2 and 3).
+
 ## V6.3.3 (`1.5.6` build `17`)
 
 - Branch `feature/v6-3-3-stability-search-experience` from `7c48406`. See [V6.3.3 report, crash audit, and iPhone 14 acceptance](V6_3_3_STABILITY_SEARCH_EXPERIENCE.md).

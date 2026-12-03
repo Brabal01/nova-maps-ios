@@ -1,12 +1,21 @@
+import Combine
 import SwiftUI
+import UIKit
 
 @main
 struct NovaMapsApp: App {
     @State private var settings = MapSettings()
 
+    init() {
+        CrashBreadcrumbs.beginSession()
+    }
+
     var body: some Scene {
         WindowGroup {
             AppearanceHost(settings: settings, content: ExplorerView(settings: settings))
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    CrashBreadcrumbs.mark("app.terminate")
+                }
         }
     }
 }

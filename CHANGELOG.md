@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 build 18 — V6.4 Checkpoint 1: P0 Directions Crash Recovery
+
+- **P0 routing crash:** bounded the driving-route renderer's transparency layer to the actual MapKit clip box instead of a rect inflated by `13 / zoomScale` (which reached ~13 000 map points per side at country zoom and could request a multi-gigabyte CoreGraphics backing store), and clamped `MapGeometrySafety.safeMapRect` into `MKMapRect.world` so an antimeridian-unwrapped route rect can no longer raise an invalid-region exception in `setVisibleMapRect`. Both are labelled hypotheses until the iPhone 14 `.ips` report or a field reproduction confirms them.
+- **Atomic place → planner transition:** `openRoutePlanner` stops the selected-place focus (previously re-applied by `MapCanvas.viewportChanged` 210 ms later), installs the routing is invoked with the correct `currentPosition`/`isOffline` providers, ignores a rapid second Directions tap while the planner is still loading, and the panel/tracking `onChange` handlers no longer re-focus the place or mutate observable state during a view update.
+- **Crash diagnostics:** new privacy-safe, bounded `CrashBreadcrumbs` trail persisted across launches (stage identifiers only, no coordinates, queries or place names), shown in Navigation diagnostics.
+- **Tests:** `V64RoutingRecoveryTests` (world clamping, non-finite rejection, renderer at country zoom, every `RouteWaypoint` selection kind, repeated planner open/close, breadcrumb rotation) and `V64DirectionsFlowUITests` (fixture-backed search → detail → Directions → planner → preview → map, three iterations).
+- See [V6.4 tracking](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).
+
 ## 1.5.6 build 17 — V6.3.3 Stability Recovery & Search Experience 3.0
 
 - **Crash & Stability Recovery (Milestone A):** Replaced `CGPath.copy(strokingWithWidth:)` in `SegmentedDrivingRouteRenderer` with tile-bounded `.sourceAtop` hardware raster masking (eliminating multi-threaded stroke tessellation OOM/CoreGraphics abort risks), removed `Dictionary(uniqueKeysWithValues:)` fatal traps in `SavedMapMarkers` and `RouteFlow`, added `MapGeometrySafety` region and bottom-panel-aware `edgePadding` clamping, guarded `Task.sleep` traffic expiry intervals against `.distantFuture`/NaN overflow, added bounds guards in `InteractivePanel`, implemented `MapCanvas.dismantleUIView` teardown and camera-task cancellation, added corrupted road-tile cache self-healing in `OSMRoadDataProvider`, and guarded non-finite numeric conversions in `NavigationEventLog`, `RouteGeometryIndex`, `OSRMRoutingProvider`, `RoadGraph`, and `TransitNavigationTracker`.

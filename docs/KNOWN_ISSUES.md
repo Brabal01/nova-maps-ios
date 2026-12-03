@@ -1,5 +1,11 @@
 # Known issues & verified limitations
 
+## V6.4 (`1.6.0` build `18`) — Checkpoint 1
+
+- **Directions crash root cause still unconfirmed:** no `.ips` report from the iPhone 14 exists yet. The two deferred MapKit/CoreGraphics vectors found on the real path (transparency-layer inflation in `SegmentedDrivingRouteRenderer`, un-world-clamped `MKMapRect` in `MapGeometrySafety.safeMapRect`) are fixed, and the transition defects are fixed, but physical reproduction is still required before declaring the crash resolved.
+- **Search camera and Google Places are unchanged in this build.** Excessive zoom-out, search relevance and the Google provider are Checkpoint 2 and 3 scope.
+- **Automated iOS tests:** `Fast IPA Build` compiles and packages only. A manual `Full Verification` run is required to execute `V64RoutingRecoveryTests`, `V64DirectionsFlowUITests` and the Release smoke suites.
+
 ## V6.3.3 (`1.5.6` build `17`)
 
 - **Physical iPhone 14 crash root cause unconfirmed without `.ips`:** No `.ips` crash report from the physical iPhone 14 crash in V6.3.2 was available during implementation. All P0/P1 runtime crash, OOM, MapKit geometry, and concurrency vectors identified by static audit were fixed (`SegmentedDrivingRouteRenderer`, `Dictionary(uniqueKeysWithValues:)`, `MapGeometrySafety`, `Task.sleep` clamping, `InteractivePanel` bounds, `MapCanvas.dismantleUIView`, corrupted cache self-healing), but physical device launch & field testing on iPhone 14 is still required before declaring the build stable.

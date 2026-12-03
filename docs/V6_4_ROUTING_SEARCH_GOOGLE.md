@@ -1,0 +1,123 @@
+# Nova Maps V6.4 — Routing Crash Fix, Search Recovery & Native Google Places
+
+## 1. Baseline
+
+- **Branch:** `feature/v6-4-routing-search-google-places`
+- **Branched from:** `feature/v6-3-3-stability-search-experience` at `511c6f35fac191c5ea70b6a5d740fa2642c6d68f`
+- **Previous IPA commit:** `4ff29ebcb37ec45286c343819d937fc5a6319694` (`1.5.6` build `17`, Fast IPA [47185765403](https://github.com/Brabal01/nova-maps-ios/actions/runs/47185765403))
+- **Target release:** `1.6.0` (builds `18`, `19`, `20` for checkpoints 1–3), minimum iOS `18.0`, SideStore/LiveContainer compatible.
+- **Physical crash report:** still not supplied. No root cause is claimed as physically confirmed; every hypothesis below is labelled as such until the `.ips` report or a field reproduction confirms it.
+
+### Field symptoms reported for V6.3.3
+
+1. The app terminates after selecting a place and tapping **Trasa / Directions** (P0).
+2. Search still zooms the map out excessively (P1).
+3. Search result quality is insufficient (P2).
+4. Google Places is still not implemented (P3).
+
+## 2. Approved decisions
+
+### Round 1 (closed)
+
+| # | Decision |
+| --- | --- |
+| Q1 | Investigate and adapt the Kite Maps / Vela Maps approach; no mandatory API key, Cloud project, billing account or Google SDK. |
+| Q2 | Owner dispatches `Full Verification` manually in the GitHub UI. No PAT, no `gh`, no workflow-file changes. |
+| Q3 | Proceed with crash diagnosis immediately; add persistent breadcrumbs; treat causes as hypotheses until confirmed. |
+| Q4 | Three planned checkpoints (A; B+C; D+E), each independently buildable with an increasing build number. |
+
+### Round 2 (closed)
+
+| # | Decision |
+| --- | --- |
+| Q1 | **Clean-room native Swift implementation.** Kite/Vela are behavioural references only. No GPL code copied. Nova Maps keeps its current licensing status. |
+| Q2 | Never fabricate Google consent cookies, never bypass consent/CAPTCHA/auth/rate limits. Provider becomes unavailable and falls back to Apple + Photon. |
+| Q3 | Single `MapCameraCoordinator` with explicit camera authority and generation-based invalidation; all `MKMapView` camera mutations go through it; integrate incrementally. |
+| Q4 | Preserve the current camera only when its scale suits the intent; a country/continent viewport must never block a local zoom-in; validate the final visible region and correct at most once. |
+| Q5 | Google data only in a short-lived memory cache (~10 min), no disk, no backups, no exports, no diagnostics payloads; explicit attribution; keep "Open in Google Maps". |
+
+## 3. P0 — Directions crash investigation
+
+### 3.1 What was ruled out by tracing the real path
+
+The synchronous production path was traced end to end:
+
+`PlaceDetailView.actionBar` → `onRoute` → `ExplorerView.openRoutePlanner(destination:)` → `RouteFlow.open` → `RoutePlanningSession.open/start` → `RoutePlanningEngine.calculate` → `CompositeRoutingProvider.options`.
+
+Findings:
+
+- **No force unwrap, `try!`, `as!`, `precondition` or `fatalError`** exists on this path. The only `fatalError` calls in the app are five `required init?(coder:)` bodies that are never reached.
+- `Dictionary(uniqueKeysWithValues:)` is gone from the app; both former sites use `uniquingKeysWith`.
+- `RouteWaypoint(selection:)` is safe for Apple items, Photon/OSM results, saved pins and dropped pins: `reference` and `point` are optional and every consumer guards them.
+- `CompositeRoutingProvider` converts per-leg errors into `RouteFailure`; it never terminates the process.
+- `openRoutePlanner` itself does not touch the map camera or any renderer.
+
+### 3.2 Confirmed structural defects (fixed in Checkpoint 1)
+
+| ID | Defect | Effect |
+| --- | --- | --- |
+| **P0-1** | `SegmentedDrivingRouteRenderer.render` inflated the MapKit tile by `casingWidth = 13 / zoomScale` and passed it to `context.beginTransparencyLayer(in:)`. At `zoomScale ≈ 1e-3` that rect is inflated by ~13 000 map points per side. | CoreGraphics can reserve a backing store for the inflated rect instead of the visible clip → multi-GB allocation / `CGBitmapContextCreate` failure / jetsam. **Primary crash hypothesis** (fires the first time the `.driving` overlay paints, i.e. immediately after tapping Directions). |
+| **P0-2** | `MapGeometrySafety.safeMapRect` validated finiteness but never clamped the result to `MKMapRect.world`; the antimeridian unwrap in `RouteCameraController.fit` can produce `origin.x < 0`. | `setVisibleMapRect` raises `NSInvalidArgumentException` for an out-of-world rect. **Secondary crash hypothesis.** |
+| **P0-3** | `ExplorerView.openRoutePlanner` left `map.selection` focused (`followsSelection == true`). | `MapCanvas.viewportChanged` re-focused the **place** 210 ms after any layout change, overriding the route camera. Non-fatal, but a real broken transition. |
+| **P0-4** | `.onChange(of: panel)` re-focused the selection whenever the detent changed, even while the planner was open. | Same as P0-3 through a second path. |
+| **P0-5** | `.onChange(of: routes.session.camera?.id)` mutated `map.tracking` synchronously inside a view-update callback. | SwiftUI `AttributeGraph` re-entrancy risk ("modifying state during view update"). |
+
+### 3.3 Fixes applied
+
+- **Renderer:** the transparency layer rect is now `tile.intersection(context.boundingBoxOfClipPath)` (falling back to MapKit's own `mapRect` when no clip box exists), with finite/positive validation. Traffic and travelled bands are clipped by the same layer rect. The casing stroke remains unbounded but is always clipped by CoreGraphics, so it cannot allocate a large layer.
+- **Geometry:** `safeMapRect` caps the target size to `MKMapRect.world` and shifts the origin back inside the world while preserving the requested size.
+- **Planner transition:** `openRoutePlanner` now stops selection focus, installs `currentPosition`/`isOffline` **before** `routes.open`, and refuses a second invocation within 1.5 s while the newly opened planner is still `.editing`/`.loading`/`.waitingForLocation` (rapid double-tap guard).
+- **Panel callback:** while `routes.isOpen`, detent changes only drive the route overview and never re-focus the place.
+- **Tracking callback:** deferred to the next main-actor turn.
+
+### 3.4 Diagnostics
+
+`CrashBreadcrumbs` (`Sources/Navigation/CrashBreadcrumbs.swift`) persists a bounded (64-entry) trail of fixed stage identifiers in `UserDefaults`, rotates it at launch and exposes the previous launch trail in **Settings → Navigation diagnostics → Crash breadcrumbs**. Stages recorded for this milestone:
+
+`app.launch`, `route.planner.open.begin`, `route.planner.open.end`, `route.calculate.begin`, `route.calculate.waitingForLocation`, `route.calculate.ready`, `route.calculate.partialFailure`, `route.calculate.cancelled`, `route.calculate.failed`, `route.renderer.create.driving`, `app.terminate`.
+
+No coordinates, queries, place names, identifiers or account data are stored.
+
+## 4. Checkpoint log
+
+### Checkpoint 1 — Milestone A (P0 routing crash recovery)
+
+- **Version:** `1.6.0` build `18`.
+- **Status:** implemented, awaiting CI and field verification.
+- **Changed files:** `Sources/Map/SegmentedDrivingRouteRenderer.swift`, `Sources/Map/MapGeometrySafety.swift`, `Sources/Map/RouteOverlayManager.swift`, `Sources/Design/ExplorerView.swift`, `Sources/Design/NavigationDiagnosticsView.swift`, `Sources/Routing/RoutePlanningSession.swift`, `Sources/AppCore/NovaMapsApp.swift`, `Sources/Navigation/CrashBreadcrumbs.swift` (new), `Tests/V64RoutingRecoveryTests.swift` (new), `UITests/V64DirectionsFlowUITests.swift` (new), both `Localizable.strings`, `project.yml`.
+- **Tests added:**
+  - `V64RoutingRecoveryTests` — world clamping of `safeMapRect`, rejection of non-finite/negative input, explicit maximum span, renderer paint at country zoom and with degenerate geometry, `RouteWaypoint` from every selection kind, repeated planner open/close, idempotent cancel, breadcrumb rotation/bounding.
+  - `V64DirectionsFlowUITests` — real production flow with deterministic fixtures: search result → place detail → Directions → planner → route preview → back to map, repeated three times.
+- **Executed tests:** none locally (Windows host, no Xcode). All verification runs on GitHub Actions.
+- **Remaining hypotheses:** P0-1 and P0-2 stay hypotheses until the `.ips` report or a field reproduction confirms them.
+
+### Checkpoint 2 — Milestones B + C (camera + search) — pending
+
+### Checkpoint 3 — Milestones D + E (Google Places + release) — pending
+
+## 5. Google Places — established facts
+
+Prototype measurements (no key, no account, no cookies) from a Czech network:
+
+| Query | HTTP | Observed data |
+| --- | --- | --- |
+| `Šantovka` (Olomouc) | 200 | Galerie Šantovka, Polská 1, 779 00 Olomouc 9, `49.5871442 / 17.2576986`, rating 4.4, 16 377 reviews, website, `place_id ChIJm_k3UGJOEkcRWqhpHadLJuk`, feature ID, photos, open status |
+| `Lidl Olomouc` | 200 | 56 feature IDs, 41 photos, coordinates |
+| `Eiffel Tower` | 200 | 29 feature IDs, global result |
+| `Šant` (autocomplete) | 200 | place suggestions + query suggestions |
+
+- No bot wall, no CAPTCHA, and **no consent cookie pre-seeding was required**; the client therefore never fabricates consent.
+- The response shape differs from the paths published in the reference projects (the documented `root[64]` results node was empty in the sampled responses), so parsers must be written against observed payloads and validated by fixtures, never copied.
+- A successful HTTP response is **not** evidence of permission to integrate the content. The provider stays experimental, independently selectable and never default until availability, authorized usage and stability are verified.
+
+## 6. Search camera — established facts (input for Checkpoint 2)
+
+- There are **five independent camera writers** and no authority: `MapEngine.command`, `searchCameraDecision`, `RouteCameraRequest`, `NavigationCameraFrame` and the `viewportChanged` re-focus. `grep` for `CameraAuthority`/`CameraCoordinator` returns zero matches.
+- `MapEngine` boots at a **320 km** region, so a `keepCurrent` search decision preserves country scale. The reported "extreme zoom-out" is therefore frequently **a zoom-in that never happened**.
+- `maximumSpanMeters` is applied to the `MKMapRect` **before** `edgePadding`; with the results sheet settled (~310 pt bottom padding) the rendered span is **~1.86×** the cap.
+- `SearchCameraController` returns `keepCurrent` for `manualPanDuringLoad`, `searchThisArea`, `noResults`, `ambiguousClusters`, `alreadyVisibleInViewport` and `noLocalMatchPreservedCamera`; these are the outcomes that leave a country-scale viewport untouched.
+- `regionOrCountry` is the only unbounded branch (`maximumSpanMeters: nil`).
+
+## 7. Next step
+
+Proceed to Checkpoint 2: introduce `MapCameraCoordinator` with explicit authority and generation invalidation, enforce the allowed span on the **rendered** region (post-write validation, at most one correction), and fix search relevance for the Šantovka/Olomouc scenario.

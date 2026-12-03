@@ -123,6 +123,23 @@ final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
         let tile = mapRect.insetBy(dx: -casingWidth, dy: -casingWidth)
         guard !tile.isNull, !tile.isEmpty,
               centerline.boundingBoxOfPath.insetBy(dx: -casingWidth, dy: -casingWidth).intersects(tile) else { return }
+
+        // `casingWidth` is a screen-space width expressed in map points, so it grows as 1/zoomScale
+        // (13 pt at zoomScale 1e-3 is ~13 000 map points). Handing that inflated rect to
+        // `beginTransparencyLayer(in:)` makes CoreGraphics reserve a backing store for the whole
+        // inflated area instead of the visible content, which is a multi-gigabyte allocation at
+        // country/continent zoom and terminates the process on device. MapKit only ever paints
+        // inside the current clip box, so the layer is bounded by the intersection with that box.
+        let clip = context.boundingBoxOfClipPath
+        let clipIsUsable = !clip.isNull && clip.width.isFinite && clip.height.isFinite
+            && clip.width > 0 && clip.height > 0
+        let usableClip = clipIsUsable ? clip : mapRect
+        var layerRect = tile.intersection(usableClip)
+        if layerRect.isNull || layerRect.isEmpty { layerRect = usableClip }
+        guard !layerRect.isNull, !layerRect.isEmpty,
+              layerRect.width.isFinite, layerRect.height.isFinite,
+              layerRect.width > 0, layerRect.height > 0 else { return }
+
         context.saveGState()
         context.setLineJoin(.round)
         context.setLineCap(.round)
@@ -134,7 +151,8 @@ final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
         // Render the inner fill and traffic/traveled bands inside a tile-bounded transparency layer
         // using `.sourceAtop` hardware raster masking instead of `CGPath.copy(strokingWithWidth:)`,
         // avoiding multi-threaded stroke tessellation memory spikes on long routes.
-        context.beginTransparencyLayer(in: tile, auxiliaryInfo: nil)
+        // The layer uses the clip-bounded rect, never the zoom-inflated `tile`.
+        context.beginTransparencyLayer(in: layerRect, auxiliaryInfo: nil)
         context.setLineJoin(.round)
         context.setLineCap(.round)
         context.setLineWidth(fillWidth)
@@ -148,10 +166,10 @@ final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
             let bandWidth = fillWidth + 1 / safeZoom
             context.setLineWidth(bandWidth)
             for band in bands {
-                paint(band.stroke, color: band.color, in: context, tile: tile, width: bandWidth)
+                paint(band.stroke, color: band.color, in: context, tile: layerRect, width: bandWidth)
             }
             if let traveled {
-                paint(traveled, color: gray, in: context, tile: tile, width: bandWidth)
+                paint(traveled, color: gray, in: context, tile: layerRect, width: bandWidth)
             }
         }
         context.endTransparencyLayer()

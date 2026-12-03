@@ -27,6 +27,8 @@ struct ExplorerView: View {
     @State private var pendingRoadStart: RoadStart?
     @State private var showLayersOverlay = false
     @State private var bottomPanelHeight: CGFloat = 152
+    /// Guards against a second "Directions" tap restarting the planner while the first is loading.
+    @State private var routePlannerOpenedAt = Date.distantPast
     #if DEBUG
     @State private var pendingSimulation: RouteMode?
     #endif
@@ -291,7 +293,10 @@ struct ExplorerView: View {
         }
         .onChange(of: routes.session.selected?.id) { _, _ in routes.routeChanged() }
         .onChange(of: routes.session.camera?.id) { _, command in
-            if command != nil { map.tracking = .off }
+            guard command != nil else { return }
+            // Deferred: mutating observable state from inside a view-update callback can re-enter
+            // AttributeGraph. The tracking reset only needs to land after the current update pass.
+            Task { @MainActor in map.tracking = .off }
         }
         .onChange(of: search.batch?.id) { _, _ in
             guard let batch = search.batch, presentation.context == .search, !routes.isOpen else { return }
@@ -311,9 +316,15 @@ struct ExplorerView: View {
             }
         }
         .onChange(of: panel) { _, _ in
-            if routes.isOpen && routes.session.fitsOverview && routes.target == nil {
-                routes.session.showOverview()
-            } else if presentation.context == .place || presentation.context == .measurement {
+            if routes.isOpen {
+                // While planning, panel changes belong to the route overview and must never
+                // re-focus the previously selected place.
+                if routes.session.fitsOverview && routes.target == nil {
+                    routes.session.showOverview()
+                }
+                return
+            }
+            if presentation.context == .place || presentation.context == .measurement {
                 map.reframeSelection()
             }
         }
@@ -799,7 +810,22 @@ struct ExplorerView: View {
         }
     }
 
+    /// True while a freshly opened planner has not produced a result yet.
+    private var routePlannerIsWorking: Bool {
+        switch routes.session.state {
+        case .editing, .loading, .waitingForLocation: true
+        default: false
+        }
+    }
+
     private func openRoutePlanner(destination: RouteWaypoint? = nil, mode: RouteMode? = nil) {
+        // A rapid second tap must never tear down and restart an in-flight calculation.
+        if routes.isOpen, routePlannerIsWorking,
+           Date().timeIntervalSince(routePlannerOpenedAt) < 1.5 {
+            return
+        }
+        routePlannerOpenedAt = Date()
+        CrashBreadcrumbs.mark("route.planner.open.begin")
         if presentation.context == .measurement { stopMeasurement() }
         showLayersOverlay = false
         detail.cancel()
@@ -807,8 +833,12 @@ struct ExplorerView: View {
         searchCameraDecision = nil
         clusterPlaces = nil
         map.tracking = .off
-        routes.open(destination: destination)
-        if let mode { routes.session.setMode(mode) }
+        // The selected-place focus must not survive into the planner. `MapCanvas.viewportChanged`
+        // re-applies `engine.selection` 210 ms after any layout change, which would otherwise
+        // overwrite the route camera with the place camera right after the planner opens.
+        map.stopFocusingSelection()
+        // Closures must be installed before `routes.open` so a synchronous recalculation can never
+        // observe the previous draft's position/offline providers.
         routes.session.currentPosition = { [weak map, weak location] in
             #if DEBUG
             if InterfaceFixtures.enabled { return GeoPoint(coordinate: InterfaceFixtures.region.center) }
@@ -817,11 +847,14 @@ struct ExplorerView: View {
             return map?.routingLocation()
         }
         routes.session.isOffline = { [weak connectivity] in connectivity?.isOffline ?? false }
+        routes.open(destination: destination)
+        if let mode { routes.session.setMode(mode) }
         resize(.middle)
         if destination != nil {
             if !usesFixtureLocation { requestRoutingLocation() }
             routes.session.start()
         }
+        CrashBreadcrumbs.mark("route.planner.open.end")
     }
 
     private func prepareSimulation(_ mode: RouteMode) {

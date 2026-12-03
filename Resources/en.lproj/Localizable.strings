@@ -764,3 +764,9 @@
 "Map annotations" = "Map annotations";
 "Recorded transitions" = "Recorded transitions";
 "Last error" = "Last error";
+
+"Crash breadcrumbs" = "Crash breadcrumbs";
+"Previous launch" = "Previous launch";
+"Last recorded stage" = "Last recorded stage";
+"Previous launch ended unexpectedly" = "Previous launch ended unexpectedly";
+"Stage trail" = "Stage trail";

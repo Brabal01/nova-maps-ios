@@ -95,6 +95,24 @@ struct NavigationDiagnosticsView: View {
                 }
             }
 
+            Section("Crash breadcrumbs") {
+                let previous = CrashBreadcrumbs.previousSession()
+                LabeledContent("Previous launch", value: previous.first.map {
+                    Date(timeIntervalSince1970: $0.at).formatted(date: .abbreviated, time: .shortened)
+                } ?? "—")
+                LabeledContent("Last recorded stage", value: previous.last?.stage ?? "—")
+                if CrashBreadcrumbs.previousSessionEndedUnexpectedly() {
+                    Label("Previous launch ended unexpectedly", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                }
+                if !previous.isEmpty {
+                    Text(verbatim: previous.suffix(10).map(\.stage).joined(separator: " → "))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Stage trail")
+                }
+            }
+
             Section("Road intelligence") {
                 let objects = road.objectDiagnostics
                 LabeledContent("Use OpenStreetMap road data") {

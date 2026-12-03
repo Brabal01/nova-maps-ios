@@ -1,5 +1,19 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.4 (`1.6.0` build `18`) — Checkpoint 1: P0 Directions Crash Recovery
+
+- **Active branch:** `feature/v6-4-routing-search-google-places` (branched from `feature/v6-3-3-stability-search-experience` at `511c6f35fac191c5ea70b6a5d740fa2642c6d68f`).
+- **Tracking doc:** [docs/V6_4_ROUTING_SEARCH_GOOGLE.md](docs/V6_4_ROUTING_SEARCH_GOOGLE.md) — approved Round 1 + Round 2 decisions, P0 trace results, fixes, checkpoint log, next step.
+- **Scope of this checkpoint:** fix the process termination when tapping **Trasa / Directions** from the place detail, make the place → route-planning transition atomic, and add persistent crash breadcrumbs. No search, camera or Google changes yet.
+- **P0 trace result (important):** the synchronous path has **no** force unwrap, `precondition`, `fatalError`, `try!`, `as!` or `Dictionary(uniqueKeysWithValues:)`. Two deferred MapKit/CoreGraphics vectors remain and are fixed:
+  1. `SegmentedDrivingRouteRenderer` passed a rect inflated by `13 / zoomScale` to `beginTransparencyLayer(in:)` → potential multi-GB backing store at country zoom (**primary hypothesis**).
+  2. `MapGeometrySafety.safeMapRect` never clamped to `MKMapRect.world` → `setVisibleMapRect` invalid-region exception (**secondary hypothesis**).
+- **Also fixed:** the planner transition no longer leaves the place selected-and-focused (which let `MapCanvas.viewportChanged` re-focus the place 210 ms later), a rapid double-tap can no longer restart an in-flight calculation, and two `.onChange` handlers no longer mutate observable state during a view update.
+- **Diagnostics:** new `CrashBreadcrumbs` (bounded, privacy-safe, no coordinates/queries) surfaced under Settings → Navigation diagnostics → **Crash breadcrumbs**.
+- **Tests added:** `Tests/V64RoutingRecoveryTests.swift`, `UITests/V64DirectionsFlowUITests.swift` (real fixture-backed place → Directions → planner → preview loop, three iterations).
+- **Verification:** no local Xcode on this host; compilation and tests run on GitHub Actions. A successful compile is **not** treated as proof the crash is gone. The `.ips` report from the iPhone 14 is still outstanding.
+- **Next step:** run the manual `Full Verification` (see the tracking doc), install the checkpoint IPA, reproduce the Directions flow on the iPhone 14, then start Checkpoint 2 (`MapCameraCoordinator` + search camera/relevance).
+
 ## V6.3.3 (`1.5.6` build `17`) — Fast IPA Build Verified (`4ff29eb`)
 
 - **Active branch:** `feature/v6-3-3-stability-search-experience` (branched from `feature/v6-3-2-google-traffic-road-intelligence` at `7c484067055dce2b2c669445c4179e96339b6651`).

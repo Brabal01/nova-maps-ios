@@ -453,6 +453,7 @@ final class RouteOverlayManager {
         switch line.path.style {
         case .driving:
             diagnostics.renderersCreated += 1
+            CrashBreadcrumbs.mark("route.renderer.create.driving")
             let renderer = SegmentedDrivingRouteRenderer(polyline: line.line, imagery: imageryContrast, traits: mapTraits)
             renderer.update(from: paint(for: line, in: drivingPaint), invalidate: false)
             return renderer
