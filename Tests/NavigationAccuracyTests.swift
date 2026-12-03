@@ -14,10 +14,13 @@ final class NavigationAccuracyTests: XCTestCase {
 
     func testRoundaboutTextNeedsCorroborationAndKeepsExitNumber() throws {
         let turn = [point(-85, 0), point(0, 0), point(0, -85)]
-        let contradicted = try cue("At the roundabout, take the second exit", points: turn)
-        XCTAssertEqual(contradicted.kind, .unknown)
-        XCTAssertEqual(contradicted.confidence, .conflict)
-        XCTAssertNil(contradicted.voiceInstruction)
+        // V6.2 Milestone 8: A reliably identified roundabout instruction must NEVER degrade to a generic
+        // `.unknown` arrow even on a short 1st-exit turn without a >= 105° circular arc.
+        let uncorroborated = try cue("At the roundabout, take the second exit", points: turn)
+        XCTAssertEqual(uncorroborated.kind, .roundabout)
+        XCTAssertEqual(uncorroborated.confidence, .providerOnly)
+        XCTAssertEqual(uncorroborated.exitNumber, 2)
+        XCTAssertEqual(uncorroborated.roundabout?.confidence, .textOnly)
 
         let circle = [point(-85, 0), point(0, 0), point(12, 0), point(21, 6), point(25, 16), point(21, 25), point(11, 31)]
         let valid = try cue("Na kruhovém objezdu použijte 2. výjezd", points: circle)

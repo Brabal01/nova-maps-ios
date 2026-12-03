@@ -104,7 +104,7 @@ enum ManeuverResolver {
         if endsLeg, matches(words, #"^(you (have )?arrived|arrive at|destination (is|will be)|dorazili jste|dojeli jste|cil (je|bude)|prijezd do|jste v cili)\b"#) {
             kind = finalLeg ? .destination : .waypoint
             confidence = .providerOnly
-        } else if matches(words, #"(^|\b)(at (the |a )?roundabout|enter (the |a )?roundabout|exit (the |a )?roundabout|take (the )?(roundabout|[0-9]+(st|nd|rd|th)? exit (at|from) the roundabout)|na kruhovem objezdu|vjedte na kruhovy objezd|vyjedte z kruhoveho objezdu|na rondelu|kruhovy objezd|kreisverkehr|rond point|rotonda|rotatoria|na rondzie|rotonde)\b"#) {
+        } else if matches(words, #"^(at (the |a )?roundabout|enter (the |a )?roundabout|exit (the |a )?roundabout|take (the )?(roundabout|[0-9]+(st|nd|rd|th)? exit (at|from) the roundabout)|na kruhovem objezdu|vjedte na kruhovy objezd|vyjedte z kruhoveho objezdu|na rondelu|kruhovy objezd|im kreisverkehr|am kreisverkehr|kreisverkehr|au rond point|rond point|en la rotonda|rotonda|alla rotonda|rotatoria|na rondzie|rotonde)\b"#) {
             // V6.2 Milestone 8: Never degrade a reliably identified roundabout to a generic arrow (.unknown)
             // just because a 1st-exit turn has a short arc (< 105°).
             kind = .roundabout
