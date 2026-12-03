@@ -4,7 +4,9 @@
 
 - Branch `feature/v6-3-1-google-places-navigation-polish` from `e61210e`.
 - Implemented the roundabout, maneuver preview, route paint and panel changes described in [V6.3.1 implementation and acceptance](V6_3_1_GOOGLE_NAVIGATION_POLISH.md).
-- **Verification:** Windows source checks only. Fast IPA release verification is tracked here after the build completes. Simulator and physical iPhone 14 acceptance are pending for this version.
+- **Local checks:** Swift parser comparison across 23 changed Swift files, seven roundabout/exit fixtures plus two lookalikes against the production expressions, shell syntax and whitespace checks passed.
+- **Fast IPA Build:** Run [47168242550](https://github.com/Brabal01/nova-maps-ios/actions/runs/47168242550) compiled Release SideStore at `baad496ae73bc2d2177c6ecbd0e37db37656235b` and packaged and validated `NovaMaps-v1.5.4-SideStore.ipa`. SHA-256 `2b15c00b5a354d8e3fd343a6dce2f884ae3e0dcf48d963ac382f94ca21c05ad8`. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47168242550/artifacts/15756727405)
+- **Automated iOS verification:** `NOT RUN`. Fast IPA compiled the app target only. The new XCTest cases and simulator UI behavior still need manual Full Verification. Physical iPhone 14 checks are pending for V6.3.1.
 - **Provider availability:** Google Places is unavailable within the approved constraints. Apple, Photon/OSM and Hybrid search operate through the existing Search Experience 2.0 stack. [Google Places policy](GOOGLE_PLACES_INTEGRATION_POLICY.md)
 
 ## V6.3 Search Experience 2.0 & Navigation Experience (`1.5.3` build `14`, Fast IPA Build)
@@ -14,7 +16,7 @@
 - **Local Windows checks:** Static enum-switch exhaustiveness check & 1:1 EN/CS localization parity verified. Follow-up build-recovery review: no local Swift/Xcode toolchain is available on Windows, so the authoritative compile signal remains CI.
 - **GitHub Actions CI (`Fast IPA Build`):** Run [47159886674](https://github.com/Brabal01/nova-maps-ios/actions/runs/47159886674) on `72e5996` **succeeded** (Release SideStore compile + IPA packaging + `validate-ipa.py` + SHA-256; automated simulator tests `NOT RUN`). Artifact `NovaMaps-SideStore-Fast` (3.3 MB) published. Prior run [47156217351](https://github.com/Brabal01/nova-maps-ios/actions/runs/47156217351) on `79c09be` failed with exit 65 at `Sources/Search/OpenDataPlaceProvider.swift:231` (main-actor-isolated `photonLanguageCode()` called from `nonisolated` `buildRequestURL`); fixed by making the helper `nonisolated` (it only reads Sendable `Locale.current`).
 - **Test-target status:** `Fast IPA Build` compiles only the app target, so the three V6.3 test suites are not compiled there. A targeted static review repaired invalid `RouteManeuver`/`RouteLeg`/`RouteAlternative` call sites (missing `notice:`, waypoints passed as `Date`, explicit `id:` rejected by the memberwise initializer); they still require a manual `Full Verification` run to be compiled and executed.
-- **Physical iPhone 14 checks:** Pending SideStore installation of `NovaMaps-v1.5.3-SideStore.ipa`.
+- **Physical iPhone 14 checks:** The owner tested the V6.3 Fast IPA on device and reported the roundabout icon, preview interaction, traffic and panel issues addressed in V6.3.1.
 
 ## V6.2 Global Traffic, Route Rendering & Navigation Experience (`1.5.2` build `13`, In Verification)
 

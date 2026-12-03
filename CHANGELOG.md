@@ -7,6 +7,7 @@
 - Reworked driving route paint into one renderer per continuous leg with a shared stroke mask for blue, verified traffic and gray progress. Kept Apple map traffic opt-in when used as a fallback and blocked external traffic matching for Apple routes.
 - Added finger-tracked bottom panel detents and protected scroll and carousel gestures. The map receives settled panel insets.
 - Google Places is unavailable without an authorized integration that meets the no-key, no-Cloud and no-billing requirements. Added focused regression cases for maneuver, traffic and panel behavior. See [verification status](docs/PROJECT_STATUS.md).
+- Fast IPA Release SideStore compiled and the IPA passed validation on build commit `baad496`. Automated iOS tests are `NOT RUN` and device acceptance is pending. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47168242550/artifacts/15756727405)
 
 ## 1.5.3 build 14 — V6.3 Search Experience 2.0 & Navigation Experience (`feature/v6-3-search-experience-google-places`)
 

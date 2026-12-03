@@ -16,7 +16,7 @@
 - **Fast IPA Build Verification Status:** `NovaMaps-SideStore-Fast` is an `UNVERIFIED — DEVICE TEST BUILD` (Release compile + strict IPA validation passed; automated unit/UI/smoke tests `NOT RUN` until manual `Full Verification`). Latest successful run: [47159886674](https://github.com/Brabal01/nova-maps-ios/actions/runs/47159886674) on `72e5996` (artifact `NovaMaps-SideStore-Fast`).
 - **V6.3 test suites not compiled by Fast IPA:** `Fast IPA Build` builds only the app target, so `V63NavigationAndRenderingTests`, `V63PedestrianMapMatchingTests`, and `V63SearchAndGlobalMatrixTests` are compiled and executed only by the manual `Full Verification` workflow. Invalid initializer call sites found by static review were repaired in `72e5996`, but no compile/run evidence exists yet; the first `Full Verification` run may still surface failures.
 - **External POI enrichment remains suspended (F-004 / F-005 — Deferred to V6.4):** `PlaceEnrichmentPolicy.isTemporarilySuspended = true` remains intact.
-- **Physical iPhone 14 field verification pending:** Live testing of solid blue driving route, smooth recenter, compass orientation modes, stationary heading cone, pedestrian sidewalk tolerance, swipeable maneuver preview, and 1-tap search remains pending on physical iPhone 14 hardware.
+- **Physical iPhone 14 feedback:** The owner tested the V6.3 Fast IPA and reported issues with roundabouts, preview interaction, traffic and panel gestures. The V6.3.1 section links the follow-up device checks.
 
 ## V6.2 (`1.5.2` build `13`)
 
