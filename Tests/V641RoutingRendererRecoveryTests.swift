@@ -9,9 +9,14 @@ import XCTest
 @MainActor
 final class V641RoutingRendererRecoveryTests: XCTestCase {
 
+    /// `MKMapView.delegate` is weak; tests must retain the delegate for renderer callbacks.
+    private var delegates: [ObjectIdentifier: MKMapViewDelegate] = [:]
+
     private func makeMap(_ manager: RouteOverlayManager) -> MKMapView {
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        map.delegate = V641OverlayDelegate(manager: manager)
+        let delegate = V641OverlayDelegate(manager: manager)
+        delegates[ObjectIdentifier(map)] = delegate
+        map.delegate = delegate
         return map
     }
 

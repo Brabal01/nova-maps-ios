@@ -59,7 +59,8 @@ final class V64RoutingRecoveryTests: XCTestCase {
     func testDrivingOverlayPathCreatesNativeRenderersAndKeepsOverlayIdentity() throws {
         let manager = RouteOverlayManager()
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        map.delegate = V64OverlayDelegate(manager: manager)
+        let delegate = V64OverlayDelegate(manager: manager)
+        map.delegate = delegate
 
         let coordinates = (0..<64).map { index in
             CLLocationCoordinate2D(latitude: 49.59 + Double(index) * 0.01,
@@ -101,7 +102,8 @@ final class V64RoutingRecoveryTests: XCTestCase {
     func testDrivingOverlayIgnoresDegenerateGeometryWithoutCrashing() {
         let manager = RouteOverlayManager()
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        map.delegate = V64OverlayDelegate(manager: manager)
+        let delegate = V64OverlayDelegate(manager: manager)
+        map.delegate = delegate
 
         let single = GeoPoint(latitude: 49.59, longitude: 17.25)!
         let duplicate = [single, single, single]

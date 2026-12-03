@@ -100,10 +100,12 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
             lastFailure = nil
             return results
         } catch {
-            GooglePlacesStatusStore.shared.recordFailure(
-                (error as? GooglePlacesError) ?? .transport,
-                diagnostics: await client.diagnostics
-            )
+            if (error as? GooglePlacesError) != .empty {
+                GooglePlacesStatusStore.shared.recordFailure(
+                    (error as? GooglePlacesError) ?? .transport,
+                    diagnostics: await client.diagnostics
+                )
+            }
             throw error
         }
     }

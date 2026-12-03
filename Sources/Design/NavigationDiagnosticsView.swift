@@ -230,15 +230,15 @@ struct NavigationDiagnosticsView: View {
 
     private func googleStatusLabel(_ state: GooglePlacesStatusStore.State) -> String {
         switch state {
-        case .idle: "Not used"
-        case .selected: "Selected"
-        case .connecting: "Connecting"
-        case .active: "Active"
-        case .empty: "No results"
-        case .unsupported: "Response unsupported"
-        case .unavailable: "Temporarily unavailable"
-        case .restricted: "Restricted"
-        case .fallback: "Apple + Photon fallback"
+        case .idle: return "Not used"
+        case .selected: return "Selected"
+        case .connecting: return "Connecting"
+        case .active: return "Active"
+        case .empty: return "No results"
+        case .unsupported: return "Response unsupported"
+        case .unavailable: return "Temporarily unavailable"
+        case .restricted: return "Restricted"
+        case .fallback: return "Apple + Photon fallback"
         }
     }
 

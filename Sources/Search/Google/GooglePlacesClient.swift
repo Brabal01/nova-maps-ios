@@ -300,9 +300,8 @@ actor GooglePlacesClient {
         diagnostics.photoRequests += 1
 
         let parameter = Self.photosParameter(featureID: trimmed, count: count, cursor: cursor)
-        guard let body = try? JSONSerialization.data(
-            withJSONObject: [[["hspqX", parameter, NSNull(), "generic"]]]
-        ) else {
+        let form: [[[Any]]] = [[["hspqX", parameter, NSNull(), "generic"]]]
+        guard let body = try? JSONSerialization.data(withJSONObject: form) else {
             diagnostics.photoFailures += 1
             throw GooglePlacesError.malformedResponse
         }
@@ -390,8 +389,8 @@ actor GooglePlacesClient {
     /// `["wrb.fr","hspqX","<payload>",...]`.
     static func photoPayload(from data: Data) -> String? {
         let text = String(decoding: data, as: UTF8.self)
-        for line in text.split(whereSeparator: \.isNewline) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
+        for line in text.split(whereSeparator: { $0.isNewline }) {
+            let trimmed = String(line).trimmingCharacters(in: .whitespaces)
             guard trimmed.hasPrefix("["),
                   let lineData = trimmed.data(using: .utf8),
                   let chunk = try? JSONSerialization.jsonObject(with: lineData, options: [.fragmentsAllowed]),

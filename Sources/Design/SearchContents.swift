@@ -205,21 +205,21 @@ struct SearchContents: View {
         -> (text: LocalizedStringKey, icon: String, tint: Color) {
         switch state {
         case .active:
-            ("Results from Google Places", "checkmark.seal.fill", NovaPalette.positive)
+            return ("Results from Google Places", "checkmark.seal.fill", NovaPalette.positive)
         case .connecting, .selected:
-            ("Google Places is connecting", "antenna.radiowaves.left.and.right", NovaPalette.accent)
+            return ("Google Places is connecting", "antenna.radiowaves.left.and.right", NovaPalette.accent)
         case .empty:
-            ("Google Places returned no results", "magnifyingglass", .orange)
+            return ("Google Places returned no results", "magnifyingglass", Color.orange)
         case .fallback:
-            ("Apple + Photon fallback is active", "arrow.triangle.swap", .orange)
+            return ("Apple + Photon fallback is active", "arrow.triangle.swap", Color.orange)
         case .restricted:
-            ("Google Places is restricted here", "lock.fill", .orange)
+            return ("Google Places is restricted here", "lock.fill", Color.orange)
         case .unsupported:
-            ("Google response is not supported", "questionmark.circle", .orange)
+            return ("Google response is not supported", "questionmark.circle", Color.orange)
         case .unavailable:
-            ("Google Places is temporarily unavailable", "wifi.exclamationmark", .orange)
+            return ("Google Places is temporarily unavailable", "wifi.exclamationmark", Color.orange)
         case .idle:
-            ("Google Places", "globe", .secondary)
+            return ("Google Places", "globe", Color.secondary)
         }
     }
 

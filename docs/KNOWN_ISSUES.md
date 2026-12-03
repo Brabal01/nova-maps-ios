@@ -1,6 +1,6 @@
 # Known issues & verified limitations
 
-## V6.4.1 (`1.6.1` build `22`) - Checkpoint 2
+## V6.4.1 (`1.6.1` build `23`) - Checkpoint 2 (build 22 compile fix)
 
 - **Google review text, rating distribution, owner responses, popular times and live busyness are unavailable.** They are not part of the anonymous public response; obtaining them requires Google's rendered/authenticated page (hidden WebView or signed tokens), which Nova Maps does not load. The detail sheet shows rating and review count only, and says photographs are unavailable when they are.
 - **Google photos depend on the public gallery RPC.** It currently returns 10 photos per page in a limited anonymous session (50 requested). Pagination and photo categories are not implemented; categories additionally require the rendered page.

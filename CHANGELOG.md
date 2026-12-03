@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.1 build 22 - V6.4.1 Checkpoint 2: Google Places Completion & Native Traffic Bands
+## 1.6.1 build 23 - V6.4.1 Checkpoint 2: Google Places Completion & Native Traffic Bands (build 22 compile fix)
 
 - **Google metadata completed:** the existing keyless map-search response now yields phone, weekly opening hours with timezone, localized open/closed status, editorial description, accessibility/amenity attributes, price level, CID and the hero photo. A typed `GooglePlaceRecord` flows through `PlaceResult` and `MapSelection` into `PlaceDetailView`, so the detail sheet shows rating, review count, hours, description, attributes, call/website actions and photos without putting business data into `MKMapItem`.
 - **Photo gallery:** `GooglePlacesClient.photos(featureID:)` reads one page of the public `hspqX` gallery RPC, parses the chunked `wrb.fr` reply, resizes `googleusercontent` URLs for carousel/full-screen, and keeps a 10-minute memory-only cache (32 places). Loading cancels when the selected place changes; a photo failure only hides the photo section.

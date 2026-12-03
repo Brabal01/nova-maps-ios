@@ -39,8 +39,7 @@ final class V641GooglePlacesCompletionTests: XCTestCase {
         ["amenities","Vybaveni",[["/geo/type/establishment_poi/serves_vegetarian_food","Vegetarianske menu"]]],
         ["€€"],
         "https://lh3.googleusercontent.com/photo-abc=w1200-h900",
-        [\(dayBlocks)],
-        [[null,null,null,null,["Otevreno"],null,null,null,["Otevreno"]]]
+        [[\(dayBlocks)],[[null,null,null,null,["Otevreno"],null,null,null,["Otevreno"]]]]
         """
     }
 
@@ -212,7 +211,8 @@ final class V641GooglePlacesCompletionTests: XCTestCase {
     func testTrafficBandsRenderAsNativeSeverityColoredOverlays() throws {
         let manager = RouteOverlayManager()
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        map.delegate = V641BandDelegate(manager: manager)
+        let delegate = V641BandDelegate(manager: manager)
+        map.delegate = delegate
 
         let routeID = UUID()
         let leg = trafficLeg()
@@ -248,7 +248,8 @@ final class V641GooglePlacesCompletionTests: XCTestCase {
     func testTraveledPrefixReplacementDoesNotRecreateBandOverlays() {
         let manager = RouteOverlayManager()
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        map.delegate = V641BandDelegate(manager: manager)
+        let delegate = V641BandDelegate(manager: manager)
+        map.delegate = delegate
 
         let routeID = UUID()
         let leg = trafficLeg()

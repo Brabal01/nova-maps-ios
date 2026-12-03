@@ -519,7 +519,7 @@ struct PlaceDetailView: View {
                             Spacer()
                             Text(day.ranges.isEmpty ? String(localized: "Closed") : day.summary)
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(day.ranges.isEmpty ? .tertiary : .primary)
+                                .foregroundStyle(day.ranges.isEmpty ? Color.secondary : Color.primary)
                         }
                     }
                 }

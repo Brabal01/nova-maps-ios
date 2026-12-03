@@ -121,7 +121,7 @@ enum GooglePlacesParser {
     private static func coordinate(in array: [Any]) -> (latitude: Double, longitude: Double)? {
         for element in array {
             guard let pair = element as? [Any], (3...6).contains(pair.count),
-                  pair.first is NSNull,
+                  (pair.first as? NSNull) != nil,
                   !pair.contains(where: { $0 is [Any] }),
                   let latitude = double(pair[pair.count - 2]),
                   let longitude = double(pair[pair.count - 1]),
