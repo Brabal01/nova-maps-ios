@@ -1,0 +1,169 @@
+import SwiftUI
+
+/// Unified compact multi-lane guidance strip supporting single and combined directions,
+/// straight-through multi-lane highlighting, preferred follow-up lane emphasis, and light/dark themes.
+struct LaneGuidanceStripView: View {
+    let guidance: LaneGuidance
+    var onDarkBackground: Bool = true
+    var compact: Bool = false
+
+    var body: some View {
+        let lanes = guidance.lanesInTravelOrder
+        HStack(spacing: compact ? 4 : 6) {
+            ForEach(Array(lanes.enumerated()), id: \.offset) { index, lane in
+                if index > 0 {
+                    Rectangle()
+                        .fill(dividerColor)
+                        .frame(width: 1, height: compact ? 18 : 24)
+                }
+                LaneGlyphView(
+                    lane: lane,
+                    onDarkBackground: onDarkBackground,
+                    size: compact ? 22 : 28
+                )
+                .padding(.horizontal, compact ? 3 : 5)
+                .padding(.vertical, compact ? 2 : 4)
+                .background {
+                    if lane.isPreferred {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(NovaPalette.accent.opacity(onDarkBackground ? 0.34 : 0.16))
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, compact ? 8 : 12)
+        .padding(.vertical, compact ? 4 : 6)
+        .frame(maxWidth: compact ? nil : .infinity)
+        .background {
+            if onDarkBackground {
+                Color.black.opacity(0.22)
+            } else {
+                NovaPalette.inset.opacity(0.65)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilitySummary)
+        .accessibilityIdentifier("navigationLaneGuidance")
+    }
+
+    private var dividerColor: Color {
+        onDarkBackground ? Color.white.opacity(0.18) : Color.primary.opacity(0.14)
+    }
+
+    private var accessibilitySummary: String {
+        let total = guidance.lanesInTravelOrder.count
+        let recommended = guidance.lanesInTravelOrder.enumerated()
+            .filter { $0.element.recommended }
+            .map { "\($0.offset + 1)" }
+            .joined(separator: ", ")
+        if recommended.isEmpty {
+            return String(localized: "\(total) lanes")
+        }
+        return String(localized: "\(total) lanes, use lane \(recommended)")
+    }
+}
+
+private struct LaneGlyphView: View {
+    let lane: LaneGuidance.Lane
+    let onDarkBackground: Bool
+    let size: CGFloat
+
+    private var activeColor: Color {
+        if lane.isRestricted {
+            return onDarkBackground ? Color.white.opacity(0.20) : Color.secondary.opacity(0.30)
+        }
+        if lane.isPreferred {
+            return onDarkBackground ? .white : NovaPalette.accent
+        }
+        if lane.recommended {
+            return onDarkBackground ? Color.white.opacity(0.95) : Color.primary
+        }
+        return onDarkBackground ? Color.white.opacity(0.26) : Color.secondary.opacity(0.32)
+    }
+
+    var body: some View {
+        Canvas { context, canvasSize in
+            let w = canvasSize.width
+            let h = canvasSize.height
+            let stemX = w * 0.5
+            let baseY = h * 0.88
+            let forkY = h * 0.56
+            let lineW = max(2.0, size * 0.095)
+
+            // Shared vertical entry stem
+            var stem = Path()
+            stem.move(to: CGPoint(x: stemX, y: baseY))
+            stem.addLine(to: CGPoint(x: stemX, y: forkY))
+            context.stroke(stem, with: .color(activeColor),
+                           style: StrokeStyle(lineWidth: lineW, lineCap: .round))
+
+            for direction in lane.allowed {
+                drawArrow(direction, in: &context, size: canvasSize, stemX: stemX, forkY: forkY, lineW: lineW)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func drawArrow(
+        _ direction: LaneGuidance.Direction,
+        in context: inout GraphicsContext,
+        size: CGSize,
+        stemX: CGFloat,
+        forkY: CGFloat,
+        lineW: CGFloat
+    ) {
+        let w = size.width
+        let h = size.height
+        let tip: CGPoint
+        let control: CGPoint?
+
+        switch direction {
+        case .straight:
+            tip = CGPoint(x: stemX, y: h * 0.14)
+            control = nil
+        case .left:
+            tip = CGPoint(x: w * 0.14, y: h * 0.36)
+            control = CGPoint(x: stemX, y: h * 0.36)
+        case .right:
+            tip = CGPoint(x: w * 0.86, y: h * 0.36)
+            control = CGPoint(x: stemX, y: h * 0.36)
+        case .slightLeft, .mergeLeft:
+            tip = CGPoint(x: w * 0.24, y: h * 0.18)
+            control = CGPoint(x: stemX, y: h * 0.38)
+        case .slightRight, .mergeRight:
+            tip = CGPoint(x: w * 0.76, y: h * 0.18)
+            control = CGPoint(x: stemX, y: h * 0.38)
+        case .sharpLeft:
+            tip = CGPoint(x: w * 0.16, y: h * 0.62)
+            control = CGPoint(x: stemX * 0.72, y: h * 0.28)
+        case .sharpRight:
+            tip = CGPoint(x: w * 0.84, y: h * 0.62)
+            control = CGPoint(x: w - stemX * 0.72, y: h * 0.28)
+        case .uTurn:
+            tip = CGPoint(x: w * 0.22, y: h * 0.68)
+            control = CGPoint(x: w * 0.22, y: h * 0.18)
+        }
+
+        var path = Path()
+        path.move(to: CGPoint(x: stemX, y: forkY))
+        if let control {
+            path.addQuadCurve(to: tip, control: control)
+        } else {
+            path.addLine(to: tip)
+        }
+        context.stroke(path, with: .color(activeColor),
+                       style: StrokeStyle(lineWidth: lineW, lineCap: .round, lineJoin: .round))
+
+        let prev = control ?? CGPoint(x: stemX, y: forkY)
+        let angle = atan2(tip.y - prev.y, tip.x - prev.x)
+        let headLen = max(4.2, min(w, h) * 0.21)
+        let wing = 2.45
+        var head = Path()
+        head.move(to: CGPoint(x: tip.x + cos(angle + wing) * headLen, y: tip.y + sin(angle + wing) * headLen))
+        head.addLine(to: tip)
+        head.addLine(to: CGPoint(x: tip.x + cos(angle - wing) * headLen, y: tip.y + sin(angle - wing) * headLen))
+        context.stroke(head, with: .color(activeColor),
+                       style: StrokeStyle(lineWidth: lineW * 0.92, lineCap: .round, lineJoin: .round))
+    }
+}

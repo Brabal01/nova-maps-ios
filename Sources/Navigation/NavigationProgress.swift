@@ -282,7 +282,21 @@ struct NavigationTracker {
             active.route.option.distance * (1 - remainingFraction)
         let maneuvers = active.maneuvers.dropFirst(maneuverIndex)
         let current = maneuvers.first
-        let following = maneuvers.dropFirst().first
+        // V6.2 Milestone 11.2: "Then" panel must never repeat the current maneuver or split a single roundabout.
+        let following = maneuvers.dropFirst().first { candidate in
+            guard let current else { return true }
+            if candidate.id == current.id { return false }
+            if abs(candidate.offset - current.offset) < 5 { return false }
+            if candidate.presentationInstruction.caseInsensitiveCompare(current.presentationInstruction) == .orderedSame {
+                return false
+            }
+            if current.kind == .roundabout && candidate.kind == .roundabout &&
+                (candidate.offset - current.offset) < 65 &&
+                (candidate.step.structuredKind == .roundaboutExit || candidate.exitNumber == current.exitNumber) {
+                return false
+            }
+            return true
+        }
         return NavigationProgress(
             legIndex: leg,
             offset: lastOffset,
@@ -432,10 +446,29 @@ struct NavigationCuePolicy {
         if stage == .immediate {
             spoken.insert(Key(route: route, maneuver: step.id, stage: .preparatory))
             spoken.insert(Key(route: route, maneuver: step.id, stage: .far))
-            return combineWithFollowUp(instruction, next: progress.following, current: step, locale: locale)
+            let primary = step.kind == .roundabout && step.roundabout != nil
+                ? RoundaboutVoiceFormatter.prompt(
+                    exitNumber: step.roundabout?.exitNumber ?? step.exitNumber,
+                    roadName: step.roadName,
+                    distanceMeters: nil,
+                    units: units,
+                    locale: locale
+                )
+                : instruction
+            return combineWithFollowUp(primary, next: progress.following, current: step, locale: locale)
         }
         if stage == .preparatory {
             spoken.insert(Key(route: route, maneuver: step.id, stage: .far))
+        }
+
+        if step.kind == .roundabout, step.roundabout != nil {
+            return RoundaboutVoiceFormatter.prompt(
+                exitNumber: step.roundabout?.exitNumber ?? step.exitNumber,
+                roadName: step.roadName,
+                distanceMeters: distance,
+                units: units,
+                locale: locale
+            )
         }
 
         let spokenDistance = NavigationValueFormatter.distance(distance, units: units, locale: locale, spoken: true)

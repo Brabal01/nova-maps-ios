@@ -467,12 +467,25 @@ struct RouteManeuversView: View {
 
     private func stepLabel(_ step: RouteManeuver) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Image(systemName: maneuverSymbol(for: step))
-                .font(.subheadline.weight(.bold))
-                .foregroundStyle(NovaPalette.accent)
-                .frame(width: 30, height: 30)
-                .background(NovaPalette.accent.opacity(0.12), in: Circle())
-                .accessibilityHidden(true)
+            Group {
+                if step.structuredKind == .roundaboutEnter || step.structuredKind == .roundaboutExit {
+                    let loc = step.maneuverPoint ?? step.geometry.first ?? GeoPoint(latitude: 0, longitude: 0)!
+                    let details = RoundaboutResolver.resolveDetails(
+                        exitNumber: step.exitNumber,
+                        turnAngleDegrees: nil,
+                        location: loc,
+                        confidence: .providerStructured
+                    )
+                    RoundaboutIconView(details: details, foregroundColor: NovaPalette.accent, size: 30)
+                } else {
+                    Image(systemName: maneuverSymbol(for: step))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(NovaPalette.accent)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(width: 32, height: 32)
+            .background(NovaPalette.accent.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
                 Text(step.presentationInstruction).font(.subheadline.weight(.semibold))
                 Text(units.navigationDistance(meters: step.distance, locale: locale))
@@ -481,7 +494,8 @@ struct RouteManeuversView: View {
                     Text(notice).font(.caption).foregroundStyle(.secondary)
                 }
                 if let lanes = step.lanes {
-                    LaneGuidanceView(guidance: lanes)
+                    LaneGuidanceStripView(guidance: lanes, onDarkBackground: false, compact: true)
+                        .padding(.top, 2)
                 }
             }
             Spacer(minLength: 0)
@@ -510,42 +524,6 @@ struct RouteManeuversView: View {
         case .waypoint: "flag"
         case .destination: "flag.checkered"
         case nil: "arrow.turn.up.right"
-        }
-    }
-}
-
-private struct LaneGuidanceView: View {
-    let guidance: LaneGuidance
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { lanes }
-            VStack(alignment: .leading) { lanes }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var lanes: some View {
-        ForEach(Array(guidance.lanesInTravelOrder.enumerated()), id: \.offset) { _, lane in
-            HStack(spacing: 3) {
-                ForEach(lane.allowed, id: \.self) { direction in
-                    Image(systemName: icon(direction))
-                }
-                if lane.recommended {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue)
-                }
-            }
-        }
-    }
-
-    private func icon(_ direction: LaneGuidance.Direction) -> String {
-        switch direction {
-        case .left: "arrow.turn.up.left"
-        case .slightLeft, .mergeLeft: "arrow.up.left"
-        case .straight: "arrow.up"
-        case .slightRight, .mergeRight: "arrow.up.right"
-        case .right: "arrow.turn.up.right"
-        case .uTurn: "arrow.uturn.down"
         }
     }
 }

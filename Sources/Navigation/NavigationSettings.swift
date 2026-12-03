@@ -48,6 +48,10 @@ final class NavigationSettings {
         var showRoadName = true
         var showStructures = true
         var showToll = true
+        var showLaneGuidance = true
+        var showTrafficSignals = true
+        var showStopSigns = true
+        var showRailwayCrossings = true
         var fixedCameras = false
         var redLightCameras = false
         var averageSpeedZones = false
@@ -57,6 +61,43 @@ final class NavigationSettings {
         var cameraSound = false
         var cameraVoice = false
         var cameraDistance = 150.0
+
+        init() {}
+
+        private enum CodingKeys: String, CodingKey {
+            case enabled, showLimit, warnOverspeed, tolerance, speakOverspeed, soundOverspeed
+            case upcomingLimit, showRoadName, showStructures, showToll
+            case showLaneGuidance, showTrafficSignals, showStopSigns, showRailwayCrossings
+            case fixedCameras, redLightCameras, averageSpeedZones, cameraVisual
+            case showCameraMarkers, showAverageSpeed, cameraSound, cameraVoice, cameraDistance
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+            showLimit = try c.decodeIfPresent(Bool.self, forKey: .showLimit) ?? true
+            warnOverspeed = try c.decodeIfPresent(Bool.self, forKey: .warnOverspeed) ?? true
+            tolerance = try c.decodeIfPresent(Double.self, forKey: .tolerance) ?? 0.0
+            speakOverspeed = try c.decodeIfPresent(Bool.self, forKey: .speakOverspeed) ?? false
+            soundOverspeed = try c.decodeIfPresent(Bool.self, forKey: .soundOverspeed) ?? false
+            upcomingLimit = try c.decodeIfPresent(Bool.self, forKey: .upcomingLimit) ?? true
+            showRoadName = try c.decodeIfPresent(Bool.self, forKey: .showRoadName) ?? true
+            showStructures = try c.decodeIfPresent(Bool.self, forKey: .showStructures) ?? true
+            showToll = try c.decodeIfPresent(Bool.self, forKey: .showToll) ?? true
+            showLaneGuidance = try c.decodeIfPresent(Bool.self, forKey: .showLaneGuidance) ?? true
+            showTrafficSignals = try c.decodeIfPresent(Bool.self, forKey: .showTrafficSignals) ?? true
+            showStopSigns = try c.decodeIfPresent(Bool.self, forKey: .showStopSigns) ?? true
+            showRailwayCrossings = try c.decodeIfPresent(Bool.self, forKey: .showRailwayCrossings) ?? true
+            fixedCameras = try c.decodeIfPresent(Bool.self, forKey: .fixedCameras) ?? false
+            redLightCameras = try c.decodeIfPresent(Bool.self, forKey: .redLightCameras) ?? false
+            averageSpeedZones = try c.decodeIfPresent(Bool.self, forKey: .averageSpeedZones) ?? false
+            cameraVisual = try c.decodeIfPresent(Bool.self, forKey: .cameraVisual) ?? true
+            showCameraMarkers = try c.decodeIfPresent(Bool.self, forKey: .showCameraMarkers) ?? true
+            showAverageSpeed = try c.decodeIfPresent(Bool.self, forKey: .showAverageSpeed) ?? true
+            cameraSound = try c.decodeIfPresent(Bool.self, forKey: .cameraSound) ?? false
+            cameraVoice = try c.decodeIfPresent(Bool.self, forKey: .cameraVoice) ?? false
+            cameraDistance = try c.decodeIfPresent(Double.self, forKey: .cameraDistance) ?? 150.0
+        }
 
         var camerasEnabled: Bool { fixedCameras || redLightCameras || averageSpeedZones }
 

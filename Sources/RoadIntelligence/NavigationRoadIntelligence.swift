@@ -17,6 +17,7 @@ struct RoadDrivingInfo: Equatable {
     let overspeed: Bool
     let camera: SpeedCameraEncounter?
     let average: AverageSpeedZoneTracker.Reading?
+    let lanes: LaneGuidance?
 }
 
 @MainActor @Observable
@@ -101,10 +102,21 @@ final class NavigationRoadIntelligence {
         let locale = Bundle.main.preferredLocalizations.first ?? "en"
         let roadRef = way.tags["ref"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? way.tags["int_ref"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        let drivingSide = GlobalRegionEngine.drivingSide(forCountryCode: country)
+        let osmLanes: LaneGuidance? = options.showLaneGuidance
+            ? OSMLaneParser.parse(
+                tags: way.tags,
+                direction: match.direction,
+                intendedManeuver: .straight,
+                approachBearingDegrees: match.edge.bearing,
+                drivingSide: drivingSide
+            )
+            : nil
         details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), roadRef: roadRef,
                                   structure: way.structure(),
                                   limit: limit, upcoming: upcoming, toll: toll(on: way, direction: match.direction),
-                                  overspeed: alerts.overspeed, camera: enforcement.camera, average: enforcement.average)
+                                  overspeed: alerts.overspeed, camera: enforcement.camera, average: enforcement.average,
+                                  lanes: osmLanes)
         if alert { return .overspeed }
         return enforcement.alert.map(Alert.camera)
     }

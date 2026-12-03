@@ -51,6 +51,7 @@ struct NavigationManeuver: Equatable, Sendable {
     var roadRef: String?
     var signpost: RouteSignpost?
     var lanes: LaneGuidance?
+    var roundabout: RoundaboutDetails? = nil
     var stepStartOffset: Double?
     var stepEndOffset: Double?
 
@@ -73,13 +74,21 @@ enum ManeuverResolver {
         if let structured = step.structuredKind {
             let mapped = mapStructured(structured, endsLeg: endsLeg, finalLeg: finalLeg)
             let exit = step.exitNumber ?? (mapped == .roundabout ? exitNumber(normalized(step.presentationInstruction)) : nil)
+            let roundabout: RoundaboutDetails? = mapped == .roundabout
+                ? RoundaboutResolver.resolveDetails(
+                    exitNumber: exit,
+                    turnAngleDegrees: shape.angle,
+                    location: location,
+                    confidence: .providerStructured
+                )
+                : nil
             return NavigationManeuver(
                 routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
                 step: step, location: location, offset: offset,
                 kind: mapped, confidence: .confirmed, exitNumber: exit,
                 roadName: step.roadName ?? extractRoadName(from: step.presentationInstruction),
                 roadRef: step.roadRef ?? step.signpost?.roadNumbers.first,
-                signpost: step.signpost, lanes: step.lanes
+                signpost: step.signpost, lanes: step.lanes, roundabout: roundabout
             )
         }
 
@@ -90,18 +99,23 @@ enum ManeuverResolver {
         var kind = NavigationManeuver.Kind.unknown
         var confidence = NavigationManeuver.Confidence.unknown
         var exit: Int?
+        var roundaboutDetails: RoundaboutDetails?
 
         if endsLeg, matches(words, #"^(you (have )?arrived|arrive at|destination (is|will be)|dorazili jste|dojeli jste|cil (je|bude)|prijezd do|jste v cili)\b"#) {
             kind = finalLeg ? .destination : .waypoint
             confidence = .providerOnly
-        } else if matches(words, #"^(at (the |a )?roundabout|enter (the |a )?roundabout|take (the )?(roundabout|[0-9]+(st|nd|rd|th)? exit (at|from) the roundabout)|na kruhovem objezdu|vjedte na kruhovy objezd|vyjedte z kruhoveho objezdu|na rondelu|kruhovy objezd)\b"#) {
-            if shape.circle {
-                kind = .roundabout
-                confidence = .confirmed
-                exit = exitNumber(text)
-            } else {
-                confidence = angle == nil ? .providerOnly : .conflict
-            }
+        } else if matches(words, #"(^|\b)(at (the |a )?roundabout|enter (the |a )?roundabout|exit (the |a )?roundabout|take (the )?(roundabout|[0-9]+(st|nd|rd|th)? exit (at|from) the roundabout)|na kruhovem objezdu|vjedte na kruhovy objezd|vyjedte z kruhoveho objezdu|na rondelu|kruhovy objezd|kreisverkehr|rond point|rotonda|rotatoria|na rondzie|rotonde)\b"#) {
+            // V6.2 Milestone 8: Never degrade a reliably identified roundabout to a generic arrow (.unknown)
+            // just because a 1st-exit turn has a short arc (< 105°).
+            kind = .roundabout
+            exit = step.exitNumber ?? exitNumber(text)
+            confidence = shape.circle ? .confirmed : .providerOnly
+            roundaboutDetails = RoundaboutResolver.resolveDetails(
+                exitNumber: exit,
+                turnAngleDegrees: angle,
+                location: location,
+                confidence: shape.circle ? .textAndGeometry : .textOnly
+            )
         } else if matches(words, #"^(make (a )?u turn|turn around|otocte se|provedte otocku|otocka)\b"#) {
             confidence = angle.map { abs($0) >= 145 ? .confirmed : .conflict } ?? .providerOnly
             if confidence == .confirmed { kind = .uTurn }
@@ -161,7 +175,7 @@ enum ManeuverResolver {
             kind: kind, confidence: confidence, exitNumber: exit,
             roadName: step.roadName ?? extractRoadName(from: step.presentationInstruction),
             roadRef: step.roadRef ?? step.signpost?.roadNumbers.first,
-            signpost: step.signpost, lanes: step.lanes
+            signpost: step.signpost, lanes: step.lanes, roundabout: roundaboutDetails
         )
     }
 

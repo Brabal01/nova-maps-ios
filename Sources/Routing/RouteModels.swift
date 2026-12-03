@@ -286,12 +286,21 @@ enum RouteFact: Equatable, Sendable {
 
 struct LaneGuidance: Equatable, Sendable {
     enum Direction: String, Sendable {
-        case left, slightLeft, straight, slightRight, right, uTurn, mergeLeft, mergeRight
+        case left, slightLeft, sharpLeft, straight, slightRight, right, sharpRight, uTurn, mergeLeft, mergeRight
     }
 
     struct Lane: Equatable, Sendable {
         let allowed: [Direction]
         let recommended: Bool
+        var isPreferred: Bool = false
+        var isRestricted: Bool = false
+
+        init(allowed: [Direction], recommended: Bool, isPreferred: Bool = false, isRestricted: Bool = false) {
+            self.allowed = allowed
+            self.recommended = recommended
+            self.isPreferred = isPreferred
+            self.isRestricted = isRestricted
+        }
     }
 
     let lanesInTravelOrder: [Lane]

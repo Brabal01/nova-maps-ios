@@ -237,11 +237,13 @@ final class OSRMRoutingProvider: RoutingProvider {
 
     private static func mapLaneDirection(_ indication: String) -> LaneGuidance.Direction? {
         switch indication {
-        case "left", "sharp left": return .left
+        case "left": return .left
+        case "sharp left": return .sharpLeft
         case "slight left": return .slightLeft
         case "straight", "none": return .straight
         case "slight right": return .slightRight
-        case "right", "sharp right": return .right
+        case "right": return .right
+        case "sharp right": return .sharpRight
         case "uturn": return .uTurn
         default: return nil
         }

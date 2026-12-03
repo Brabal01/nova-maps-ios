@@ -277,18 +277,18 @@ struct NavigationScreen: View {
         .frame(maxWidth: .infinity)
     }
 
+    private var activeNavigationLanes: LaneGuidance? {
+        guard session.mode == .driving, session.roadOptions.showLaneGuidance else { return nil }
+        if let routeLanes = session.progress?.activeLanes {
+            return routeLanes
+        }
+        return session.road.details?.lanes
+    }
+
     private var instructionPanel: some View {
         let showsDarkHUD = session.validInstructions
+        let currentStep = showsDarkHUD ? session.progress?.current : nil
         return VStack(spacing: 0) {
-            // Dynamically expandable lane guidance strip (only when active lane data exists)
-            if session.mode == .driving, let lanes = session.progress?.activeLanes {
-                laneStrip(lanes)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-
             HStack(alignment: .center, spacing: 14) {
                 let badgeFill: Color = if !showsDarkHUD {
                     NovaPalette.inset
@@ -299,12 +299,29 @@ struct NavigationScreen: View {
                 } else {
                     Color.white.opacity(0.14)
                 }
-                Image(systemName: instructionIcon)
-                    .font(.system(size: 30, weight: .bold))
-                    .foregroundStyle(showsDarkHUD ? Color.white : instructionTone.color)
-                    .frame(width: 52, height: 52)
-                    .background(badgeFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .accessibilityHidden(true)
+
+                Group {
+                    if let currentStep, currentStep.kind == .roundabout {
+                        let details = currentStep.roundabout ?? RoundaboutResolver.resolveDetails(
+                            exitNumber: currentStep.exitNumber,
+                            turnAngleDegrees: nil,
+                            location: currentStep.location,
+                            confidence: .textOnly
+                        )
+                        RoundaboutIconView(
+                            details: details,
+                            foregroundColor: showsDarkHUD ? .white : instructionTone.color,
+                            size: 46
+                        )
+                    } else {
+                        Image(systemName: instructionIcon)
+                            .font(.system(size: 30, weight: .bold))
+                            .foregroundStyle(showsDarkHUD ? Color.white : instructionTone.color)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(width: 54, height: 54)
+                .background(badgeFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 3) {
                     if session.validInstructions, let progress = session.progress, let step = progress.current {
@@ -314,9 +331,9 @@ struct NavigationScreen: View {
                                     .font(.system(.title, design: .rounded).weight(.heavy).monospacedDigit())
                             }
                             Spacer(minLength: 4)
-                            if let exit = step.exitNumber, exit > 0 {
+                            if step.kind != .roundabout, let exit = step.exitNumber, exit > 0 {
                                 exitBadge("Exit \(exit)")
-                            } else if let exitNumber = step.signpost?.exitNumber, !exitNumber.isEmpty {
+                            } else if step.kind != .roundabout, let exitNumber = step.signpost?.exitNumber, !exitNumber.isEmpty {
                                 exitBadge("Exit \(exitNumber)")
                             }
                         }
@@ -372,13 +389,29 @@ struct NavigationScreen: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
 
+            // V6.2 Milestone 9.4: Lane Guidance panel directly BELOW the main maneuver instruction
+            if let lanes = activeNavigationLanes {
+                LaneGuidanceStripView(guidance: lanes, onDarkBackground: showsDarkHUD)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             // Seamlessly attached "Then ..." secondary maneuver strip
             if showsDarkHUD, let next = session.progress?.following,
                let current = session.progress?.current, next.offset - current.offset <= 500 {
                 HStack(spacing: 8) {
-                    Image(systemName: next.kind.symbol)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.92))
+                    if next.kind == .roundabout {
+                        let details = next.roundabout ?? RoundaboutResolver.resolveDetails(
+                            exitNumber: next.exitNumber, turnAngleDegrees: nil,
+                            location: next.location, confidence: .textOnly
+                        )
+                        RoundaboutIconView(details: details, foregroundColor: .white.opacity(0.92), size: 22)
+                    } else {
+                        Image(systemName: next.kind.symbol)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white.opacity(0.92))
+                    }
                     if let ref = next.roadRef, !ref.isEmpty {
                         Text(ref)
                             .font(.caption2.weight(.black))
@@ -418,34 +451,6 @@ struct NavigationScreen: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(Color.white.opacity(0.18), in: Capsule())
-    }
-
-    private func laneStrip(_ guidance: LaneGuidance) -> some View {
-        HStack(spacing: 16) {
-            ForEach(Array(guidance.lanesInTravelOrder.enumerated()), id: \.offset) { _, lane in
-                HStack(spacing: 2) {
-                    ForEach(lane.allowed, id: \.self) { direction in
-                        Image(systemName: laneIcon(direction))
-                            .font(.title3.weight(.bold))
-                            .foregroundStyle(lane.recommended ? Color.white : Color.white.opacity(0.28))
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("navigationLaneGuidance")
-    }
-
-    private func laneIcon(_ direction: LaneGuidance.Direction) -> String {
-        switch direction {
-        case .left: "arrow.turn.up.left"
-        case .slightLeft, .mergeLeft: "arrow.up.left"
-        case .straight: "arrow.up"
-        case .slightRight, .mergeRight: "arrow.up.right"
-        case .right: "arrow.turn.up.right"
-        case .uTurn: "arrow.uturn.down"
-        }
     }
 
     private func liveDiagnosticsBar(_ progress: NavigationProgress) -> some View {
