@@ -48,11 +48,16 @@
 - **Status:** Committed at `ad558c8` on `feature/v6-3-3-stability-search-experience`.
 
 ### Checkpoint 3 — Milestone D, E, F, G (Map Results 3.0, Interactive UX & Diagnostics)
-- **Status:** Completed locally on `feature/v6-3-3-stability-search-experience`.
+- **Status:** Committed at `f049ac7` on `feature/v6-3-3-stability-search-experience`.
 - **Implemented:**
   - `Sources/Map/SearchMapMarkers.swift`: Viewport-aware spatial marker selection (`SearchMapMarkerLayout.selectVisible` with 1.25× pan margin), screen-space collision-aware label placement (`assignVisibleLabels`), smart cluster tap resolution (`clusterTapAction` zooming separable clusters without zooming out, or opening a compact same-building list), diff-based flicker-free updates via `MarkerSignature`, and selected crimson pin (`#EA4335`, unclustered, `.required`, `.max`).
   - `Sources/Map/MapCanvas.swift`: Re-evaluates viewport markers & labels on `regionDidChangeAnimated`, handles `MKClusterAnnotation` zoom vs same-building list callback, and applies `SearchCameraDecision` with single-task coalescing.
   - `Sources/Design/{ExplorerView,SearchContents,PlaceDetailView}.swift`: Top-center `"Search this area"` pill preserving current viewport, conditional `"In this area"` / `"Further away"` grouping only when distant outliers exist, `"Places at this location"` compact cluster list, `"Search wider area"` empty-state action, carousel stepping without unnecessary zoom resets, provider-switch cancellation, and tightened horizontal swipe angle in `PlaceDetailView`.
   - `Sources/Navigation/NavigationEventLog.swift` & `Sources/Design/NavigationDiagnosticsView.swift`: Anonymized `RuntimeHealthSnapshot` (80-transition circular buffer, zero PII) + full Search Diagnostics section & JSON export.
   - 26 new 1:1 EN/CS localization keys, `Tests/V633MapRenderingAndMarkersTests.swift`, and updated `UITests/ReleaseSmokeTests.swift`.
-- **Next step:** Checkpoint 4 — Version bump (`1.5.6` build `17`), release documentation updates, local Windows verification checks, single final push for `Fast IPA Build`, and Variant A CI verification guidance.
+
+### Checkpoint 4 & Build Verification (`5aba28e` → `4ff29eb`)
+- **Version:** `1.5.6` build `17` in `project.yml`.
+- **Fast IPA Build:** [Run 47185765403](https://github.com/Brabal01/nova-maps-ios/actions/runs/47185765403) **succeeded** on compiled commit `4ff29ebcb37ec45286c343819d937fc5a6319694` (after fixing the exit-65 nested `$0` closure compile error from run [47183140495](https://github.com/Brabal01/nova-maps-ios/actions/runs/47183140495) in `SearchCameraController.swift:162`, plus aligning `V633CrashStabilityTests` initializers and `SearchViewport.nearby` minimum span).
+- **Direct IPA Artifact (`UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`):** [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47185765403/artifacts/15766070319) (`NovaMaps-v1.5.6-SideStore.ipa`, 3,602,029 bytes).
+- **Next step:** Run manual Variant A `Full Verification` (`run_release_smoke: true` and/or `test_filter: NovaMapsTests`) and complete iPhone 14 physical stability & Search 3.0 field acceptance.
