@@ -693,6 +693,7 @@
 "ATMs" = "ATMs";
 "Google Places" = "Google Places";
 "Unavailable" = "Unavailable";
+"Simulated traffic" = "Simulated traffic";
 "Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication." = "Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication.";
 "Apple Maps search and details only." = "Apple Maps search and details only.";
 "Apple Native Translucent Fallback + Open Regional Feeds" = "Apple Native Translucent Fallback + Open Regional Feeds";

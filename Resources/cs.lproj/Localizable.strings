@@ -693,6 +693,7 @@
 "ATMs" = "Bankomaty";
 "Google Places" = "Google Places";
 "Unavailable" = "Nedostupné";
+"Simulated traffic" = "Simulovaná doprava";
 "Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication." = "Kombinuje výsledky Apple Maps a Photon / OpenStreetMap s globálním řazením a bezpečnou deduplikací.";
 "Apple Maps search and details only." = "Pouze vyhledávání a detaily Apple Maps.";
 "Apple Native Translucent Fallback + Open Regional Feeds" = "Nativní průsvitný fallback Apple + otevřené regionální zdroje";

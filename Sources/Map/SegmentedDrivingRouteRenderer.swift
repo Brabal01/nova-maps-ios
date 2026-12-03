@@ -30,18 +30,24 @@ struct DrivingRoutePaint: Equatable {
 }
 
 /// One centerline owns the casing and all fill colors at every MapKit zoom.
-final class SegmentedDrivingRouteRenderer: MKOverlayRenderer {
-    private struct Band {
+final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
+    private struct Stroke {
         let path: CGPath
+        let endpointCaps: [CGPoint]
+    }
+
+    private struct Band {
+        let stroke: Stroke
         let color: CGColor
     }
 
     private let casing: CGColor
     private let gray: CGColor
     private let centerline: CGPath
+    private var startPoint: CGPoint?
     private let paintLock = NSLock()
     private var bands: [Band] = []
-    private var traveled: CGPath?
+    private var traveled: Stroke?
     private var lastCongestion: [TrafficRouteSlicer.SlicedSegment] = []
 
     init(polyline: MKPolyline, imagery: Bool, traits: UITraitCollection) {
@@ -49,11 +55,20 @@ final class SegmentedDrivingRouteRenderer: MKOverlayRenderer {
         gray = (traits.userInterfaceStyle == .dark ? UIColor.systemGray2 : .systemGray3).resolvedColor(with: traits).cgColor
         let path = CGMutablePath()
         centerline = path
-        super.init(overlay: polyline)
+        super.init(polyline: polyline)
+        lineWidth = RouteStyleSpec.drivingCasingWidth
+        lineCap = .round
+        lineJoin = .round
+        strokeColor = UIColor(cgColor: casing)
         let points = polyline.points()
         for index in 0..<polyline.pointCount {
             let point = point(for: points[index])
-            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+            if index == 0 {
+                startPoint = point
+                path.move(to: point)
+            } else {
+                path.addLine(to: point)
+            }
         }
     }
 
@@ -63,13 +78,13 @@ final class SegmentedDrivingRouteRenderer: MKOverlayRenderer {
         if lastCongestion != congestion {
             lastCongestion = congestion
             updatedBands = congestion.compactMap { slice in
-                guard let path = localPath(slice.points) else { return nil }
-                return Band(path: path, color: slice.severity.overlayColor.cgColor)
+                guard let stroke = localStroke(slice.points) else { return nil }
+                return Band(stroke: stroke, color: slice.severity.overlayColor.cgColor)
             }
         } else {
             updatedBands = nil
         }
-        let traveled = paint.flatMap { localPath($0.traveled) }
+        let traveled = paint.flatMap { localStroke($0.traveled) }
         paintLock.withLock {
             if let updatedBands { bands = updatedBands }
             self.traveled = traveled
@@ -77,12 +92,16 @@ final class SegmentedDrivingRouteRenderer: MKOverlayRenderer {
         if invalidate { setNeedsDisplay() }
     }
 
-    private func localPath(_ points: [GeoPoint]) -> CGPath? {
+    private func localStroke(_ points: [GeoPoint]) -> Stroke? {
         guard let first = points.first, points.count > 1 else { return nil }
         let path = CGMutablePath()
-        path.move(to: point(for: MKMapPoint(first.coordinate)))
+        let firstPoint = point(for: MKMapPoint(first.coordinate))
+        path.move(to: firstPoint)
         for item in points.dropFirst() { path.addLine(to: point(for: MKMapPoint(item.coordinate))) }
-        return path
+        var caps: [CGPoint] = []
+        if firstPoint == startPoint { caps.append(firstPoint) }
+        if path.currentPoint == centerline.currentPoint { caps.append(path.currentPoint) }
+        return Stroke(path: path, endpointCaps: caps)
     }
 
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
@@ -92,7 +111,7 @@ final class SegmentedDrivingRouteRenderer: MKOverlayRenderer {
     }
 
     private func render(mapRect: CGRect, zoomScale: MKZoomScale, in context: CGContext,
-                        bands: [Band], traveled: CGPath?) {
+                        bands: [Band], traveled: Stroke?) {
         let casingWidth = RouteStyleSpec.drivingCasingWidth / zoomScale
         let fillWidth = RouteStyleSpec.drivingFillWidth / zoomScale
         let tile = mapRect.insetBy(dx: -casingWidth, dy: -casingWidth)
@@ -113,20 +132,26 @@ final class SegmentedDrivingRouteRenderer: MKOverlayRenderer {
         context.setFillColor(RouteStyleSpec.drivingBlue.cgColor)
         context.fill(tile)
         context.setLineCap(.butt)
-        context.setLineWidth(fillWidth + 1 / zoomScale)
+        let bandWidth = fillWidth + 1 / zoomScale
+        context.setLineWidth(bandWidth)
         for band in bands {
-            stroke(band.path, color: band.color, in: context, tile: tile, padding: casingWidth)
+            paint(band.stroke, color: band.color, in: context, tile: tile, width: bandWidth)
         }
         if let traveled {
-            stroke(traveled, color: gray, in: context, tile: tile, padding: casingWidth)
+            paint(traveled, color: gray, in: context, tile: tile, width: bandWidth)
         }
         context.restoreGState()
     }
 
-    private func stroke(_ path: CGPath, color: CGColor, in context: CGContext, tile: CGRect, padding: CGFloat) {
-        guard path.boundingBoxOfPath.insetBy(dx: -padding, dy: -padding).intersects(tile) else { return }
-        context.addPath(path)
+    private func paint(_ stroke: Stroke, color: CGColor, in context: CGContext, tile: CGRect, width: CGFloat) {
+        guard stroke.path.boundingBoxOfPath.insetBy(dx: -width, dy: -width).intersects(tile) else { return }
+        context.addPath(stroke.path)
         context.setStrokeColor(color)
         context.strokePath()
+        context.setFillColor(color)
+        for point in stroke.endpointCaps {
+            context.fillEllipse(in: CGRect(x: point.x - width / 2, y: point.y - width / 2,
+                                           width: width, height: width))
+        }
     }
 }

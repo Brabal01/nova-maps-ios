@@ -335,7 +335,7 @@ protocol RegionalTrafficAdapter: Sendable {
 /// Activates ONLY when a driving route traverses Germany (`DE`).
 struct AutobahnOpenTrafficProvider: RegionalTrafficAdapter {
     let providerID = "autobahn-de-open"
-    let displayName = "Autobahn GmbH (Open Data)"
+    let displayName = "Autobahn GmbH des Bundes"
     let requiresUserKey = false
 
     private let session: URLSession
@@ -408,7 +408,7 @@ struct AutobahnOpenTrafficProvider: RegionalTrafficAdapter {
 /// Optional user-configured TomTom Traffic Flow adapter (OFF by default, zero billing, Keychain key required).
 struct TomTomTrafficProvider: RegionalTrafficAdapter {
     let providerID = "tomtom-user-key"
-    let displayName = "TomTom Traffic (User Key)"
+    let displayName = "© TomTom"
     let requiresUserKey = true
 
     private let session: URLSession

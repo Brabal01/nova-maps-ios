@@ -230,6 +230,17 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
         let minutes = Int((totalDelaySeconds / 60).rounded())
         return "+\(minutes) min"
     }
+
+    func attribution(showSegments: Bool, showIncidents: Bool, showDelay: Bool) -> String? {
+        guard !isStale(),
+              (showSegments && hasStructuredSegments) ||
+                (showIncidents && !incidents.isEmpty) || (showDelay && formattedDelay != nil) else { return nil }
+        switch source {
+        case .structuredFeed: return providerDisplayName
+        case .debugSimulation: return String(localized: "Simulated traffic")
+        case .none, .appleNativeMapLayer: return nil
+        }
+    }
 }
 
 protocol RouteTrafficProvider: Sendable {
@@ -493,8 +504,8 @@ enum TrafficRouteSlicer {
             let localEnd = min(endOffset, segEnd)
             let t0 = (localStart - segStart) / segLen
             let t1 = (localEnd - segStart) / segLen
-            let p0 = interpolate(points[index - 1], points[index], fraction: t0)
-            let p1 = interpolate(points[index - 1], points[index], fraction: t1)
+            let p0 = interpolateMapEdge(points[index - 1], points[index], fraction: t0)
+            let p1 = interpolateMapEdge(points[index - 1], points[index], fraction: t1)
 
             if let last = result.last {
                 if last.distance(to: p0) >= 0.2 { result.append(p0) }
@@ -518,6 +529,18 @@ enum TrafficRouteSlicer {
             result.append(point)
         }
         return result
+    }
+
+    private static func interpolateMapEdge(_ a: GeoPoint, _ b: GeoPoint, fraction: Double) -> GeoPoint {
+        if fraction <= 0 { return a }
+        if fraction >= 1 { return b }
+        // Cut the rendered edge in the same projection as MKPolyline.
+        guard abs(a.longitude - b.longitude) <= 180 else { return interpolate(a, b, fraction: fraction) }
+        let start = MKMapPoint(a.coordinate)
+        let end = MKMapPoint(b.coordinate)
+        let point = MKMapPoint(x: start.x + (end.x - start.x) * fraction,
+                               y: start.y + (end.y - start.y) * fraction).coordinate
+        return GeoPoint(latitude: point.latitude, longitude: point.longitude) ?? a
     }
 
     private static func interpolate(_ a: GeoPoint, _ b: GeoPoint, fraction: Double) -> GeoPoint {

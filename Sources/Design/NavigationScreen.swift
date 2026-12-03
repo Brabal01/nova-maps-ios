@@ -362,6 +362,12 @@ struct NavigationScreen: View {
             if session.log.showLiveOverlay, let progress = session.progress {
                 liveDiagnosticsBar(progress)
             }
+            if mapSettings.integrateTrafficIntoRoute,
+               let attribution = activeTraffic?.attribution(showSegments: true,
+                                                            showIncidents: mapSettings.showTrafficIncidents,
+                                                            showDelay: mapSettings.showTrafficDelays) {
+                TrafficAttributionLabel(attribution: attribution)
+            }
         }
         .frame(maxWidth: 620, alignment: .leading)
         .padding(.horizontal, 12)

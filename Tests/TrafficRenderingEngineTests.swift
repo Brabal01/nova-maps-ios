@@ -99,7 +99,8 @@ final class TrafficRenderingEngineTests: XCTestCase {
         let renderer = SegmentedDrivingRouteRenderer(polyline: overlay, imagery: false,
                                                      traits: UITraitCollection(userInterfaceStyle: .light))
         let traffic = TrafficSegment(startOffsetMeters: length * 0.4, endOffsetMeters: length * 0.8, severity: .heavy)
-        renderer.update(from: DrivingRoutePaint.make(legs: [polyline], segments: [traffic]).first, invalidate: false)
+        renderer.update(from: DrivingRoutePaint.make(legs: [polyline], segments: [traffic],
+                                                     traveledMeters: length * 0.15).first, invalidate: false)
         let a = MKMapPoint(start.coordinate)
         let b = MKMapPoint(end.coordinate)
         let local = renderer.point(for: a)
@@ -137,9 +138,11 @@ final class TrafficRenderingEngineTests: XCTestCase {
             let blue = rows(at: 12 + span / 4) { $0 < 25 && $1 > 245 }
             let redLeft = rows(at: 11 + span / 2) { $0 > 240 && $1 < 80 }
             let redRight = rows(at: 12 + span / 2) { $0 > 240 && $1 < 80 }
+            let traveled = rows(at: 12 + span / 10) { $0 > 180 && $0 < 230 && abs(Int($0) - Int($1)) < 22 }
             XCTAssertFalse(blue.isEmpty)
             XCTAssertEqual(redLeft, blue)
             XCTAssertEqual(redRight, blue)
+            XCTAssertEqual(traveled, blue)
         }
     }
 
@@ -147,13 +150,15 @@ final class TrafficRenderingEngineTests: XCTestCase {
         let snapshot = RouteTrafficSnapshot(
             routeID: UUID(), segments: [TrafficSegment(startOffsetMeters: 5, endOffsetMeters: 50, severity: .heavy)],
             incidents: [], totalDelaySeconds: nil, coverage: .partial, source: .structuredFeed,
-            timestamp: Date(), advisories: []
+            timestamp: Date(), advisories: [], providerDisplayName: "© TomTom"
         )
         let structured = TrafficRenderState.resolve(integrated: true, appleFallback: true,
                                                    provider: .osrm, snapshot: snapshot)
         XCTAssertEqual(structured, .segmentedActive)
         XCTAssertFalse(structured.showsNativeTraffic(surrounding: false))
         XCTAssertTrue(structured.showsNativeTraffic(surrounding: true))
+        XCTAssertEqual(snapshot.attribution(showSegments: true, showIncidents: false, showDelay: false), "© TomTom")
+        XCTAssertNil(snapshot.attribution(showSegments: false, showIncidents: false, showDelay: false))
         let fallback = TrafficRenderState.resolve(integrated: true, appleFallback: true, provider: .apple, snapshot: nil)
         XCTAssertTrue(fallback.showsNativeTraffic(surrounding: false))
     }

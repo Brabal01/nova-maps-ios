@@ -142,8 +142,13 @@ struct ExplorerView: View {
                     }
 
                     HStack(alignment: .top, spacing: 10) {
-                        statusBanners
-                            .frame(maxWidth: 280, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 4) {
+                            statusBanners
+                            if let attribution = routes.trafficAttribution(settings: settings) {
+                                TrafficAttributionLabel(attribution: attribution)
+                            }
+                        }
+                        .frame(maxWidth: 280, alignment: .leading)
                         Spacer(minLength: 8)
                         if !searchFocused && !routes.isPickingOnMap {
                             MapControls(heading: map.heading, pitched: map.isPitched, tracking: map.tracking,

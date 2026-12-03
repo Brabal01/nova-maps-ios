@@ -68,6 +68,17 @@ final class RouteFlow {
         return trafficByRoute[id]?.source ?? (session.selected?.providerMetadata.provider == .apple ? .appleNativeMapLayer : .none)
     }
 
+    func trafficAttribution(settings: MapSettings) -> String? {
+        guard isOpen, settings.integrateTrafficIntoRoute, let selected = session.selected else { return nil }
+        let names = trafficByRoute.compactMap { id, snapshot in
+            snapshot.attribution(showSegments: id == selected.id,
+                                 showIncidents: id == selected.id && settings.showTrafficIncidents,
+                                 showDelay: settings.showTrafficDelays)
+        }
+        let unique = Set(names).sorted()
+        return unique.isEmpty ? nil : unique.joined(separator: " · ")
+    }
+
     func refreshTraffic(settings: MapSettings) {
         trafficTask?.cancel()
         guard isOpen, settings.integrateTrafficIntoRoute,

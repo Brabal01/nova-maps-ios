@@ -53,6 +53,19 @@ struct PanelHandle: View {
     }
 }
 
+struct TrafficAttributionLabel: View {
+    let attribution: String
+
+    var body: some View {
+        Text(verbatim: attribution)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .novaGlassPill()
+            .accessibilityIdentifier("trafficAttribution")
+    }
+}
+
 /// Minimalist Apple-Maps-inspired circular compass button that always reflects true North
 /// and switches map orientation with a single tap (never using dropdown menus).
 struct CompassControlButton: View {
