@@ -20,6 +20,9 @@ final class ReleaseSmokeTests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertEqual(title.label, "Dropped pin")
         app.buttons["closePlaceDetail"].tap()
+        if app.buttons["cancelPlaceSearch"].waitForExistence(timeout: 3) {
+            app.buttons["cancelPlaceSearch"].tap()
+        }
 
         // 2. Floating Map Layers
         let layers = app.buttons["mapLayersButton"]
