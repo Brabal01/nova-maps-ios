@@ -8,8 +8,8 @@
 - **Previous shipping IPA:** commit `48aaf21`, Fast IPA
   [47215582150](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150),
   `1.6.1` build `24`.
-- **Target release:** `1.6.2` build `26`, `NovaMaps-v1.6.2-SideStore.ipa`.
-  (Build `25` was an intermediate Fast IPA; build `26` is the final artifact.)
+- **Target release:** `1.6.2` build `27`, `NovaMaps-v1.6.2-SideStore.ipa`.
+  (Builds `25` and `26` were successful intermediate Fast IPAs; build `27` is the final artifact.)
 - **Runtime status:** the previous Fast IPA ran Release compile + packaging only. Automated tests
   remain `NOT RUN` until the owner dispatches `Full Verification`. No physical-device claim is made
   by this document.
@@ -89,9 +89,9 @@
    regression tests.
 6. **Apple/OSM place details** - exact-ID Photon enrichment, typed attributes, opening-hours
    limitation handling and detail hierarchy.
-7. **Performance, stability, tests and final IPA** - build 26, Fast IPA, documentation and handoff.
+7. **Performance, stability, tests and final IPA** - build 27, Fast IPA, documentation and handoff.
 
-## 5. Physical iPhone 14 acceptance checklist (build 26)
+## 5. Physical iPhone 14 acceptance checklist (build 27)
 
 1. Install `NovaMaps-v1.6.2-SideStore.ipa` via SideStore or LiveContainer; confirm version `1.6.2` build `25`.
 2. Search `Šantovka` (and `Santovka`): confirm a local focused result, red pin, compact detail, and no country/Europe zoom-out.
@@ -111,9 +111,9 @@
 ## 6. Current state
 
 - Branch created.
-- Version/build set to `1.6.2` / `26` (build `25` was the successful intermediate Fast IPA).
+- Version/build set to `1.6.2` / `27` (builds `25` and `26` were successful intermediate Fast IPAs).
 - Milestone A–F implementation is in place; CI/device verification is outstanding.
-- Next step: commit the final behavior-neutral corrections, push, verify Fast IPA build `26`, then hand over the artifact and iPhone 14 checklist.
+- Next step: commit the manual-gesture correction and UI-test alignment, push, verify Fast IPA build `27`, then hand over the artifact and iPhone 14 checklist.
 
 ## 7. Continuous handoff log
 
@@ -163,5 +163,5 @@
   - Adjacent congestion bands may show a sub-pixel seam at extreme zoom on public MapKit.
   - No cross-provider live roundabout audit was run from this Windows host; the app exposes the
     counters and the owner must run representative routes on device.
-- **Next step:** commit and push the final behavior-neutral corrections, verify Fast IPA build `26`,
-  then hand over the artifact and iPhone 14 checklist.
+- **Next step:** commit and push the manual-gesture correction and UI-test alignment, verify Fast IPA
+  build `27`, then hand over the artifact and iPhone 14 checklist.

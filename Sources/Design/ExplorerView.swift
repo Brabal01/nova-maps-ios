@@ -144,6 +144,7 @@ struct ExplorerView: View {
                           searchCameraDecision: routes.isOpen ? nil : searchCameraDecision,
                           awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
                           searchPlaces: searchPlaces, searchBatchID: search.batch?.id,
+                          suppressSearchReveal: movedWhileSearching,
                           suppressesBasemapPOIs: !routes.isOpen && presentation.showsSearchMarkers
                               && !search.places.isEmpty,
                           onSearchPlace: selectSearchPlace,

@@ -1,6 +1,6 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.4.2 (`1.6.2` build `26`) - Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
+## V6.4.2 (`1.6.2` build `27`) - Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
 
 - **Branch:** `feature/v6-4-2-map-search-navigation-intelligence`, branched from `feature/v6-4-1-crash-google-places-completion` at `3bd213d`. Tracking doc: [docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md](docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md). Decisions are closed; do not re-open them without new evidence.
 - **Search:** automatic result presentation now uses a compact summary after an explicit search; single results focus/open; multiple results never auto-select. Marker/label geometry and camera correction use the settled panel's unobstructed area. The camera may correct once per batch and is cancelled by manual gestures. Results stay while detail, pager and panel change. Closing the route planner restores the search batch and viewport/selection.
@@ -11,7 +11,7 @@
 - **Road Intelligence:** diagnostics now state disabled/GPS/loading/unmatched/matched and matched signals/stops/crossings/passed counts. The single GPS-derived Overpass pipeline and driving/Free-Drive scope are unchanged.
 - **Native rendering:** no custom driving/transparency renderer is present. Search camera and route camera padding now include safe-area insets; full-width traffic bands remain native overlays.
 - **Tests:** `V642MapSearchNavigationTests`; updated `POIDataSafetyTests`, `V63SearchAndGlobalMatrixTests`. Fast IPA compiles the app only; all XCTest/UI verification is manual Full Verification.
-- **Next step:** push checkpoint 1, verify the Fast IPA, fix any compiler diagnostics, then hand the build 26 IPA and the iPhone 14 checklist to the owner. Do not claim physical acceptance from compilation.
+- **Next step:** push checkpoint 1, verify the Fast IPA, fix any compiler diagnostics, then hand the build 27 IPA and the iPhone 14 checklist to the owner. Do not claim physical acceptance from compilation.
 
 ## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2: Google Places Completion & Native Traffic (build 22/23 compile fixes)
 

@@ -15,6 +15,9 @@ struct MapCanvas: UIViewRepresentable {
     let awaitingRoutingFix: Bool
     var searchPlaces: [PlaceResult] = []
     var searchBatchID: UUID? = nil
+    /// The user panned/zoomed while results were loading; automated reveal/correction must not
+    /// pull the camera back to the batch.
+    var suppressSearchReveal = false
     /// Temporarily excludes Apple basemap POIs while the application search layer is visible.
     /// The stored `showPOIs` preference is never changed.
     var suppressesBasemapPOIs = false
@@ -213,7 +216,7 @@ struct MapCanvas: UIViewRepresentable {
         }
         coordinator.updateRouteCamera(on: map, request: navigationActive && navigationFrame?.cameraState != .routeOverview ? nil : routeCamera)
         coordinator.updateSearchCamera(on: map, decision: navigationActive || planningRoute ? nil : searchCameraDecision)
-        if !navigationActive && !planningRoute, engine.selection == nil,
+        if !navigationActive && !planningRoute, !suppressSearchReveal, engine.selection == nil,
            searchCameraDecision == nil || searchCameraDecision?.strategy == .keepCurrent {
             coordinator.revealSearchResultsIfNeeded(
                 on: map,
@@ -331,12 +334,10 @@ struct MapCanvas: UIViewRepresentable {
         private func manualMove() {
             manualViewportPending = true
             viewportTask?.cancel()
-            if !parent.searchPlaces.isEmpty {
-                // Once the user takes control of the map, stale automated search corrections must
-                // never pull the viewport back.
-                searchCameraUserMoved = true
-                searchCameraTask?.cancel()
-            }
+            // Once the user takes control of the map, stale automated search corrections must
+            // never pull the viewport back, including while a result batch is still loading.
+            searchCameraUserMoved = true
+            searchCameraTask?.cancel()
             parent.engine.markManualInteraction()
             parent.onManualMapMove()
         }
