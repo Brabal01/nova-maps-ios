@@ -24,6 +24,9 @@ final class V64DirectionsFlowUITests: XCTestCase {
             search.tap()
             search.typeText("Fixture\n")
 
+            if app.buttons["expandSearchResults"].waitForExistence(timeout: 8) {
+                app.buttons["expandSearchResults"].tap()
+            }
             let row = app.buttons["searchResultRow"].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 15), "iteration \(iteration): result row")
             row.tap()

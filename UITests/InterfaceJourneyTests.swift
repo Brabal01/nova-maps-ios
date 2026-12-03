@@ -13,14 +13,17 @@ final class InterfaceJourneyTests: XCTestCase {
         capture("02-search")
         search.typeText("Restaurace\n")
 
-        let results = app.buttons.matching(identifier: "searchResultRow")
-        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
-        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Compact")
         let marker = markers(in: app).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 8))
         XCTAssertTrue(marker.isHittable)
         capture("03-search-results")
+        app.buttons["expandSearchResults"].tap()
+        let results = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
         app.buttons["panelHandle"].tap()
         app.buttons["panelHandle"].tap()
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
@@ -36,6 +39,10 @@ final class InterfaceJourneyTests: XCTestCase {
         app.buttons["panelHandle"].tap()
         capture("04-place-detail")
         app.buttons["closePlaceDetail"].tap()
+        if app.buttons["compactSearchResult"].waitForExistence(timeout: 5),
+           app.buttons["expandSearchResults"].exists {
+            app.buttons["expandSearchResults"].tap()
+        }
         XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(search.value as? String, "Restaurace")
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
@@ -118,6 +125,8 @@ final class InterfaceJourneyTests: XCTestCase {
     func testAreaSearchKeepsResultsUntilExplicitRefresh() {
         let app = launchNova(arguments: ["--nova-uitest-fixtures"])
         submit("Restaurace", in: app)
+        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
+        app.buttons["expandSearchResults"].tap()
         let rows = app.buttons.matching(identifier: "searchResultRow")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
         let area = app.buttons["mapAreaSearch"]
@@ -129,6 +138,8 @@ final class InterfaceJourneyTests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.label.contains("Fixture Bistro"))
         capture("20-search-this-area")
         area.tap()
+        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
+        app.buttons["expandSearchResults"].tap()
         let refreshed = rows.matching(NSPredicate(format: "label CONTAINS %@", "Fixture Area Bistro")).firstMatch
         XCTAssertTrue(refreshed.waitForExistence(timeout: 7))
         XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 5))
@@ -153,8 +164,10 @@ final class InterfaceJourneyTests: XCTestCase {
     func testDarkRestaurantSearch() {
         let app = launchNova(arguments: ["--nova-uitest-fixtures", "-map.appearance", "dark"])
         submit("Restaurace", in: app)
-        XCTAssertTrue(app.buttons.matching(identifier: "searchResultRow").firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
         XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 8))
+        app.buttons["expandSearchResults"].tap()
+        XCTAssertTrue(app.buttons.matching(identifier: "searchResultRow").firstMatch.waitForExistence(timeout: 8))
         capture("22-dark-restaurant-search")
     }
 
@@ -162,6 +175,13 @@ final class InterfaceJourneyTests: XCTestCase {
     func testLiveAppleRestaurantSearchWhenServiceResponds() throws {
         let app = launchNova(arguments: ["--nova-uitest-apple-search"])
         submit("Restaurace", in: app)
+        if app.buttons["expandSearchResults"].waitForExistence(timeout: 8) {
+            app.buttons["expandSearchResults"].tap()
+        } else if app.staticTexts["placeTitle"].waitForExistence(timeout: 8) {
+            // A single unambiguous result opens its detail directly.
+            XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 8))
+            return
+        }
         let row = app.buttons.matching(identifier: "searchResultRow").firstMatch
         if !row.waitForExistence(timeout: 18) {
             if app.buttons["Try again"].exists || app.staticTexts["No places found"].exists {
