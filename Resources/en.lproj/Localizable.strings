@@ -370,6 +370,14 @@
 "Loading road data" = "Loading road data";
 "Road data available" = "Road data available";
 "Road object status" = "Road object status";
+"Last roundabout" = "Last roundabout";
+"Roundabout exit" = "Roundabout exit";
+"Exit evidence" = "Exit evidence";
+"Provider supplied no exit number" = "Provider supplied no exit number";
+"Exit topology unconfirmed" = "Exit topology unconfirmed";
+"Structured routing data" = "Structured routing data";
+"Routing instruction" = "Routing instruction";
+"Verified road topology" = "Verified road topology";
 "Provider HTTP status" = "Provider HTTP status";
 "Road data query version" = "Road data query version";
 "Road graph nodes" = "Road graph nodes";

@@ -2,6 +2,12 @@
 
 Implementation: `Sources/Navigation/RoundaboutResolver.swift`, `Sources/Design/RoundaboutIconView.swift`, `Sources/Navigation/NavigationManeuver.swift`.
 
+## V6.3.2 topology
+
+The resolver keeps provider-supplied ordinals ahead of explicit text. For an eligible Valhalla or OSRM maneuver with no ordinal, the resolver may use fresh Road Intelligence topology that was already loaded from an authorized driving tile. The approach, departure and permitted turns must identify a complete, direction-consistent ring or a tagged mini-roundabout. Shared exits are deduplicated only when the outgoing road identity, bearing and position agree. Ambiguous rings and unverified exits keep a blank icon center.
+
+Planning adds no Overpass requests. Apple routes use their own structured and textual evidence. Visual roundabout instructions and voice prompts consume the same canonical ordinal. The diagnostics panel reports the last roundabout source and when the provider or topology could not verify an exit.
+
 ## Canonical Resolution Pipeline
 
 1. **Detection:** Recognizes roundabouts from structured routing providers (Valhalla/OSRM `.roundaboutEnter`/`.roundaboutExit`), multilingual instruction text (EN, CS, DE, FR, ES, IT, PL, NL, PT), and OSM `junction=roundabout` / `junction=circular` / `highway=mini_roundabout` topology.

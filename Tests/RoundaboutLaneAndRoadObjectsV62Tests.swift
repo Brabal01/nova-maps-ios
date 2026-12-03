@@ -121,7 +121,9 @@ final class RoundaboutLaneAndRoadObjectsV62Tests: XCTestCase {
             {"type":"way","id":103,"nodes":[3,30],"tags":{"highway":"service"},
              "geometry":[{"lat":49.5922,"lon":17.2720},{"lat":49.5925,"lon":17.2723}]},
             {"type":"way","id":104,"nodes":[4,40],"tags":{"highway":"primary","name":"Second Real Exit"},
-             "geometry":[{"lat":49.5920,"lon":17.2718},{"lat":49.5920,"lon":17.2710}]}
+             "geometry":[{"lat":49.5920,"lon":17.2718},{"lat":49.5920,"lon":17.2710}]},
+            {"type":"way","id":105,"nodes":[50,1],"tags":{"highway":"secondary","oneway":"yes"},
+             "geometry":[{"lat":49.5914,"lon":17.2720},{"lat":49.5919,"lon":17.2720}]}
           ]
         }
         """.data(using: .utf8)!
@@ -134,6 +136,13 @@ final class RoundaboutLaneAndRoadObjectsV62Tests: XCTestCase {
             drivingSide: .right
         )
         XCTAssertEqual(exitToSecond, 2, "Incoming-only one-way and service way must not inflate exit count")
+        let entry = GeoPoint(latitude: 49.5919, longitude: 17.2720)!
+        let departure = GeoPoint(latitude: 49.5920, longitude: 17.2718)!
+        XCTAssertEqual(RoundaboutResolver.countExit(in: graph, entryPoint: entry, departurePoint: departure,
+                                                     drivingSide: .right, approachBearing: 0, departureBearing: 270), 2)
+        XCTAssertNil(RoundaboutResolver.countExit(in: graph, entryPoint: entry, departurePoint: departure, drivingSide: .left))
+        XCTAssertNil(RoundaboutResolver.countExit(in: graph, entryPoint: entry, departurePoint: departure,
+                                                  drivingSide: .right, approachBearing: 0, departureBearing: 90))
     }
 
     // MARK: - Advanced Lane Guidance Including Straight-Through (Milestone 9)

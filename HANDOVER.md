@@ -6,7 +6,8 @@
 - The [recovery plan and checkpoint log](docs/V6_3_2_RECOVERY.md) contain the approved scope, provider decisions, verification state and next implementation step.
 - Road object foundation committed after the planning checkpoint `12022af`. The app offers first-drive activation, fixes backward graph continuation, preserves surviving map annotations and shows Release road diagnostics.
 - The production Olomouc Overpass query received HTTP 502 twice on this workstation. The app path and object placement still need an iPhone 14 check.
-- Next step. Add verified independent route context to roundabouts and driving look-ahead, then address snapshot freshness and traffic rendering.
+- Independent roundabout and driving look-ahead committed after `17ff90b`. The roundabout resolver uses fresh authorized GPS-cached topology only on eligible independent routes. Route guidance uses the same resolved maneuver across the HUD, following instruction, preview and speech.
+- Next step. Fix traffic snapshot acceptance and refresh across planning and navigation, then verify the data-source constraints and build.
 
 ## V6.3.1 (`1.5.4` build `15`)
 

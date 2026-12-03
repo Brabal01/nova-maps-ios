@@ -61,6 +61,14 @@ final class NavigationRoadIntelligence {
     private(set) var cameraCountry: String?
     private(set) var details: RoadDrivingInfo?
     private(set) var objectDiagnostics = ObjectDiagnostics()
+    private var lastLoadedTopology: RoadGraph?
+
+    var cachedTopology: RoadGraph? {
+        guard let lastLoadedTopology,
+              Date().timeIntervalSince(lastLoadedTopology.fetchedAt) < OSMRoadDataProvider.tileLifetime,
+              Date().timeIntervalSince(lastLoadedTopology.osmBase) < OSMRoadDataProvider.sourceLifetime else { return nil }
+        return lastLoadedTopology
+    }
     private(set) var coverage: Coverage = .idle
     @ObservationIgnored private let provider: any RoadIntelligenceProvider
     @ObservationIgnored private let regions = RoadRegionIndex()
@@ -82,7 +90,8 @@ final class NavigationRoadIntelligence {
         self.provider = provider ?? OSMRoadDataProvider()
     }
 
-    func receive(_ fix: NavigationFix, now: Date, options: NavigationSettings.RoadValues, guided: Bool) -> Alert? {
+    func receive(_ fix: NavigationFix, now: Date, options: NavigationSettings.RoadValues, guided: Bool,
+                 routePosition: ((Double) -> GeoPoint?)? = nil) -> Alert? {
         #if DEBUG
         let allowedSource = !fix.simulated || DebugRoadFixture.enabled
         #else
@@ -149,12 +158,14 @@ final class NavigationRoadIntelligence {
                 drivingSide: drivingSide
             )
             : nil
+        let alignedRoute = routePosition?(0).map { $0.distance(to: match.position) <= 18 } ?? false
         let roadObjects = RoadObjectsEngine.extractAhead(
             in: graph,
             match: match,
             includeSignals: options.showTrafficSignals,
             includeStops: options.showStopSigns,
-            includeCrossings: options.showRailwayCrossings
+            includeCrossings: options.showRailwayCrossings,
+            routePosition: alignedRoute ? routePosition : nil
         )
         recordObjects(phase: .matched, matched: roadObjects.count)
         details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), roadRef: roadRef,
@@ -207,6 +218,7 @@ final class NavigationRoadIntelligence {
 
     func clear() async {
         stop()
+        lastLoadedTopology = nil
         tryAfter = .distantFuture
         await provider.clear()
         tryAfter = .distantPast
@@ -287,6 +299,7 @@ final class NavigationRoadIntelligence {
                 let tileGraph = try await provider.load(tile)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 self.graph = tileGraph
+                self.lastLoadedTopology = tileGraph
                 self.objectDiagnostics.record(tileGraph)
                 self.recordObjects(phase: .roadUnmatched)
                 self.cameraWay = nil

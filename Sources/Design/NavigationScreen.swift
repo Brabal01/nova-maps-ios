@@ -261,7 +261,7 @@ struct NavigationScreen: View {
             legIndex: progress.legIndex,
             currentOffset: progress.offset,
             currentManeuverID: progress.current?.id
-        )
+        ).map(session.presentedManeuver)
     }
 
     private var activePreviewStep: NavigationManeuver? {

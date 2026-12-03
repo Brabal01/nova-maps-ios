@@ -436,6 +436,7 @@ struct RouteManeuversView: View {
     let route: RouteAlternative
     let waypoints: [RouteWaypoint]
     let units: DistanceUnits
+    let cachedTopology: RoadGraph?
     let focus: (RouteManeuver) -> Void
     @Environment(\.locale) private var locale
     @State private var geometry: RouteGeometryIndex?
@@ -457,7 +458,8 @@ struct RouteManeuversView: View {
                     let visibleSteps = leg.option.steps.filter(\.hasInstruction)
                     let resolved = geometry?.legs.first(where: { $0.route.id == leg.id })?.maneuvers ?? []
                     ForEach(visibleSteps) { step in
-                        let maneuver = resolved.first { $0.id == step.id } ?? fallbackManeuver(step, in: leg)
+                        let candidate = resolved.first { $0.id == step.id } ?? fallbackManeuver(step, in: leg)
+                        let maneuver = candidate.map { geometry?.resolvedRoundabout($0, topology: cachedTopology) ?? $0 }
                         if step.geometry.isEmpty {
                             stepLabel(step, maneuver: maneuver)
                         } else {
@@ -502,7 +504,7 @@ struct RouteManeuversView: View {
             .frame(width: 32, height: 32)
             .background(NovaPalette.accent.opacity(0.12), in: Circle())
             VStack(alignment: .leading, spacing: 3) {
-                Text(step.presentationInstruction).font(.subheadline.weight(.semibold))
+                Text(maneuver?.presentationInstruction ?? step.presentationInstruction).font(.subheadline.weight(.semibold))
                 Text(units.navigationDistance(meters: step.distance, locale: locale))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if let notice = step.notice, !notice.isEmpty {

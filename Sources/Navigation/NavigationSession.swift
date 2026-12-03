@@ -362,6 +362,22 @@ final class NavigationSession {
         install(route.alternative, targets: Array(route.waypoints.dropFirst()), with: nil)
     }
 
+    func presentedManeuver(_ maneuver: NavigationManeuver) -> NavigationManeuver {
+        guard settings.road.enabled, let geometry, let topology = road.cachedTopology else { return maneuver }
+        return geometry.resolvedRoundabout(maneuver, topology: topology)
+    }
+
+    private func independentRoutePosition() -> ((Double) -> GeoPoint?)? {
+        guard !needsRefresh, let progress, progress.reliable, let geometry,
+              let leg = geometry.legs.first(where: { $0.route.index == progress.legIndex }),
+              [.valhalla, .osrm].contains(leg.route.option.providerMetadata.provider) else { return nil }
+        return { lookAhead in
+            let offset = progress.offset + lookAhead
+            guard (leg.from...leg.to).contains(offset) else { return nil }
+            return geometry.position(at: offset)
+        }
+    }
+
     func receive(_ input: NavigationFix, now: Date = Date()) {
         guard visible, input.simulated == simulated, state != .arrived, state != .paused else { return }
         if geometry == nil && guided {
@@ -386,7 +402,9 @@ final class NavigationSession {
         }
         frame = update
         lastFixTime = input.time
-        if let updatedProgress = update.progress {
+        if var updatedProgress = update.progress {
+            updatedProgress.current = updatedProgress.current.map(presentedManeuver)
+            updatedProgress.following = updatedProgress.following.map(presentedManeuver)
             if (progress?.current?.id != updatedProgress.current?.id || !updatedProgress.reliable ||
                 updatedProgress.current.map { updatedProgress.offset > $0.offset + 2 } == true),
                state == .navigating { voice.stop() }
@@ -438,7 +456,8 @@ final class NavigationSession {
         }
         syncActivityState(at: now)
         if mode == .driving, active || (guided && settings.value.background) {
-            let alert = road.receive(input, now: now, options: roadOptions, guided: guided)
+            let alert = road.receive(input, now: now, options: roadOptions, guided: guided,
+                                     routePosition: independentRoutePosition())
             if let alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
                 switch alert {
                 case .overspeed:

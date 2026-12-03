@@ -51,7 +51,8 @@ enum RoadObjectsEngine {
         match: RoadMatch,
         includeSignals: Bool,
         includeStops: Bool,
-        includeCrossings: Bool
+        includeCrossings: Bool,
+        routePosition: ((Double) -> GeoPoint?)? = nil
     ) -> [RoadObject] {
         guard includeSignals || includeStops || includeCrossings,
               let currentWay = graph.ways[match.edge.wayID] else { return [] }
@@ -110,9 +111,12 @@ enum RoadObjectsEngine {
                                                  fraction: direction == .forward ? 0 : 1, distance: 0))
             }
             let bearing = cursor.direction == .forward ? cursor.edge.bearing : NavigationMath.angle(cursor.edge.bearing + 180)
-            guard let next = chooseContinuation(from: forward, currentWay: cursorWay, currentBearing: bearing, graph: graph) else {
-                break
+            let continuation = if let routePosition {
+                routeContinuation(from: forward, distanceFromVehicle: traveled, routePosition: routePosition)
+            } else {
+                chooseContinuation(from: forward, currentWay: cursorWay, currentBearing: bearing, graph: graph)
             }
+            guard let next = continuation else { break }
             let edgeKey = "\(next.edge.wayID):\(next.edge.index)"
             guard visitedEdges.insert(edgeKey).inserted,
                   let nextWay = graph.ways[next.edge.wayID] else { break }
@@ -231,6 +235,22 @@ enum RoadObjectsEngine {
             return .unprotected
         }
         return .unspecified
+    }
+
+    private static func routeContinuation(
+        from options: [(RoadEdge, RoadDirection)], distanceFromVehicle: Double,
+        routePosition: (Double) -> GeoPoint?
+    ) -> (edge: RoadEdge, direction: RoadDirection)? {
+        let matches = options.filter { edge, direction in
+            let start = direction == .forward ? edge.start : edge.end
+            let end = direction == .forward ? edge.end : edge.start
+            let length = start.distance(to: end)
+            let probe = min(16, 0.8 * length)
+            guard probe >= 3, let expected = routePosition(distanceFromVehicle + probe) else { return false }
+            let projected = NavigationMath.project(expected, from: start, to: end)
+            return projected.distance <= min(6, probe * 0.4) && projected.fraction * length >= probe * 0.5
+        }
+        return matches.count == 1 ? matches.first : nil
     }
 
     private static func chooseContinuation(

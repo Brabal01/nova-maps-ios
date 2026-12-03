@@ -37,11 +37,12 @@ struct NavigationDiagnosticsView: View {
                     .font(.footnote)
                 Button("Export navigation report") {
                     do {
-                        document = Report(data: try log.export())
+                        document = Report(data: try log.export(roadObjects: road.objectDiagnostics))
                         exporting = true
                     } catch { exportFailed = true }
                 }
-                .disabled(log.entries.isEmpty && log.renderDiagnostics.activeOverlayCount == 0)
+                .disabled(log.entries.isEmpty && log.renderDiagnostics.activeOverlayCount == 0 &&
+                          log.lastRoundabout == nil && road.objectDiagnostics.phase == .waiting)
                 Button("Clear recorded events", role: .destructive) { log.clear() }
                     .disabled(log.entries.isEmpty)
             }
@@ -62,6 +63,15 @@ struct NavigationDiagnosticsView: View {
                 LabeledContent("Loaded railway crossings", value: objects.crossings.formatted())
                 LabeledContent("Matched road objects", value: objects.matched.formatted())
                 LabeledContent("Road object map annotations", value: log.renderDiagnostics.roadObjectAnnotationCount.formatted())
+            }
+
+            if let roundabout = log.lastRoundabout {
+                Section("Last roundabout") {
+                    LabeledContent("Roundabout exit") {
+                        Text(roundabout.exit.map { $0.formatted() } ?? "—")
+                    }
+                    LabeledContent("Exit evidence") { Text(roundaboutEvidence(roundabout)) }
+                }
             }
 
             Section("Route rendering diagnostics") {
@@ -91,6 +101,17 @@ struct NavigationDiagnosticsView: View {
         }
         .alert("Unable to export the navigation report", isPresented: $exportFailed) {
             Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func roundaboutEvidence(_ roundabout: NavigationEventLog.RoundaboutObservation) -> LocalizedStringKey {
+        guard roundabout.exit != nil else {
+            return roundabout.routingSource == .appleDirections ? "Provider supplied no exit number" : "Exit topology unconfirmed"
+        }
+        switch roundabout.source {
+        case .providerStructured: return "Structured routing data"
+        case .textOnly, .textAndGeometry: return "Routing instruction"
+        case .topologyVerified: return "Verified road topology"
         }
     }
 

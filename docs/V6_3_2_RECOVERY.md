@@ -23,6 +23,15 @@
 - Google Places. Verify reference code, provider terms and available authorized test access. Use an isolated prototype only with suitable permission. Record the exact permission needed if the authorized path is unavailable. Integrate first-class search and attributed details only after the actual source is verified.
 - Release. Add focused production-path tests and Czech/English localization together. Prepare iPhone 14 checks in Prague, Olomouc and on Czech motorways. Update project status, known issues, roadmap, changelog, provider docs and handover. Run local checks, then push once for the Fast IPA and verify the resulting artifact and manifest.
 
+## Checkpoint 2 — Independent route context for navigation
+
+- Confirmed source findings. The OSM exit counter had no production caller, followed the first ring branch and did not verify turn restrictions or travel direction. The planner used the raw instruction even when the canonical maneuver had a known exit.
+- Completed. A complete, direction-consistent graph ring or explicitly mapped mini-roundabout supports a verified ordinal when the independent route identifies both approach and departure. Exclusions cover prohibited/ambiguous branches, incoming-only carriageways and private/service ways. Planning reads only authorized, already-loaded topology. The navigation cue, preview, planner and following instruction use the canonical ordinal. Release diagnostics show the last roundabout and its evidence. Independent guided look-ahead can choose a verified turning branch. Apple routing continues to use its own maneuver evidence and independently observed GPS road information.
+- Files. `Sources/Navigation/{NavigationManeuver,NavigationProgress,NavigationSession,NavigationEventLog,RoundaboutResolver,RouteGeometryIndex}.swift`, `Sources/Design/{ExplorerView,NavigationDiagnosticsView,NavigationScreen,RoutePlannerPanel,RoutePreviewViews}.swift`, `Sources/RoadIntelligence/{NavigationRoadIntelligence,RoadObjectsEngine}.swift`, `Sources/Routing/RouteModels.swift`, matching EN/CS localization, `Tests/{RoadIntelligenceTests,RoundaboutLaneAndRoadObjectsV62Tests}.swift`, roundabout documentation and handover.
+- Tests. Added directed and wrong-departure roundabout cases and a signal-after-turn fixture. Windows Swift syntax comparison, localization parity and Git whitespace checks passed. XCTest and device checks pending.
+- Previous SHA. `17ff90b03f1226bff947ed6181959d8490aa0881`.
+- Next step. Preserve fresh traffic snapshots through refresh errors and explicit invalidations, and make planning/navigation renderer inputs and coverage diagnostics consistent.
+
 ## Checkpoint 1 — Road object foundation
 
 - Confirmed source findings. The feature was off by default and discoverable only in Settings. The look-ahead scorer used the geometry's forward bearing even when the matched vehicle was traveling backward. Every change to the list of map markers removed and re-added all annotations. These findings do not establish which conditions occurred on the reported iPhone.

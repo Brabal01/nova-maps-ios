@@ -98,6 +98,25 @@ final class RoadIntelligenceTests: XCTestCase {
         XCTAssertEqual(objects.map(\.nodeID), [3])
     }
 
+    func testIndependentRouteFindsSignalAfterTurn() throws {
+        let junction = point(30)
+        let signal = point(30, north: 35)
+        let graph = try graph([
+            way(1, [1, 2], [point(0), junction], ["name": "Main"]),
+            way(2, [2, 3], [junction, point(65)], ["name": "Main"]),
+            way(3, [2, 4], [junction, signal], ["name": "Side street"]),
+            ["type": "node", "id": 4, "lat": signal.latitude, "lon": signal.longitude,
+             "tags": ["highway": "traffic_signals"]]
+        ])
+        let edge = try XCTUnwrap(graph.candidates(at: point(10), radius: 5).first { $0.wayID == 1 })
+        let match = RoadMatch(edge: edge, direction: .forward, fraction: 1.0 / 3, distance: 0)
+        let objects = RoadObjectsEngine.extractAhead(in: graph, match: match,
+                                                    includeSignals: true, includeStops: true, includeCrossings: true) { distance in
+            distance <= 20 ? self.point(10 + distance) : self.point(30, north: distance - 20)
+        }
+        XCTAssertEqual(objects.map(\.nodeID), [4])
+    }
+
     @MainActor
     func testAddingLaterRoadObjectKeepsExistingMapAnnotation() throws {
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))

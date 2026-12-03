@@ -626,6 +626,7 @@ struct ExplorerView: View {
     private var panelBody: some View {
         if routes.isOpen {
             RoutePlannerPanel(flow: routes, map: map, favorites: library.pins, units: settings.units,
+                              cachedTopology: navigation.settings.road.enabled ? navigation.road.cachedTopology : nil,
                               requestLocation: requestRoutingLocation,
                               selectOnMap: {
                                   routes.session.manualMapMove()

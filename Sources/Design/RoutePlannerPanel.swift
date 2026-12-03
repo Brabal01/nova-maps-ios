@@ -18,6 +18,7 @@ struct RoutePlannerPanel: View {
     let map: MapEngine
     let favorites: [SavedPin]
     let units: DistanceUnits
+    let cachedTopology: RoadGraph?
     let requestLocation: () -> Void
     let selectOnMap: () -> Void
     let showMap: () -> Void
@@ -43,7 +44,7 @@ struct RoutePlannerPanel: View {
                 RouteLibraryView(flow: flow)
             } else if flow.screen == .steps, let route = session.selected {
                 RouteManeuversView(route: route, waypoints: session.resolvedWaypoints, units: units,
-                                   focus: { session.showManeuver($0); showMap() })
+                                   cachedTopology: cachedTopology, focus: { session.showManeuver($0); showMap() })
             } else if let place = flow.along.results.first(where: { $0.id == flow.selectedPlace }) {
                 RouteNearbyDetail(place: place, units: units, canAdd: session.draft.stops.count < RouteDraft.maxStops) {
                     flow.clearPlace()

@@ -45,83 +45,159 @@ enum RoundaboutResolver {
         )
     }
 
-    /// Topologically counts usable drivable exits around an OSM roundabout ring from entry to departure,
-    /// ignoring incoming-only one-ways, prohibited/service ways, and turn-restricted exits.
+    /// Counts exits on a complete directed ring. An ambiguous join or outbound branch leaves the ordinal unknown.
     static func countExit(
         in graph: RoadGraph,
         entryPoint: GeoPoint,
         departurePoint: GeoPoint,
-        drivingSide: DrivingSide
+        drivingSide: DrivingSide,
+        approachBearing: Double? = nil,
+        departureBearing: Double? = nil
     ) -> Int? {
-        // Find the nearest roundabout ring nodes to entryPoint and departurePoint deterministically
-        let entryCandidates = graph.candidates(at: entryPoint, radius: 35).filter { edge in
-            isRoundaboutWay(graph.ways[edge.wayID])
-        }
-        let exitCandidates = graph.candidates(at: departurePoint, radius: 35).filter { edge in
-            isRoundaboutWay(graph.ways[edge.wayID])
+        let entryNode = junction(near: entryPoint, in: graph)
+        let targetNode = junction(near: departurePoint, in: graph)
+        guard let entryNode, let targetNode else { return nil }
+
+        if entryNode == targetNode {
+            guard graph.nodes[entryNode]?.tags?["highway"] == "mini_roundabout",
+                  let approachBearing, let departureBearing else { return nil }
+            return countMiniExit(at: entryNode, in: graph, side: drivingSide,
+                                 approachBearing: approachBearing, departureBearing: departureBearing)
         }
 
-        func nearestNode(to target: GeoPoint, in edges: [RoadEdge]) -> Int64? {
-            var bestNode: Int64?
-            var bestDist = Double.infinity
-            for edge in edges {
-                let dStart = target.distance(to: edge.start)
-                if dStart < bestDist { bestDist = dStart; bestNode = edge.startNode }
-                let dEnd = target.distance(to: edge.end)
-                if dEnd < bestDist { bestDist = dEnd; bestNode = edge.endNode }
+        let firstEdges = directedEdges(from: entryNode, in: graph).filter {
+            isRoundaboutWay(graph.ways[$0.edge.wayID])
+        }
+        let rings = firstEdges.compactMap { traceRing(startingAt: $0, entryNode: entryNode, in: graph, side: drivingSide) }
+        guard rings.count == 1, let ring = rings.first, let first = ring.first else { return nil }
+        if let approachBearing {
+            let entries = directedEdges(from: entryNode, in: graph, incoming: true).filter {
+                !isRoundaboutWay(graph.ways[$0.edge.wayID]) && graph.connected($0, first)
             }
-            return bestNode
+            guard matching(entries, bearing: approachBearing) != nil else { return nil }
         }
 
-        guard let entryNode = nearestNode(to: entryPoint, in: entryCandidates),
-              let targetNode = nearestNode(to: departurePoint, in: exitCandidates),
-              entryNode != targetNode,
-              let firstRingEdge = graph.edges(at: entryNode).first(where: { edge in
-                  isRoundaboutWay(graph.ways[edge.wayID]) && edge.startNode == entryNode
-              }) else { return nil }
-
-        // Traverse roundabout ring in forward direction (OSM roundabout ways are always directed in travel direction)
-        var visitedNodes = Set<Int64>([entryNode])
-        var currentNode = firstRingEdge.endNode
-        var exitCount = 0
-        var lastExitPoint: GeoPoint?
-
-        for _ in 0..<64 {
-            if !visitedNodes.insert(currentNode).inserted { break }
-
-            // Check if any usable non-roundabout outgoing drivable edge leaves `currentNode`
-            let outgoing = graph.edges(at: currentNode).filter { edge in
-                guard let way = graph.ways[edge.wayID], !isRoundaboutWay(way) else { return false }
-                let direction: RoadDirection = edge.startNode == currentNode ? .forward : .backward
-                guard way.allowsDriving(direction) else { return false }
-                // Exclude non-public service roads / driveways from public exit counts
-                if let hw = way.tags["highway"], ["service", "track", "footway", "cycleway", "path"].contains(hw) {
-                    return false
+        var exits: [RoadMatch] = []
+        for edge in ring {
+            let node = edge.edge.exit(edge.direction)
+            if node == entryNode { break }
+            let candidates = outbound(from: node, in: graph).filter { graph.connected(edge, $0) }
+            guard candidates.count <= 1 else { return nil }
+            if let candidate = candidates.first {
+                if exits.last.map({ sameExit($0, candidate, in: graph) }) != true {
+                    exits.append(candidate)
                 }
-                return true
-            }
-
-            if let firstOut = outgoing.first {
-                let nodePoint = firstOut.startNode == currentNode ? firstOut.start : firstOut.end
-                // Merge split dual-carriageway exit stubs within 12 meters as a single logical exit
-                let isDuplicateSplit = lastExitPoint.map { $0.distance(to: nodePoint) < 12 } ?? false
-                if !isDuplicateSplit {
-                    exitCount += 1
-                    lastExitPoint = nodePoint
+                if node == targetNode {
+                    guard matching(candidates, bearing: departureBearing) != nil else { return nil }
+                    return exits.count
                 }
+            } else if node == targetNode {
+                return nil
             }
-
-            if currentNode == targetNode {
-                return exitCount > 0 ? exitCount : nil
-            }
-
-            // Advance along the next roundabout edge leaving `currentNode`
-            guard let nextRing = graph.edges(at: currentNode).first(where: { edge in
-                isRoundaboutWay(graph.ways[edge.wayID]) && edge.startNode == currentNode
-            }) else { break }
-            currentNode = nextRing.endNode
         }
         return nil
+    }
+
+    private static func junction(near point: GeoPoint, in graph: RoadGraph) -> Int64? {
+        var nodes: [Int64: Double] = [:]
+        for edge in graph.candidates(at: point, radius: 24) {
+            for (id, location) in [(edge.startNode, edge.start), (edge.endNode, edge.end)] {
+                let distance = point.distance(to: location)
+                guard distance <= 14,
+                      graph.nodes[id]?.tags?["highway"] == "mini_roundabout"
+                        || (isRoundaboutWay(graph.ways[edge.wayID]) && graph.edges(at: id).contains {
+                            !isRoundaboutWay(graph.ways[$0.wayID])
+                        }) else { continue }
+                nodes[id] = distance
+            }
+        }
+        let ranked = nodes.sorted { $0.value < $1.value }
+        guard let closest = ranked.first,
+              ranked.dropFirst().first.map({ $0.value - closest.value >= 4 }) ?? true else { return nil }
+        return closest.key
+    }
+
+    private static func directedEdges(from node: Int64, in graph: RoadGraph, incoming: Bool = false) -> [RoadMatch] {
+        graph.edges(at: node).compactMap { edge in
+            let direction: RoadDirection = (edge.startNode == node) != incoming ? .forward : .backward
+            guard graph.ways[edge.wayID]?.allowsDriving(direction) == true else { return nil }
+            return RoadMatch(edge: edge, direction: direction, fraction: direction == .forward ? 0 : 1, distance: 0)
+        }
+    }
+
+    private static func traceRing(startingAt first: RoadMatch, entryNode: Int64, in graph: RoadGraph,
+                             side: DrivingSide) -> [RoadMatch]? {
+        var result = [first]
+        var visited = Set([entryNode])
+        for _ in 0..<63 {
+            guard let last = result.last else { return nil }
+            let node = last.edge.exit(last.direction)
+            if node == entryNode {
+                guard result.count >= 3, graph.connected(last, first) else { return nil }
+                let closed = result + [first]
+                let winding = zip(closed, closed.dropFirst()).reduce(0.0) {
+                    $0 + NavigationMath.delta(bearing($1.0), bearing($1.1))
+                }
+                return (side.isRoundaboutClockwise ? winding >= 250 : winding <= -250) ? result : nil
+            }
+            guard visited.insert(node).inserted else { return nil }
+            let continuations = directedEdges(from: node, in: graph).filter {
+                isRoundaboutWay(graph.ways[$0.edge.wayID])
+                    && ($0.edge.wayID != last.edge.wayID || $0.edge.index != last.edge.index)
+                    && graph.connected(last, $0)
+            }
+            guard continuations.count == 1, let next = continuations.first else { return nil }
+            result.append(next)
+        }
+        return nil
+    }
+
+    private static func outbound(from node: Int64, in graph: RoadGraph) -> [RoadMatch] {
+        directedEdges(from: node, in: graph).filter { candidate in
+            guard let way = graph.ways[candidate.edge.wayID], !isRoundaboutWay(way),
+                  let highway = way.tags["highway"] else { return false }
+            return !["service", "track", "footway", "cycleway", "path"].contains(highway)
+                && ["motorcar", "motor_vehicle", "vehicle", "access"].allSatisfy {
+                    let access = way.tags["\($0):\(candidate.direction.rawValue)"] ?? way.tags[$0]
+                    return access != "destination" && access != "customers" && access != "delivery"
+                }
+        }
+    }
+
+    private static func matching(_ candidates: [RoadMatch], bearing expected: Double?) -> RoadMatch? {
+        let matches = candidates.filter { candidate in
+            expected.map { abs(NavigationMath.delta(bearing(candidate), $0)) <= 32 } ?? true
+        }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private static func bearing(_ match: RoadMatch) -> Double {
+        NavigationMath.angle(match.edge.bearing + (match.direction == .forward ? 0 : 180))
+    }
+
+    private static func sameExit(_ a: RoadMatch, _ b: RoadMatch, in graph: RoadGraph) -> Bool {
+        guard let first = graph.ways[a.edge.wayID], let second = graph.ways[b.edge.wayID],
+              let key = first.tags["ref"] ?? first.tags["name"],
+              key == (second.tags["ref"] ?? second.tags["name"]) else { return false }
+        return abs(NavigationMath.delta(bearing(a), bearing(b))) < 20 && a.position.distance(to: b.position) < 14
+    }
+
+    private static func countMiniExit(at node: Int64, in graph: RoadGraph, side: DrivingSide,
+                                      approachBearing: Double, departureBearing: Double) -> Int? {
+        guard let entry = matching(directedEdges(from: node, in: graph, incoming: true), bearing: approachBearing) else { return nil }
+        let choices = outbound(from: node, in: graph).filter {
+            ($0.edge.wayID != entry.edge.wayID || $0.edge.index != entry.edge.index) && graph.connected(entry, $0)
+        }
+        guard let departure = matching(choices, bearing: departureBearing) else { return nil }
+        let outside = NavigationMath.angle(approachBearing + 180)
+        func order(_ candidate: RoadMatch) -> Double {
+            NavigationMath.angle(side.isRoundaboutClockwise ? bearing(candidate) - outside : outside - bearing(candidate))
+        }
+        let ranked = choices.sorted { order($0) < order($1) }
+        guard !zip(ranked, ranked.dropFirst()).contains(where: { a, b in order(b) - order(a) < 10 }),
+              let ordinal = ranked.firstIndex(where: { $0.edge.wayID == departure.edge.wayID && $0.edge.index == departure.edge.index })
+        else { return nil }
+        return ordinal + 1
     }
 
     static func isRoundaboutWay(_ way: RoadWay?) -> Bool {

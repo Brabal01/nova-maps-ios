@@ -290,6 +290,38 @@ struct RouteGeometryIndex {
         )
     }
 
+    func resolvedRoundabout(_ maneuver: NavigationManeuver, topology: RoadGraph?) -> NavigationManeuver {
+        guard let topology, let details = maneuver.roundabout, details.exitNumber == nil,
+              maneuver.step.structuredKind == .roundaboutEnter,
+              maneuver.step.source == .valhalla || maneuver.step.source == .osrm,
+              let leg = legs.first(where: { $0.route.index == maneuver.legIndex }),
+              [.valhalla, .osrm].contains(leg.route.option.providerMetadata.provider),
+              GlobalRegionEngine.profile(at: maneuver.location).countryCode != nil,
+              let index = leg.maneuvers.firstIndex(where: { $0.id == maneuver.id }) else { return maneuver }
+        let next = leg.maneuvers.dropFirst(index + 1).first
+        let departureOffset = next?.step.structuredKind == .roundaboutExit ? next?.offset : maneuver.stepEndOffset
+        guard let departureOffset, departureOffset >= maneuver.offset,
+              maneuver.offset - 12 >= leg.from, departureOffset + 12 <= leg.to,
+              let entry = position(at: maneuver.offset), let departure = position(at: departureOffset),
+              let before = position(at: maneuver.offset - 12), let after = position(at: departureOffset + 12),
+              let exit = RoundaboutResolver.countExit(
+                in: topology, entryPoint: entry, departurePoint: departure, drivingSide: details.drivingSide,
+                approachBearing: NavigationMath.bearing(before, entry),
+                departureBearing: NavigationMath.bearing(departure, after)
+              ) else { return maneuver }
+
+        let turnAngle = NavigationMath.delta(NavigationMath.bearing(before, entry), NavigationMath.bearing(departure, after))
+        var verified = maneuver
+        verified.exitNumber = exit
+        verified.roadName = next?.step.structuredKind == .roundaboutExit ? (next?.roadName ?? maneuver.roadName) : maneuver.roadName
+        verified.roundabout = RoundaboutResolver.resolveDetails(
+            exitNumber: exit, turnAngleDegrees: turnAngle, location: maneuver.location,
+            drivingSideOverride: details.drivingSide, kind: entry == departure ? .mini : details.kind,
+            confidence: .topologyVerified
+        )
+        return verified
+    }
+
     func position(at offset: Double) -> GeoPoint? {
         guard let segment = segment(at: offset) else { return nil }
         return NavigationMath.interpolate(segment.a, segment.b, (offset - segment.start) / segment.length)
@@ -528,13 +560,26 @@ struct RouteGeometryIndex {
             minimum = resolvedOffset
             let location = point(at: resolvedOffset, in: segments, range: range)
             let endsLeg = (to - resolvedOffset) < 12 || stepIndex == steps.count - 1
+            let stepEnd = min(to, resolvedOffset + step.distance)
+            var roundaboutAngle: Double?
+            if step.structuredKind == .roundaboutEnter, resolvedOffset - from >= 12 {
+                let next = steps.dropFirst(stepIndex + 1).first
+                let exitOffset = (next?.structuredKind == .roundaboutExit ? next?.shapeIndex.flatMap { indexOffsets[$0] } : nil)
+                    ?? stepEnd
+                if exitOffset >= resolvedOffset, to - exitOffset >= 12 {
+                    let before = point(at: resolvedOffset - 12, in: segments, range: range)
+                    let exit = point(at: exitOffset, in: segments, range: range)
+                    let after = point(at: exitOffset + 12, in: segments, range: range)
+                    roundaboutAngle = NavigationMath.delta(NavigationMath.bearing(before, location), NavigationMath.bearing(exit, after))
+                }
+            }
             var maneuver = ManeuverResolver.resolve(
                 step, routeID: routeID, legIndex: legIndex, stepIndex: stepIndex,
-                location: location, offset: resolvedOffset, shape: .init(angle: nil, circle: false),
+                location: location, offset: resolvedOffset, shape: .init(angle: roundaboutAngle, circle: false),
                 endsLeg: endsLeg, finalLeg: finalLeg
             )
             maneuver.stepStartOffset = resolvedOffset
-            maneuver.stepEndOffset = min(to, resolvedOffset + step.distance)
+            maneuver.stepEndOffset = stepEnd
             result.append(maneuver)
         }
         return result

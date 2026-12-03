@@ -344,7 +344,7 @@ struct RouteSignpost: Equatable, Sendable {
 }
 
 struct RouteManeuver: Identifiable, Equatable, Sendable {
-    enum Source: String, Sendable { case appleDirections, valhalla, osrm, transitous, fixture }
+    enum Source: String, Encodable, Sendable { case appleDirections, valhalla, osrm, transitous, fixture }
 
     let id = UUID()
     let instruction: String

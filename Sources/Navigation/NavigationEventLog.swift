@@ -45,6 +45,14 @@ final class NavigationEventLog {
         }
     }
 
+    struct RoundaboutObservation: Equatable, Encodable {
+        let exit: Int?
+        let source: RoundaboutConfidence
+        let routingSource: RouteManeuver.Source
+    }
+
+    private(set) var lastRoundabout: RoundaboutObservation?
+
     var enabled = false {
         didSet { if !enabled { entries.removeAll() } }
     }
@@ -61,8 +69,13 @@ final class NavigationEventLog {
     func note(state: NavigationState, progress: NavigationProgress?, accuracy: Double? = nil,
               fixAgeSeconds: Double? = nil, headingDeltaDegrees: Double? = nil,
               event: String? = nil, provider: RoutingProviderKind? = nil, routeID: UUID? = nil) {
-        guard enabled else { return }
         let maneuver = progress?.current
+        if let maneuver, let roundabout = maneuver.roundabout {
+            let observation = RoundaboutObservation(exit: roundabout.exitNumber, source: roundabout.confidence,
+                                                    routingSource: maneuver.step.source)
+            if lastRoundabout != observation { lastRoundabout = observation }
+        }
+        guard enabled else { return }
         let gps = accuracy.map { value in
             guard value.isFinite, value >= 0 else { return "unavailable" }
             return value <= 10 ? "high" : value <= 25 ? "moderate" : "low"
@@ -102,12 +115,14 @@ final class NavigationEventLog {
 
     func clear() { entries.removeAll() }
 
-    func export() throws -> Data {
+    func export(roadObjects: NavigationRoadIntelligence.ObjectDiagnostics? = nil) throws -> Data {
         struct Report: Encodable {
             let version: String
             let build: String
             let anonymized: Bool
             let routeRendering: RouteRenderDiagnostics
+            let roadObjects: NavigationRoadIntelligence.ObjectDiagnostics?
+            let roundabout: RoundaboutObservation?
             let events: [Entry]
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
@@ -115,6 +130,7 @@ final class NavigationEventLog {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(Report(version: version, build: build, anonymized: true,
-                                         routeRendering: renderDiagnostics, events: entries))
+                                         routeRendering: renderDiagnostics, roadObjects: roadObjects,
+                                         roundabout: lastRoundabout, events: entries))
     }
 }

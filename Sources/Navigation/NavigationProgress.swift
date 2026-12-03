@@ -148,8 +148,8 @@ struct NavigationProgress: Equatable, Sendable {
     let remainingTime: TimeInterval
     let waypointTime: TimeInterval
     let eta: Date
-    let current: NavigationManeuver?
-    let following: NavigationManeuver?
+    var current: NavigationManeuver?
+    var following: NavigationManeuver?
     let maneuverDistance: Double?
     let waypoint: RouteWaypoint
     let remainingStops: Int

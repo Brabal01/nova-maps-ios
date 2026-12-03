@@ -370,6 +370,14 @@
 "Loading road data" = "Načítají se silniční data";
 "Road data available" = "Silniční data jsou dostupná";
 "Road object status" = "Stav silničních objektů";
+"Last roundabout" = "Poslední kruhový objezd";
+"Roundabout exit" = "Výjezd z kruhového objezdu";
+"Exit evidence" = "Zdroj čísla výjezdu";
+"Provider supplied no exit number" = "Poskytovatel číslo výjezdu neposkytl";
+"Exit topology unconfirmed" = "Topologii výjezdu se nepodařilo ověřit";
+"Structured routing data" = "Strukturovaná data trasy";
+"Routing instruction" = "Text navigačního pokynu";
+"Verified road topology" = "Ověřená topologie silnic";
 "Provider HTTP status" = "Stavový kód HTTP poskytovatele";
 "Road data query version" = "Verze dotazu na silniční data";
 "Road graph nodes" = "Uzly silniční sítě";

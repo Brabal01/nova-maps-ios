@@ -57,7 +57,15 @@ struct NavigationManeuver: Equatable, Sendable {
 
     var id: UUID { step.id }
     var instruction: String { step.instruction }
-    var presentationInstruction: String { step.presentationInstruction }
+    var presentationInstruction: String {
+        if let roundabout, let exit = roundabout.exitNumber {
+            let language = Bundle.main.preferredLocalizations.first ?? "en"
+            return RoundaboutVoiceFormatter.prompt(exitNumber: exit, roadName: roadName ?? roadRef,
+                                                   distanceMeters: nil, units: .system,
+                                                   locale: Locale(identifier: language))
+        }
+        return step.presentationInstruction
+    }
     var voiceInstruction: String? { confidence == .conflict ? nil : presentationInstruction }
 }
 
@@ -75,13 +83,14 @@ enum ManeuverResolver {
         // Structured providers (Valhalla, OSRM, Transitous) supply explicit maneuver kinds.
         if let structured = step.structuredKind {
             let mapped = mapStructured(structured, endsLeg: endsLeg, finalLeg: finalLeg)
-            let exit = step.exitNumber ?? (mapped == .roundabout ? exitNumber(normalized(step.presentationInstruction)) : nil)
+            let verifiedProviderExit = step.exitNumber.flatMap { $0 > 0 ? $0 : nil }
+            let exit = verifiedProviderExit ?? (mapped == .roundabout ? exitNumber(normalized(step.presentationInstruction)) : nil)
             let roundabout: RoundaboutDetails? = mapped == .roundabout
                 ? RoundaboutResolver.resolveDetails(
                     exitNumber: exit,
                     turnAngleDegrees: shape.angle,
                     location: location,
-                    confidence: .providerStructured
+                    confidence: verifiedProviderExit != nil ? .providerStructured : .textOnly
                 )
                 : nil
             return NavigationManeuver(
@@ -110,13 +119,14 @@ enum ManeuverResolver {
             // V6.2 Milestone 8: Never degrade a reliably identified roundabout to a generic arrow (.unknown)
             // just because a 1st-exit turn has a short arc (< 105°).
             kind = .roundabout
-            exit = step.exitNumber ?? exitNumber(text)
+            let verifiedProviderExit = step.exitNumber.flatMap { $0 > 0 ? $0 : nil }
+            exit = verifiedProviderExit ?? exitNumber(text)
             confidence = shape.circle ? .confirmed : .providerOnly
             roundaboutDetails = RoundaboutResolver.resolveDetails(
                 exitNumber: exit,
                 turnAngleDegrees: angle,
                 location: location,
-                confidence: shape.circle ? .textAndGeometry : .textOnly
+                confidence: verifiedProviderExit != nil ? .providerStructured : (shape.circle ? .textAndGeometry : .textOnly)
             )
         } else if matches(words, #"^(make (a )?u turn|turn around|otocte se|provedte otocku|otocka)\b"#) {
             confidence = angle.map { abs($0) >= 145 ? .confirmed : .conflict } ?? .providerOnly
