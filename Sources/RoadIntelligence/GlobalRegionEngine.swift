@@ -53,11 +53,13 @@ enum GlobalRegionEngine {
         }
     }
 
+    private static let defaultPolygonIndex = RoadRegionIndex()
+
     private static let coarseRegions: [CoarseBox] = [
         // Europe (supplementing RoadCountries.json when polygons are unavailable in unit tests)
         CoarseBox(countryCode: "GB", south: 49.8, north: 60.9, west: -8.2, east: 1.8),
         CoarseBox(countryCode: "IE", south: 51.3, north: 55.4, west: -10.6, east: -5.9),
-        CoarseBox(countryCode: "CZ", south: 48.55, north: 51.06, west: 12.09, east: 18.87),
+        CoarseBox(countryCode: "CZ", south: 48.55, north: 50.80, west: 12.09, east: 18.87),
         CoarseBox(countryCode: "AT", south: 46.37, north: 49.02, west: 9.53, east: 17.16),
         CoarseBox(countryCode: "DE", south: 47.27, north: 55.06, west: 5.87, east: 15.04),
         CoarseBox(countryCode: "PL", south: 49.00, north: 54.84, west: 14.12, east: 24.15),
@@ -67,9 +69,10 @@ enum GlobalRegionEngine {
         CoarseBox(countryCode: "CH", south: 45.82, north: 47.81, west: 5.96, east: 10.49),
         CoarseBox(countryCode: "NL", south: 50.75, north: 53.55, west: 3.36, east: 7.23),
         CoarseBox(countryCode: "ES", south: 36.00, north: 43.79, west: -9.30, east: 3.33),
-        // Asia-Pacific
-        CoarseBox(countryCode: "JP", south: 24.0, north: 45.6, west: 122.9, east: 145.9),
+        // Asia-Pacific (KR before JP so Korea is never swallowed by JP bounding box)
         CoarseBox(countryCode: "KR", south: 33.1, north: 38.6, west: 124.6, east: 130.9),
+        CoarseBox(countryCode: "JP", south: 31.0, north: 45.6, west: 129.5, east: 145.9),
+        CoarseBox(countryCode: "JP", south: 24.0, north: 31.0, west: 122.9, east: 131.5),
         CoarseBox(countryCode: "SG", south: 1.15, north: 1.48, west: 103.6, east: 104.1),
         CoarseBox(countryCode: "AU", south: -43.7, north: -10.6, west: 113.2, east: 153.7),
         CoarseBox(countryCode: "NZ", south: -47.3, north: -34.3, west: 166.4, east: 178.6),
@@ -93,7 +96,7 @@ enum GlobalRegionEngine {
     }
 
     static func countryCode(at point: GeoPoint, polygonIndex: RoadRegionIndex? = nil) -> String? {
-        if let polygonCode = polygonIndex?.country(at: point) {
+        if let polygonCode = (polygonIndex ?? defaultPolygonIndex).country(at: point) {
             return polygonCode
         }
         // Check well-known disambiguations where coarse boxes overlap (e.g. Toronto/Southern Ontario vs US)
@@ -105,7 +108,8 @@ enum GlobalRegionEngine {
         }
         // Central Europe border disambiguation (CZ vs AT vs DE vs PL)
         if point.latitude >= 48.55 && point.latitude <= 51.06 && point.longitude >= 12.09 && point.longitude <= 18.87 {
-            if point.latitude < 48.8 && point.longitude < 16.95 && point.latitude < 48.58 { return "AT" }
+            if point.latitude < 48.58 && point.longitude < 16.95 { return "AT" }
+            if point.latitude > 50.80 && point.longitude < 14.5 { return "DE" }
             return "CZ"
         }
         for box in coarseRegions where box.contains(point) {

@@ -66,12 +66,18 @@ final class InterfaceJourneyTests: XCTestCase {
             }
         }
         let second = alternatives.element(boundBy: 1)
+        if !second.isHittable {
+            let carousel = app.scrollViews["routeCarouselScroll"].firstMatch
+            if carousel.exists && carousel.isHittable {
+                carousel.swipeLeft()
+            }
+        }
         reveal(second, in: app)
         second.tap()
         capture("06-route-alternatives")
         let start = app.buttons["startGuidance"]
         if !start.isHittable { app.scrollViews["explorerPanelScroll"].firstMatch.swipeDown() }
-        XCTAssertTrue(start.isHittable)
+        reveal(start, in: app)
         start.tap()
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 8))
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
@@ -204,9 +210,12 @@ extension XCTestCase {
         let settingsScroll = app.scrollViews["settingsScroll"].firstMatch
         let carousel = app.scrollViews["routeCarouselScroll"].firstMatch
         let panel = app.scrollViews["explorerPanelScroll"].firstMatch
-        for _ in 0..<8 {
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<12 {
             if element.isHittable { return }
-            if settingsScroll.exists && settingsScroll.isHittable {
+            if !app.navigationBars["Settings"].exists && !panel.isHittable && form.exists && form.isHittable {
+                form.swipeUp()
+            } else if settingsScroll.exists && settingsScroll.isHittable {
                 settingsScroll.swipeUp()
             } else if element.identifier == "routeAlternative" && carousel.exists && carousel.isHittable {
                 carousel.swipeLeft()

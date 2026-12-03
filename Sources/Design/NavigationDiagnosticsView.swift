@@ -12,6 +12,20 @@ struct NavigationDiagnosticsView: View {
 
     var body: some View {
         Form {
+            #if DEBUG
+            Section("Navigation simulation") {
+                Button("Simulate driving") { onSimulation(.driving) }
+                    .accessibilityIdentifier("openNavigationSimulation")
+                Button("Simulate walking") { onSimulation(.walking) }
+                    .accessibilityIdentifier("openWalkingSimulation")
+                if let settings {
+                    @Bindable var settings = settings
+                    Toggle("Demo traffic preview", isOn: $settings.debugTrafficPreview)
+                        .accessibilityIdentifier("debugTrafficPreviewToggle")
+                }
+            }
+            #endif
+
             Section("Navigation diagnostics") {
                 Toggle("Record guidance diagnostics", isOn: $log.enabled)
                     .accessibilityIdentifier("recordGuidanceDiagnostics")
@@ -50,20 +64,6 @@ struct NavigationDiagnosticsView: View {
                     LabeledContent("Last replacement reason", value: replacement)
                 }
             }
-
-            #if DEBUG
-            Section("Navigation simulation") {
-                Button("Simulate driving") { onSimulation(.driving) }
-                    .accessibilityIdentifier("openNavigationSimulation")
-                Button("Simulate walking") { onSimulation(.walking) }
-                    .accessibilityIdentifier("openWalkingSimulation")
-                if let settings {
-                    @Bindable var settings = settings
-                    Toggle("Demo traffic preview", isOn: $settings.debugTrafficPreview)
-                        .accessibilityIdentifier("debugTrafficPreviewToggle")
-                }
-            }
-            #endif
         }
         .navigationTitle("Diagnostics")
         .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "NovaMaps-Navigation") { result in

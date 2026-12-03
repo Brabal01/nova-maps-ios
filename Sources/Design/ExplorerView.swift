@@ -397,7 +397,7 @@ struct ExplorerView: View {
         }
         .frame(maxWidth: 620)
         .novaGlassSheet(topCornersOnly: true, radius: NovaLayout.panelRadius)
-        .ignoresSafeArea(.container, edges: .bottom)
+        .ignoresSafeArea(.container, edges: searchFocused ? [] : .bottom)
         .padding(.horizontal, availableWidth < 620 ? 0 : 12)
         .frame(maxWidth: .infinity)
     }

@@ -97,9 +97,11 @@ final class NavigationSmokeTests: XCTestCase {
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
         let link = app.descendants(matching: .any)["roadIntelligenceSettings"].firstMatch
         reveal(link, in: app)
         link.tap()
+        XCTAssertTrue(app.navigationBars["Road intelligence"].waitForExistence(timeout: 6))
         let toggle = app.switches["roadDataEnabled"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 6))
         let initialValue = toggle.value as? String
@@ -164,11 +166,13 @@ final class NavigationSmokeTests: XCTestCase {
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
         settings.tap()
-        let diagnostics = app.buttons["openDiagnostics"].firstMatch
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
+        let diagnostics = app.descendants(matching: .any)["openDiagnostics"].firstMatch
         reveal(diagnostics, in: app)
         diagnostics.tap()
+        XCTAssertTrue(app.navigationBars["Diagnostics"].waitForExistence(timeout: 6))
         let simulation = app.buttons[id]
-        XCTAssertTrue(simulation.waitForExistence(timeout: 6))
+        reveal(simulation, in: app)
         simulation.tap()
     }
 }
