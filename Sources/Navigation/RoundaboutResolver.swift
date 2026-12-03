@@ -69,26 +69,36 @@ enum RoundaboutResolver {
         departurePoint: GeoPoint,
         drivingSide: DrivingSide
     ) -> Int? {
-        // Find roundabout way edges near entry and departure
+        // Find the nearest roundabout ring nodes to entryPoint and departurePoint deterministically
         let entryCandidates = graph.candidates(at: entryPoint, radius: 35).filter { edge in
             isRoundaboutWay(graph.ways[edge.wayID])
         }
         let exitCandidates = graph.candidates(at: departurePoint, radius: 35).filter { edge in
             isRoundaboutWay(graph.ways[edge.wayID])
         }
-        guard let startEdge = entryCandidates.min(by: {
-            NavigationMath.project(entryPoint, from: $0.start, to: $0.end).distance <
-                NavigationMath.project(entryPoint, from: $1.start, to: $1.end).distance
-        }),
-              let endEdge = exitCandidates.min(by: {
-                  NavigationMath.project(departurePoint, from: $0.start, to: $0.end).distance <
-                      NavigationMath.project(departurePoint, from: $1.start, to: $1.end).distance
+
+        func nearestNode(to target: GeoPoint, in edges: [RoadEdge]) -> Int64? {
+            var bestNode: Int64?
+            var bestDist = Double.infinity
+            for edge in edges {
+                let dStart = target.distance(to: edge.start)
+                if dStart < bestDist { bestDist = dStart; bestNode = edge.startNode }
+                let dEnd = target.distance(to: edge.end)
+                if dEnd < bestDist { bestDist = dEnd; bestNode = edge.endNode }
+            }
+            return bestNode
+        }
+
+        guard let entryNode = nearestNode(to: entryPoint, in: entryCandidates),
+              let targetNode = nearestNode(to: departurePoint, in: exitCandidates),
+              entryNode != targetNode,
+              let firstRingEdge = graph.edges(at: entryNode).first(where: { edge in
+                  isRoundaboutWay(graph.ways[edge.wayID]) && edge.startNode == entryNode
               }) else { return nil }
 
         // Traverse roundabout ring in forward direction (OSM roundabout ways are always directed in travel direction)
-        var visitedNodes = Set<Int64>()
-        var currentNode = startEdge.endNode
-        let targetNode = endEdge.endNode
+        var visitedNodes = Set<Int64>([entryNode])
+        var currentNode = firstRingEdge.endNode
         var exitCount = 0
         var lastExitPoint: GeoPoint?
 

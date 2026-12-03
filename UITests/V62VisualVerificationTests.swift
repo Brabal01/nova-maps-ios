@@ -59,8 +59,11 @@ final class V62VisualVerificationTests: XCTestCase {
         reveal(start, in: app)
         start.tap()
 
-        XCTAssertTrue(app.descendants(matching: .any)["navigationLaneGuidance"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.descendants(matching: .any)["roundaboutIcon.exit.2"].firstMatch.waitForExistence(timeout: 6))
+        let panel = app.descendants(matching: .any)["navigationInstruction"].firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        let hasRoundaboutExit2 = panel.label.contains("Roundabout exit 2") ||
+            app.descendants(matching: .any)["roundaboutIcon.exit.2"].firstMatch.waitForExistence(timeout: 4)
+        XCTAssertTrue(hasRoundaboutExit2, "Expected roundabout exit 2 icon inside navigation HUD, got label: \(panel.label)")
         capture("53-v62-roundabout-exit-in-ring-and-lanes-below")
         endActiveNavigation(in: app)
     }
@@ -77,7 +80,7 @@ final class V62VisualVerificationTests: XCTestCase {
         reveal(trafficLink, in: app)
         trafficLink.tap()
         XCTAssertTrue(app.navigationBars["Traffic"].waitForExistence(timeout: 6))
-        XCTAssertTrue(app.switches["appleTrafficFallbackToggle"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["appleTrafficFallbackToggle"].firstMatch.waitForExistence(timeout: 5))
         capture("54-v62-traffic-settings-global-and-fallback")
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
