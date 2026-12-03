@@ -23,6 +23,7 @@ struct NavigationScreen: View {
     @State private var camera: MapCameraState = .following
     @State private var recenterNonce: UUID? = nil
     @State private var liveMapHeading: Double = 0
+    @State private var maneuverPreview = ManeuverPreviewController()
     @State private var pitch = false
     @State private var fit: RouteCameraRequest?
     @State private var sheet: Sheet?
@@ -146,8 +147,14 @@ struct NavigationScreen: View {
             redraw(force: true)
         }
         .onChange(of: session.routeID) {
+            if maneuverPreview.isPreviewing {
+                exitManeuverPreview()
+            }
             refreshActiveTraffic()
             redraw(force: true)
+        }
+        .onChange(of: session.frame) {
+            evaluateManeuverPreviewAutoReturn()
         }
         .onChange(of: mapSettings.integrateTrafficIntoRoute) { redraw(force: true) }
         .onChange(of: mapSettings.appleNativeTrafficFallback) { redraw(force: true) }
@@ -220,7 +227,36 @@ struct NavigationScreen: View {
                 )
             )
         }
+        if let previewStep = activePreviewStep {
+            content.markers.append(
+                RouteMapMarker(
+                    point: previewStep.location,
+                    title: previewStep.presentationInstruction,
+                    kind: .maneuverPreview(kind: previewStep.kind, exitNumber: previewStep.exitNumber)
+                )
+            )
+        }
         return content
+    }
+
+    private var upcomingManeuvers: [NavigationManeuver] {
+        guard session.guided, let geometry = session.geometry, let progress = session.progress else { return [] }
+        return ManeuverPreviewController.upcomingManeuvers(
+            from: geometry,
+            legIndex: progress.legIndex,
+            currentOffset: progress.offset,
+            currentManeuverID: progress.current?.id
+        )
+    }
+
+    private var activePreviewStep: NavigationManeuver? {
+        guard maneuverPreview.isPreviewing else { return nil }
+        return maneuverPreview.previewedManeuver(in: upcomingManeuvers)
+    }
+
+    private var previewCameraTarget: ManeuverPreviewCameraTarget? {
+        guard let step = activePreviewStep, let geometry = session.geometry else { return nil }
+        return ManeuverPreviewController.cameraTarget(for: step, geometry: geometry)
     }
 
     private var dismissToolbar: some ToolbarContent {
@@ -258,7 +294,8 @@ struct NavigationScreen: View {
             cameraState: camera,
             recenterNonce: recenterNonce,
             orientationMode: activeOrientationMode,
-            deviceHeading: frame.compass
+            deviceHeading: frame.compass,
+            maneuverPreview: previewCameraTarget
         )
     }
 
@@ -283,6 +320,23 @@ struct NavigationScreen: View {
                     }
                 } else {
                     instructionPanel
+                    if activePreviewStep != nil {
+                        Button {
+                            NovaHaptics.selection(enabled: mapSettings.haptics)
+                            exitManeuverPreview()
+                        } label: {
+                            Label("Back to navigation", systemImage: "location.north.fill")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 38)
+                                .background(NovaPalette.accentGradient, in: Capsule())
+                                .shadow(color: NovaPalette.accent.opacity(0.32), radius: 8, y: 3)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("backToNavigationButton")
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
             } else if session.state != .freeDrive || session.message != nil {
                 NovaNotice(title: session.message?.label ?? stateLabel,
@@ -310,11 +364,50 @@ struct NavigationScreen: View {
 
     private var instructionPanel: some View {
         let showsDarkHUD = session.validInstructions
-        let currentStep = showsDarkHUD ? session.progress?.current : nil
+        let previewStep = showsDarkHUD ? activePreviewStep : nil
+        let displayedStep = previewStep ?? (showsDarkHUD ? session.progress?.current : nil)
+        let isPreviewing = previewStep != nil
+        let maneuvers = upcomingManeuvers
+        let activeIdx = maneuverPreview.activeIndex(in: maneuvers)
+        let displayedDistance: Double? = if let previewStep, let progress = session.progress {
+            ManeuverPreviewController.alongRouteDistance(to: previewStep, from: progress.offset)
+        } else {
+            session.progress?.maneuverDistance
+        }
+        let displayedLanes: LaneGuidance? = if let previewStep {
+            session.mode == .driving && session.roadOptions.showLaneGuidance ? previewStep.lanes : nil
+        } else {
+            activeNavigationLanes
+        }
+
         return VStack(spacing: 0) {
+            if isPreviewing {
+                HStack(spacing: 8) {
+                    Label("Preview", systemImage: "eye.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(NovaPalette.accent, in: Capsule())
+                    Text("\(activeIdx + 1) / \(max(1, maneuvers.count))")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.82))
+                    Spacer()
+                    Text("Swipe to browse steps")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.65))
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 9)
+                .padding(.bottom, 2)
+                .accessibilityIdentifier("maneuverPreviewBanner")
+            }
+
             HStack(alignment: .center, spacing: 14) {
                 let badgeFill: Color = if !showsDarkHUD {
                     NovaPalette.inset
+                } else if isPreviewing {
+                    NovaPalette.accent.opacity(0.28)
                 } else if session.mode == .cycling {
                     NovaPalette.cyclingFill
                 } else if session.mode == .walking {
@@ -324,11 +417,11 @@ struct NavigationScreen: View {
                 }
 
                 Group {
-                    if let currentStep, currentStep.kind == .roundabout {
-                        let details = currentStep.roundabout ?? RoundaboutResolver.resolveDetails(
-                            exitNumber: currentStep.exitNumber,
+                    if let displayedStep, displayedStep.kind == .roundabout {
+                        let details = displayedStep.roundabout ?? RoundaboutResolver.resolveDetails(
+                            exitNumber: displayedStep.exitNumber,
                             turnAngleDegrees: nil,
-                            location: currentStep.location,
+                            location: displayedStep.location,
                             confidence: .textOnly
                         )
                         RoundaboutIconView(
@@ -337,7 +430,7 @@ struct NavigationScreen: View {
                             size: 46
                         )
                     } else {
-                        Image(systemName: instructionIcon)
+                        Image(systemName: displayedStep?.kind.symbol ?? instructionIcon)
                             .font(.system(size: 30, weight: .bold))
                             .foregroundStyle(showsDarkHUD ? Color.white : instructionTone.color)
                             .accessibilityHidden(true)
@@ -347,9 +440,9 @@ struct NavigationScreen: View {
                 .background(badgeFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 3) {
-                    if session.validInstructions, let progress = session.progress, let step = progress.current {
+                    if showsDarkHUD, let step = displayedStep {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if let distance = progress.maneuverDistance {
+                            if let distance = displayedDistance {
                                 Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
                                     .font(.system(.title, design: .rounded).weight(.heavy).monospacedDigit())
                             }
@@ -386,25 +479,27 @@ struct NavigationScreen: View {
                         Text(stateLabel).font(.headline.weight(.bold))
                     }
 
-                    if let message = session.message {
-                        Text(message.label).font(.footnote)
-                            .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
-                    } else if offline {
-                        Label("No internet connection", systemImage: "wifi.slash")
-                            .font(.footnote)
-                            .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
-                    }
-                    if session.state == .gpsUnavailable, let time = session.lastFixTime {
-                        TimelineView(.periodic(from: .now, by: 2)) { context in
-                            let seconds = max(0, Int(context.date.timeIntervalSince(time)))
-                            Text("Last reliable fix \(seconds) seconds ago").font(.footnote)
+                    if !isPreviewing {
+                        if let message = session.message {
+                            Text(message.label).font(.footnote)
+                                .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
+                        } else if offline {
+                            Label("No internet connection", systemImage: "wifi.slash")
+                                .font(.footnote)
+                                .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
                         }
-                    }
-                    if let reached = session.waypointReached, session.state != .arrived {
-                        Label { Text("Reached \(reached)") } icon: {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(NovaPalette.positive)
+                        if session.state == .gpsUnavailable, let time = session.lastFixTime {
+                            TimelineView(.periodic(from: .now, by: 2)) { context in
+                                let seconds = max(0, Int(context.date.timeIntervalSince(time)))
+                                Text("Last reliable fix \(seconds) seconds ago").font(.footnote)
+                            }
                         }
-                        .font(.footnote.weight(.medium))
+                        if let reached = session.waypointReached, session.state != .arrived {
+                            Label { Text("Reached \(reached)") } icon: {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(NovaPalette.positive)
+                            }
+                            .font(.footnote.weight(.medium))
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -413,15 +508,15 @@ struct NavigationScreen: View {
             .padding(.vertical, 12)
 
             // V6.2 Milestone 9.4: Lane Guidance panel directly BELOW the main maneuver instruction
-            if let lanes = activeNavigationLanes {
+            if let lanes = displayedLanes {
                 LaneGuidanceStripView(guidance: lanes, onDarkBackground: showsDarkHUD)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 10)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            // Seamlessly attached "Then ..." secondary maneuver strip
-            if showsDarkHUD, let next = session.progress?.following,
+            // Seamlessly attached "Then ..." secondary maneuver strip (shown in live mode only)
+            if showsDarkHUD, !isPreviewing, let next = session.progress?.following,
                let current = session.progress?.current, next.offset - current.offset <= 500 {
                 HStack(spacing: 8) {
                     if next.kind == .roundabout {
@@ -460,10 +555,30 @@ struct NavigationScreen: View {
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(showsDarkHUD ? NovaPalette.guidanceTopHighlight : NovaPalette.cardBorder, lineWidth: 1)
+                .strokeBorder(isPreviewing ? NovaPalette.accent : (showsDarkHUD ? NovaPalette.guidanceTopHighlight : NovaPalette.cardBorder),
+                              lineWidth: isPreviewing ? 2 : 1)
         )
         .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.2 else { return }
+                    if value.translation.width < -28 {
+                        stepPreviewForward()
+                    } else if value.translation.width > 28 {
+                        stepPreviewBackward()
+                    }
+                }
+        )
         .accessibilityElement(children: .combine)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: stepPreviewForward()
+            case .decrement: stepPreviewBackward()
+            @unknown default: break
+            }
+        }
         .accessibilityIdentifier("navigationInstruction")
     }
 
@@ -1157,10 +1272,56 @@ struct NavigationScreen: View {
         fit = RouteCameraRequest(points: (session.frame.map { [$0.position] } ?? []) + remaining + alternative)
     }
 
+    private func stepPreviewForward() {
+        guard session.validInstructions, session.mode != .transit else { return }
+        let maneuvers = upcomingManeuvers
+        guard maneuvers.count > 1 else { return }
+        if maneuverPreview.stepForward(maneuvers: maneuvers, routeID: session.routeID) != nil {
+            NovaHaptics.selection(enabled: mapSettings.haptics)
+            recentre?.cancel()
+            fit = nil
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+                camera = .maneuverPreview
+            }
+        }
+    }
+
+    private func stepPreviewBackward() {
+        guard maneuverPreview.isPreviewing else { return }
+        let maneuvers = upcomingManeuvers
+        NovaHaptics.selection(enabled: mapSettings.haptics)
+        if maneuverPreview.stepBackward(maneuvers: maneuvers, routeID: session.routeID) == nil {
+            exitManeuverPreview()
+        }
+    }
+
+    private func exitManeuverPreview() {
+        maneuverPreview.exit()
+        follow()
+    }
+
+    private func evaluateManeuverPreviewAutoReturn() {
+        guard maneuverPreview.isPreviewing else { return }
+        if maneuverPreview.validate(routeID: session.routeID, maneuvers: upcomingManeuvers) != nil {
+            exitManeuverPreview()
+            return
+        }
+        if ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
+            state: maneuverPreview.state,
+            mode: session.mode,
+            speed: session.frame?.speed,
+            realManeuverDistance: session.progress?.maneuverDistance,
+            realManeuverKind: session.progress?.current?.kind
+        ) != nil {
+            exitManeuverPreview()
+        }
+    }
+
     private func follow() {
         guard camera != .recentering else { return }
         recentre?.cancel()
         fit = nil
+        maneuverPreview.exit()
         if camera == .following { return }
         recenterNonce = UUID()
         camera = .recentering

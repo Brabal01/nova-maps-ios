@@ -9,6 +9,7 @@ struct RouteMapMarker: Equatable {
         case trafficIncident(severity: TrafficSeverity, delayText: String?)
         case maneuverStreetLabel(name: String, roadRef: String?)
         case roadObject(RoadObject.Kind, passed: Bool)
+        case maneuverPreview(kind: NavigationManeuver.Kind, exitNumber: Int?)
     }
 
     let point: GeoPoint
@@ -657,6 +658,16 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: severity.symbolName)
             marker.displayPriority = .required
             marker.titleVisibility = delayText != nil ? .visible : .adaptive
+        case let .maneuverPreview(kind, exitNumber):
+            marker.markerTintColor = RouteStyleSpec.drivingBlue
+            if kind == .roundabout, let exitNumber, exitNumber > 0 {
+                marker.glyphText = "\(exitNumber)"
+            } else {
+                marker.glyphImage = UIImage(systemName: kind.symbol)
+            }
+            marker.displayPriority = .required
+            marker.zPriority = .max
+            marker.titleVisibility = .hidden
         case .routeBubble, .maneuverStreetLabel, .roadObject:
             break
         }
