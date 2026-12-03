@@ -105,8 +105,12 @@ enum RoadObjectsEngine {
             guard traveled < maxLookAheadMeters else { break }
 
             // Follow continuation edges in travel direction (prefer same way or same named/ref corridor)
-            let forward = graph.forwardEdges(after: cursor)
-            guard let next = chooseContinuation(from: forward, currentWay: cursorWay, currentBearing: cursor.edge.bearing, graph: graph) else {
+            let forward = graph.forwardEdges(after: cursor).filter { edge, direction in
+                graph.connected(cursor, RoadMatch(edge: edge, direction: direction,
+                                                 fraction: direction == .forward ? 0 : 1, distance: 0))
+            }
+            let bearing = cursor.direction == .forward ? cursor.edge.bearing : NavigationMath.angle(cursor.edge.bearing + 180)
+            guard let next = chooseContinuation(from: forward, currentWay: cursorWay, currentBearing: bearing, graph: graph) else {
                 break
             }
             let edgeKey = "\(next.edge.wayID):\(next.edge.index)"
@@ -179,7 +183,11 @@ enum RoadObjectsEngine {
 
         // 3. STOP sign (strictly directional — never show side-road STOP as obligation on main road)
         if includeStops, tags["highway"] == "stop" {
-            if !matchesDirection(tags["direction"], travel: direction) {
+            let appliesToAll = tags["stop"] == "all"
+            let sharedJunction = graph.edges(at: nodeID).contains { $0.wayID != way.id }
+            let stopDirection = tags["stop:direction"] ?? tags["direction"]
+            guard (appliesToAll || !sharedJunction), matchesDirection(stopDirection, travel: direction),
+                  stopDirection == nil || ["forward", "backward", "both", "all"].contains(stopDirection?.lowercased() ?? "") else {
                 return nil
             }
             return RoadObject(
@@ -243,20 +251,25 @@ enum RoadObjectsEngine {
             let sameCorridorBonus: Double = (corridorKey != nil && (way.tags["ref"] ?? way.tags["name"]) == corridorKey) ? -20 : 0
             return (pair, delta + sameWayBonus + sameCorridorBonus)
         }
-        return scored.min(by: { $0.1 < $1.1 })?.0
+        let ranked = scored.sorted { $0.1 < $1.1 }
+        guard let best = ranked.first,
+              ranked.dropFirst().first.map({ $0.1 - best.1 >= 8 }) ?? true else { return nil }
+        return best.0
     }
 
-    /// Removes duplicate signals/objects clustered at the same intersection within `signalClusterMeters`.
+    /// Clusters nearby signals and keeps an upcoming signal visible ahead of a passed one.
     private static func deduplicate(_ objects: [RoadObject]) -> [RoadObject] {
         var result: [RoadObject] = []
-        for obj in objects.sorted(by: { $0.distanceMeters < $1.distanceMeters }) {
-            let duplicate = result.contains { existing in
-                existing.kind == obj.kind && existing.point.distance(to: obj.point) < signalClusterMeters
-            }
-            if !duplicate {
-                result.append(obj)
-            }
+        let ranked = objects.sorted {
+            if $0.isPassed != $1.isPassed { return !$0.isPassed }
+            return $0.distanceMeters < $1.distanceMeters
         }
-        return result
+        for object in ranked {
+            let duplicatesSignal = object.kind == .trafficSignal && result.contains { existing in
+                existing.kind == .trafficSignal && existing.point.distance(to: object.point) < signalClusterMeters
+            }
+            if !duplicatesSignal { result.append(object) }
+        }
+        return result.sorted { $0.distanceMeters < $1.distanceMeters }
     }
 }

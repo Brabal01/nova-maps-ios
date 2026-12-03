@@ -22,6 +22,8 @@ struct ExplorerView: View {
     @State private var movedWhileSearching = false
     @State private var requestedTracking: TrackingMode?
     @State private var showLocationHelp = false
+    @State private var showRoadSetup = false
+    @State private var pendingRoadStart: RoadStart?
     @State private var showLayersOverlay = false
     @State private var bottomPanelHeight: CGFloat = 152
     #if DEBUG
@@ -47,6 +49,11 @@ struct ExplorerView: View {
             _library = State(initialValue: LocalLibrary(defaults: InterfaceFixtures.defaults))
         }
         #endif
+    }
+
+    private enum RoadStart {
+        case guided(NavigationRoute)
+        case freeDrive
     }
 
     private var usesFixtureLocation: Bool {
@@ -77,6 +84,12 @@ struct ExplorerView: View {
             }
         }
         .tint(NovaPalette.accent)
+        .alert("Road intelligence", isPresented: $showRoadSetup) {
+            Button("Use OpenStreetMap road data") { finishRoadSetup(enable: true) }
+            Button("Skip road setup", role: .cancel) { finishRoadSetup(enable: false) }
+        } message: {
+            Text("Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.")
+        }
         .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
         .onChange(of: routes.session.selected?.id) { routes.refreshTraffic(settings: settings) }
         .onChange(of: routes.session.alternatives.count) { routes.refreshTraffic(settings: settings) }
@@ -508,8 +521,13 @@ struct ExplorerView: View {
             quickAction("Free Drive", icon: "steeringwheel",
                         tint: NovaPalette.startFill, id: "openFreeDrive") {
                 feedback()
-                prepareNavigation()
-                navigation.beginFreeDrive()
+                #if DEBUG
+                if DebugRoadFixture.freeDrive {
+                    beginRoadStart(.freeDrive)
+                    return
+                }
+                #endif
+                startWithRoadSetup(.freeDrive)
             }
         }
     }
@@ -782,17 +800,45 @@ struct ExplorerView: View {
         guard case let .ready(plan) = session.state, let alternative = plan.selected else { return }
         let draft = session.draft
         NovaHaptics.impact(.medium, enabled: settings.haptics)
-        prepareNavigation()
         let route = NavigationRoute(alternative: alternative, waypoints: plan.waypoints,
                                     mode: draft.mode, preferences: draft.preferences,
                                     calculatedAt: plan.calculatedAt, schedule: draft.schedule)
         #if DEBUG
         if InterfaceFixtures.enabled {
+            prepareNavigation()
             navigation.beginSimulation(route)
             return
         }
         #endif
-        navigation.begin(route)
+        if draft.mode == .driving {
+            startWithRoadSetup(.guided(route))
+        } else {
+            beginRoadStart(.guided(route))
+        }
+    }
+
+    private func startWithRoadSetup(_ start: RoadStart) {
+        guard navigation.settings.needsRoadSetup else {
+            beginRoadStart(start)
+            return
+        }
+        pendingRoadStart = start
+        showRoadSetup = true
+    }
+
+    private func finishRoadSetup(enable: Bool) {
+        guard let start = pendingRoadStart else { return }
+        pendingRoadStart = nil
+        navigation.settings.completeRoadSetup(enable: enable)
+        beginRoadStart(start)
+    }
+
+    private func beginRoadStart(_ start: RoadStart) {
+        prepareNavigation()
+        switch start {
+        case .guided(let route): navigation.begin(route)
+        case .freeDrive: navigation.beginFreeDrive()
+        }
     }
 
     private func requestRoutingLocation() {

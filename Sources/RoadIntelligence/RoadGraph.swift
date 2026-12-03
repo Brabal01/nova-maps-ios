@@ -258,6 +258,8 @@ struct RoadGraph: Sendable {
 
 
 extension RoadGraph {
+    var indexedNodeCount: Int { incident.count }
+
     func edges(at node: Int64) -> [RoadEdge] { incident[node] ?? [] }
 
     func forwardEdges(after match: RoadMatch) -> [(RoadEdge, RoadDirection)] {

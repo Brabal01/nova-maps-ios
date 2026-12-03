@@ -347,6 +347,8 @@
 "Group of %lld places" = "Group of %lld places";
 
 "Road intelligence" = "Road intelligence";
+"Skip road setup" = "Skip";
+"Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings." = "Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.";
 "Use OpenStreetMap road data" = "Use OpenStreetMap road data";
 "Road data requests may reveal your approximate location to the OpenStreetMap Overpass service. Nova Maps sends a small geographic area." = "Road data requests may reveal your approximate location to the OpenStreetMap Overpass service. Nova Maps sends a small geographic area.";
 "Show posted speed limit" = "Show posted speed limit";
@@ -367,6 +369,18 @@
 "Waiting for a driving location" = "Waiting for a driving location";
 "Loading road data" = "Loading road data";
 "Road data available" = "Road data available";
+"Road object status" = "Road object status";
+"Provider HTTP status" = "Provider HTTP status";
+"Road data query version" = "Road data query version";
+"Road graph nodes" = "Road graph nodes";
+"Loaded traffic signals" = "Loaded traffic signals";
+"Loaded stop signs" = "Loaded stop signs";
+"Loaded railway crossings" = "Loaded railway crossings";
+"Matched road objects" = "Matched road objects";
+"Road object map annotations" = "Road object map annotations";
+"Driving location is old or imprecise" = "Driving location is old or imprecise";
+"Road loaded, driving direction unconfirmed" = "Road loaded, driving direction unconfirmed";
+"Driving road matched" = "Driving road matched";
 "Road data unavailable" = "Road data unavailable";
 "Road data out of date" = "Road data out of date";
 "Posted speed limit" = "Posted speed limit";

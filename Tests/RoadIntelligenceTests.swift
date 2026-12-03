@@ -1,4 +1,5 @@
 import Foundation
+import MapKit
 import XCTest
 @testable import NovaMaps
 
@@ -56,6 +57,59 @@ final class RoadIntelligenceTests: XCTestCase {
         XCTAssertEqual(match(&matcher, graph, east: 169, north: 24, course: 270, at: 1)?.edge.wayID, 2)
         XCTAssertNil(match(&matcher, graph, east: 145, north: 24, course: 270, at: 10))
         XCTAssertNil(match(&matcher, graph, east: 130, north: 24, accuracy: 80, course: 270, at: 11))
+    }
+
+    @MainActor
+    func testRoadSetupPersistsSkipAndPreservesExistingObjectPreferences() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = NavigationSettings(defaults: defaults)
+        XCTAssertTrue(settings.needsRoadSetup)
+        XCTAssertFalse(settings.road.enabled)
+        settings.completeRoadSetup(enable: false)
+        XCTAssertFalse(NavigationSettings(defaults: defaults).needsRoadSetup)
+
+        settings.road.showStopSigns = false
+        settings.road.enabled = true
+        let reopened = NavigationSettings(defaults: defaults)
+        XCTAssertFalse(reopened.needsRoadSetup)
+        XCTAssertTrue(reopened.road.enabled)
+        XCTAssertTrue(reopened.road.showTrafficSignals)
+        XCTAssertFalse(reopened.road.showStopSigns)
+        XCTAssertTrue(reopened.road.showRailwayCrossings)
+    }
+
+    func testRoadObjectsContinueAlongBackwardTravelBearing() throws {
+        let graph = try graph([
+            way(1, [1, 2], [point(0), point(100)], ["name": "Main"]),
+            way(2, [1, 3], [point(0), point(-30)], ["name": "Main"]),
+            way(3, [1, 4], [point(0), point(0, north: 30)], ["name": "Side street"]),
+            ["type": "node", "id": 3, "lat": point(-30).latitude, "lon": point(-30).longitude,
+             "tags": ["highway": "traffic_signals"]],
+            ["type": "node", "id": 4, "lat": point(0, north: 30).latitude, "lon": point(0, north: 30).longitude,
+             "tags": ["highway": "stop"]]
+        ])
+        let edge = try XCTUnwrap(graph.candidates(at: point(25), radius: 5).first { $0.wayID == 1 })
+        let match = RoadMatch(edge: edge, direction: .backward, fraction: 0.25, distance: 0)
+        let objects = RoadObjectsEngine.extractAhead(in: graph, match: match,
+                                                    includeSignals: true, includeStops: true, includeCrossings: true)
+        XCTAssertEqual(objects.map(\.nodeID), [3])
+    }
+
+    @MainActor
+    func testAddingLaterRoadObjectKeepsExistingMapAnnotation() throws {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let manager = RouteOverlayManager()
+        var content = RouteMapContent()
+        content.markers.append(.init(point: point(25), title: "Signal", kind: .roadObject(.trafficSignal, passed: false)))
+        manager.update(on: map, content: content)
+        let first = try XCTUnwrap(map.annotations.first)
+        content.markers.append(.init(point: point(50), title: "STOP", kind: .roadObject(.stopSign, passed: false)))
+        manager.update(on: map, content: content)
+        XCTAssertTrue(map.annotations.contains { ($0 as AnyObject) === (first as AnyObject) })
+        XCTAssertEqual(manager.diagnostics.roadObjectAnnotationCount, 2)
     }
 
     func testCrossingDoesNotConnectBridgeAndUnderlyingRoad() throws {

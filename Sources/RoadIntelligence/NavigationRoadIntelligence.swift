@@ -27,12 +27,40 @@ final class NavigationRoadIntelligence {
         case idle, loading, available, unavailable, stale
     }
 
+    struct ObjectDiagnostics: Equatable, Encodable {
+        enum Phase: String, Encodable {
+            case waiting, gpsRejected, loading, loadFailed, roadUnmatched, matched
+        }
+
+        var phase: Phase = .waiting
+        var httpStatus: Int?
+        var nodes = 0
+        var signals = 0
+        var stops = 0
+        var crossings = 0
+        var matched = 0
+        let queryVersion = OverpassClient.queryVersion
+
+        mutating func record(_ graph: RoadGraph) {
+            nodes = graph.indexedNodeCount
+            signals = 0
+            stops = 0
+            crossings = 0
+            for node in graph.nodes.values {
+                if node.tags?["highway"] == "traffic_signals" { signals += 1 }
+                if node.tags?["highway"] == "stop" { stops += 1 }
+                if node.tags?["railway"] == "level_crossing" { crossings += 1 }
+            }
+        }
+    }
+
     enum Alert {
         case overspeed, camera(SpeedCameraEncounter.Kind)
     }
 
     private(set) var cameraCountry: String?
     private(set) var details: RoadDrivingInfo?
+    private(set) var objectDiagnostics = ObjectDiagnostics()
     private(set) var coverage: Coverage = .idle
     @ObservationIgnored private let provider: any RoadIntelligenceProvider
     @ObservationIgnored private let regions = RoadRegionIndex()
@@ -60,8 +88,12 @@ final class NavigationRoadIntelligence {
         #else
         let allowedSource = !fix.simulated
         #endif
-        guard (options.enabled || fix.simulated), allowedSource, abs(now.timeIntervalSince(fix.time)) <= 4,
-              (0.01...22).contains(fix.accuracy) else {
+        guard (options.enabled || fix.simulated), allowedSource else {
+            invalidateFix()
+            return nil
+        }
+        guard abs(now.timeIntervalSince(fix.time)) <= 4, (0.01...22).contains(fix.accuracy) else {
+            recordObjects(phase: .gpsRejected)
             invalidateFix()
             return nil
         }
@@ -74,7 +106,10 @@ final class NavigationRoadIntelligence {
         }
         lastReliableFix = fix.time
         #if DEBUG
-        if fix.simulated && graph?.tile != tile { graph = try? DebugRoadFixture.graph(tile: tile, now: now) }
+        if fix.simulated && graph?.tile != tile {
+            graph = try? DebugRoadFixture.graph(tile: tile, now: now)
+            if let graph { objectDiagnostics.record(graph) }
+        }
         #endif
         guard let graph, graph.tile == tile, now.timeIntervalSince(graph.fetchedAt) < OSMRoadDataProvider.tileLifetime,
               now.timeIntervalSince(graph.osmBase) < OSMRoadDataProvider.sourceLifetime else {
@@ -84,6 +119,7 @@ final class NavigationRoadIntelligence {
         }
         coverage = .available
         guard let match = matcher.receive(fix, graph: graph, now: now), let way = graph.ways[match.edge.wayID] else {
+            recordObjects(phase: .roadUnmatched)
             invalidateDetails()
             return nil
         }
@@ -120,6 +156,7 @@ final class NavigationRoadIntelligence {
             includeStops: options.showStopSigns,
             includeCrossings: options.showRailwayCrossings
         )
+        recordObjects(phase: .matched, matched: roadObjects.count)
         details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), roadRef: roadRef,
                                   structure: way.structure(),
                                   limit: limit, upcoming: upcoming, toll: toll(on: way, direction: match.direction),
@@ -130,7 +167,18 @@ final class NavigationRoadIntelligence {
     }
 
     func expire(now: Date) {
-        if let lastReliableFix, now.timeIntervalSince(lastReliableFix) > 4 { invalidateFix() }
+        if let lastReliableFix, now.timeIntervalSince(lastReliableFix) > 4 {
+            recordObjects(phase: .gpsRejected)
+            invalidateFix()
+        }
+    }
+
+    private func recordObjects(phase: ObjectDiagnostics.Phase, matched: Int = 0, httpStatus: Int? = nil) {
+        guard objectDiagnostics.phase != phase || objectDiagnostics.matched != matched
+                || objectDiagnostics.httpStatus != httpStatus else { return }
+        objectDiagnostics.phase = phase
+        objectDiagnostics.matched = matched
+        objectDiagnostics.httpStatus = httpStatus
     }
 
     func invalidateFix() {
@@ -231,12 +279,16 @@ final class NavigationRoadIntelligence {
         let token = generation
         let provider = provider
         coverage = .loading
+        objectDiagnostics = ObjectDiagnostics()
+        recordObjects(phase: .loading)
         request = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(650))
                 let tileGraph = try await provider.load(tile)
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 self.graph = tileGraph
+                self.objectDiagnostics.record(tileGraph)
+                self.recordObjects(phase: .roadUnmatched)
                 self.cameraWay = nil
                 self.cameras = nil
                 self.coverage = .available
@@ -244,7 +296,13 @@ final class NavigationRoadIntelligence {
             } catch {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 self.request = nil
-                self.coverage = (error as? RoadDataError) == .stale ? .stale : .unavailable
+                let roadError = error as? RoadDataError
+                self.coverage = roadError == .stale ? .stale : .unavailable
+                if case .http(let status)? = roadError {
+                    self.recordObjects(phase: .loadFailed, httpStatus: status)
+                } else {
+                    self.recordObjects(phase: .loadFailed)
+                }
                 self.tryAfter = Date().addingTimeInterval(30)
             }
         }

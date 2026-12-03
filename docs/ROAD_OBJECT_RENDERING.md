@@ -7,6 +7,12 @@ Implementation: `Sources/RoadIntelligence/RoadObjectsEngine.swift`, `Sources/Roa
 - **Active Driving & Free Drive Only:** Road objects are shown strictly during active driving navigation and Free Drive. They are never shown or fetched during route planning (not even from cache) to keep route preview clean and protect public Overpass API quotas.
 - **Zero Extra HTTP Requests:** `OverpassClient.query(_:)` fetches `highway=traffic_signals`, `highway=stop`, and `railway=level_crossing` nodes inside the existing single GPS-derived `RoadTile` query (48h disk cache, 20s pacing, 4 MB cap).
 
+## V6.3.2 recovery
+
+The first driving or Free Drive start offers a persistent choice to enable OSM road data. Previously enabled settings and individual object choices are preserved. The Release diagnostics panel shows GPS rejection, tile load status, query version, graph and object counts, matched objects and map annotation counts. Old cache entries from a different query version cannot satisfy the updated query.
+
+Backward travel uses the vehicle's directed bearing at graph forks. A continuation must pass the graph's available turn restrictions. Shared-junction STOP tags are shown only for verified all-way stops. Map annotations whose descriptors remain identical survive nearby marker updates.
+
 ## Filtering & Honesty Guarantees
 
 - **Strict Way Membership & Direction:** Only nodes directly on the matched OSM `RoadWay` / connected forward corridor (up to 1,500 m ahead) matching travel direction (`direction`, `traffic_signals:direction`) are displayed. Side-street STOP signs and opposite-direction signals are rejected.

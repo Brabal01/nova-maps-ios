@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct NavigationDiagnosticsView: View {
     @Bindable var log: NavigationEventLog
     var settings: MapSettings? = nil
+    let navigation: NavigationSettings
+    let road: NavigationRoadIntelligence
     let onSimulation: (RouteMode) -> Void
     @State private var document: Report?
     @State private var exporting = false
@@ -44,6 +46,24 @@ struct NavigationDiagnosticsView: View {
                     .disabled(log.entries.isEmpty)
             }
 
+            Section("Road intelligence") {
+                let objects = road.objectDiagnostics
+                LabeledContent("Use OpenStreetMap road data") {
+                    Text(LocalizedStringKey(navigation.road.enabled ? "On" : "Off"))
+                }
+                LabeledContent("Road object status") { Text(roadObjectStatus) }
+                if let status = objects.httpStatus {
+                    LabeledContent("Provider HTTP status", value: status.formatted(.number.grouping(.never)))
+                }
+                LabeledContent("Road data query version", value: objects.queryVersion.formatted())
+                LabeledContent("Road graph nodes", value: objects.nodes.formatted())
+                LabeledContent("Loaded traffic signals", value: objects.signals.formatted())
+                LabeledContent("Loaded stop signs", value: objects.stops.formatted())
+                LabeledContent("Loaded railway crossings", value: objects.crossings.formatted())
+                LabeledContent("Matched road objects", value: objects.matched.formatted())
+                LabeledContent("Road object map annotations", value: log.renderDiagnostics.roadObjectAnnotationCount.formatted())
+            }
+
             Section("Route rendering diagnostics") {
                 let rd = log.renderDiagnostics
                 LabeledContent("Render state", value: rd.renderState)
@@ -71,6 +91,17 @@ struct NavigationDiagnosticsView: View {
         }
         .alert("Unable to export the navigation report", isPresented: $exportFailed) {
             Button("OK", role: .cancel) {}
+        }
+    }
+
+    private var roadObjectStatus: LocalizedStringKey {
+        switch road.objectDiagnostics.phase {
+        case .waiting: "Waiting for a driving location"
+        case .gpsRejected: "Driving location is old or imprecise"
+        case .loading: "Loading road data"
+        case .loadFailed: "Road data unavailable"
+        case .roadUnmatched: "Road loaded, driving direction unconfirmed"
+        case .matched: "Driving road matched"
         }
     }
 

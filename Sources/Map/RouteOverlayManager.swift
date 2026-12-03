@@ -55,6 +55,7 @@ struct RouteRenderDiagnostics: Equatable, Encodable, Sendable {
     var trafficRenderState: String = "disabled"
     var trafficSource: String = "none"
     var trafficSegmentCount: Int = 0
+    var roadObjectAnnotationCount: Int = 0
     var lastRemovalReason: String? = nil
     var lastReplacementReason: String? = nil
     var lastUpdated: TimeInterval = 0
@@ -239,9 +240,23 @@ final class RouteOverlayManager {
         }
 
         if content.markers != newContent.markers {
-            map.removeAnnotations(annotations)
-            annotations = newContent.markers.map(RouteMarkerAnnotation.init)
-            map.addAnnotations(annotations)
+            var reusable = Dictionary(grouping: annotations) { $0.descriptor.point }
+            var added: [RouteMarkerAnnotation] = []
+            annotations = newContent.markers.map { marker in
+                if let index = reusable[marker.point]?.firstIndex(where: { $0.descriptor == marker }),
+                   let existing = reusable[marker.point]?.remove(at: index) {
+                    return existing
+                }
+                let annotation = RouteMarkerAnnotation(marker)
+                added.append(annotation)
+                return annotation
+            }
+            map.removeAnnotations(reusable.values.flatMap { $0 })
+            map.addAnnotations(added)
+            diagnostics.roadObjectAnnotationCount = newContent.markers.count { marker in
+                if case .roadObject = marker.kind { return true }
+                return false
+            }
         }
 
         content = newContent
@@ -969,6 +984,7 @@ final class RoadObjectAnnotationView: MKAnnotationView {
     }
 
     func configure(kind: RoadObject.Kind, passed: Bool) {
+        accessibilityLabel = kind.title
         switch kind {
         case .trafficSignal:
             badge.backgroundColor = UIColor(red: 0.16, green: 0.17, blue: 0.20, alpha: 0.94)

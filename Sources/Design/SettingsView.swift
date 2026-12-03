@@ -170,7 +170,8 @@ struct SettingsView: View {
 
                     sectionGroup("Advanced") {
                         NavigationLink {
-                            NavigationDiagnosticsView(log: log, settings: settings, onSimulation: onSimulation)
+                            NavigationDiagnosticsView(log: log, settings: settings, navigation: navigation, road: road,
+                                                      onSimulation: onSimulation)
                         } label: {
                             dashboardRow("Diagnostics", icon: "testtube.2", tint: .secondary, value: nil)
                         }

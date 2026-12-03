@@ -110,12 +110,29 @@ final class NavigationSettings {
         }
     }
 
+    private static let roadSetupKey = "navigation.roadSetup.v1"
+    private var roadSetupHandled: Bool
+
+    var needsRoadSetup: Bool { !road.enabled && !roadSetupHandled }
+
     var road: RoadValues {
         didSet {
             if let data = try? JSONEncoder().encode(road) {
                 defaults.set(data, forKey: "navigation.roadSettings.v1")
             }
+            if road.enabled != oldValue.enabled { markRoadSetupHandled() }
         }
+    }
+
+    func completeRoadSetup(enable: Bool) {
+        markRoadSetupHandled()
+        road.enabled = enable
+    }
+
+    private func markRoadSetupHandled() {
+        guard !roadSetupHandled else { return }
+        roadSetupHandled = true
+        defaults.set(true, forKey: Self.roadSetupKey)
     }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -129,6 +146,7 @@ final class NavigationSettings {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        roadSetupHandled = defaults.bool(forKey: Self.roadSetupKey)
         road = defaults.data(forKey: "navigation.roadSettings.v1")
             .flatMap { try? JSONDecoder().decode(RoadValues.self, from: $0) } ?? RoadValues()
         value = defaults.data(forKey: "navigation.settings.v1")

@@ -23,6 +23,16 @@
 - Google Places. Verify reference code, provider terms and available authorized test access. Use an isolated prototype only with suitable permission. Record the exact permission needed if the authorized path is unavailable. Integrate first-class search and attributed details only after the actual source is verified.
 - Release. Add focused production-path tests and Czech/English localization together. Prepare iPhone 14 checks in Prague, Olomouc and on Czech motorways. Update project status, known issues, roadmap, changelog, provider docs and handover. Run local checks, then push once for the Fast IPA and verify the resulting artifact and manifest.
 
+## Checkpoint 1 — Road object foundation
+
+- Confirmed source findings. The feature was off by default and discoverable only in Settings. The look-ahead scorer used the geometry's forward bearing even when the matched vehicle was traveling backward. Every change to the list of map markers removed and re-added all annotations. These findings do not establish which conditions occurred on the reported iPhone.
+- Production endpoint check. Two requests replaying the V6.3.1 query for the Olomouc tile returned HTTP 502 with an Overpass capacity message. No live object counts were observed from this workstation. The new diagnostics separate GPS rejection, load failure including HTTP code, unmatched directions, loaded objects and annotations submitted to MapKit.
+- Completed. First-drive consent with persistent skip and existing preference preservation. Directed, restriction-aware continuation. Directional STOP and shared-junction checks. Stable unaffected annotations. Query-versioned road tile cache, including mini-roundabout node tags for the next slice.
+- Files. `Sources/Design/{ExplorerView,NavigationDiagnosticsView,SettingsView}.swift`, `Sources/Map/RouteOverlayManager.swift`, `Sources/Navigation/NavigationSettings.swift`, `Sources/RoadIntelligence/{NavigationRoadIntelligence,OverpassRoadData,RoadGraph,RoadObjectsEngine}.swift`, matching EN/CS localization, `Tests/RoadIntelligenceTests.swift`, road object documentation and handover.
+- Tests. Added regressions for consent persistence, backward traversal and annotation retention. Windows tree-sitter Swift parse, localization parity and Git whitespace checks passed. XCTest and device checks pending.
+- Previous SHA. `12022af639b965432a016b24ab2b12b6c1bf154e`.
+- Next step. Supply independently authorized route context to the road-object look-ahead and the canonical roundabout resolver. Keep Apple route and independently sourced topology isolated until permitted usage is established. Then stabilize traffic snapshots.
+
 ## Checkpoint 0
 
 - Completed. The branch and user-approved plan are recorded. No Swift or workflow changes yet.

@@ -11,6 +11,7 @@ enum RoadDataError: Error, Equatable {
 }
 
 struct OverpassClient: Sendable {
+    static let queryVersion = 2
     static let maxBytes = 4 * 1_024 * 1_024
     static let endpoint = URL(string: "https://overpass-api.de/api/interpreter")!
 
@@ -43,6 +44,7 @@ struct OverpassClient: Sendable {
         node(w.roads)(\(tile.bounds.overpass))->.roadNodes;
         (node.roadNodes[highway=traffic_signals];
          node.roadNodes[highway=stop];
+         node.roadNodes[highway=mini_roundabout];
          node.roadNodes[railway=level_crossing];); out body;
         """
         guard tile.includesEnforcement else { return base }
@@ -229,5 +231,7 @@ private struct RoadDataCache: Sendable {
         }
     }
 
-    private func file(_ tile: RoadTile) -> URL? { directory?.appendingPathComponent("\(tile.key).plist") }
+    private func file(_ tile: RoadTile) -> URL? {
+        directory?.appendingPathComponent("\(tile.key)_q\(OverpassClient.queryVersion).plist")
+    }
 }
