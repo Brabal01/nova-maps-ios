@@ -57,8 +57,18 @@ struct RoadRegionIndex: Sendable {
     }
 
     static func timeZone(for country: String?) -> TimeZone? {
-        let identifiers = ["CZ": "Prague", "SK": "Bratislava", "PL": "Warsaw", "AT": "Vienna", "DE": "Berlin",
-                           "HU": "Budapest", "IT": "Rome", "FR": "Paris", "CH": "Zurich", "GB": "London"]
-        return country.flatMap { identifiers[$0] }.flatMap { TimeZone(identifier: "Europe/\($0)") }
+        let identifiers: [String: String] = [
+            "CZ": "Europe/Prague", "SK": "Europe/Bratislava", "PL": "Europe/Warsaw",
+            "AT": "Europe/Vienna", "DE": "Europe/Berlin", "HU": "Europe/Budapest",
+            "IT": "Europe/Rome", "FR": "Europe/Paris", "CH": "Europe/Zurich",
+            "GB": "Europe/London", "IE": "Europe/Dublin", "NL": "Europe/Amsterdam",
+            "ES": "Europe/Madrid", "PT": "Europe/Lisbon", "SE": "Europe/Stockholm",
+            "NO": "Europe/Oslo", "DK": "Europe/Copenhagen", "BE": "Europe/Brussels",
+            "US": "America/New_York", "CA": "America/Toronto", "BR": "America/Sao_Paulo",
+            "JP": "Asia/Tokyo", "KR": "Asia/Seoul", "SG": "Asia/Singapore",
+            "IN": "Asia/Kolkata", "AU": "Australia/Sydney", "NZ": "Pacific/Auckland",
+            "ZA": "Africa/Johannesburg"
+        ]
+        return country.flatMap { identifiers[$0.uppercased()] }.flatMap(TimeZone.init(identifier:))
     }
 }
