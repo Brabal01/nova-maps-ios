@@ -9,6 +9,8 @@ enum PlaceProviderKind: String, Codable, CaseIterable, Sendable, Hashable {
     case openStreetMap
     case wikimedia
     case wikidata
+    /// Reserved modular provider identity for V6.3.1 EEA Places UI Kit integration (zero network calls in V6.3).
+    case googlePlaces
 
     var displayName: String {
         switch self {
@@ -17,7 +19,13 @@ enum PlaceProviderKind: String, Codable, CaseIterable, Sendable, Hashable {
         case .openStreetMap: "OpenStreetMap"
         case .wikimedia: "Wikimedia Commons"
         case .wikidata: "Wikidata"
+        case .googlePlaces: "Google Places"
         }
+    }
+
+    /// Google Places results must remain license-isolated and never be merged with other providers.
+    var requiresLicenseIsolation: Bool {
+        self == .googlePlaces
     }
 }
 
@@ -214,6 +222,10 @@ struct PlaceResult: Identifiable {
         case external(PlaceIdentifier)
     }
 
+    /// Multi-attribute safe deduplication (fixes audit F-024):
+    /// Merges two results ONLY on exact provider ID match or strict normalized name + compatible category
+    /// + non-conflicting address + tight spatial proximity (<= 35 m). Distinct businesses in the same building
+    /// (e.g. a hotel and a café, or two shops at the same address) are never collapsed.
     static func unique(_ places: [PlaceResult]) -> [PlaceResult] {
         var knownIDs = Set<Identity>()
         var kept: [PlaceResult] = []
@@ -225,26 +237,44 @@ struct PlaceResult: Identifiable {
             if let externalID = place.externalID {
                 guard knownIDs.insert(.external(externalID)).inserted else { continue }
             }
-            let normalizedTitle = place.title
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-            let isSpatialDuplicate = kept.contains { existing in
-                let existingTitle = existing.title
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-                return existingTitle == normalizedTitle && existing.point.distance(to: place.point) <= 45
+            let isDuplicate = kept.contains { existing in
+                areLikelySamePlace(existing, place)
             }
-            if !isSpatialDuplicate {
+            if !isDuplicate {
                 kept.append(place)
             }
         }
         return kept
     }
 
+    static func areLikelySamePlace(_ lhs: PlaceResult, _ rhs: PlaceResult) -> Bool {
+        // License-isolated providers (e.g. future Google Places) must never be merged with third-party entries.
+        if lhs.provider.requiresLicenseIsolation != rhs.provider.requiresLicenseIsolation {
+            return false
+        }
+        let distance = lhs.point.distance(to: rhs.point)
+        guard distance <= 35 else { return false }
+
+        // Categories must not conflict (e.g. never merge a Hotel with a Restaurant at the same building).
+        if let lc = lhs.category, let rc = rhs.category, lc != rc {
+            return false
+        }
+
+        let lTitle = normalize(lhs.title)
+        let rTitle = normalize(rhs.title)
+        guard !lTitle.isEmpty, lTitle == rTitle else { return false }
+
+        // If both have house numbers and they differ, they are distinct addresses/units.
+        let lNum = lhs.item.placemark.subThoroughfare?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rNum = rhs.item.placemark.subThoroughfare?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let lNum, let rNum, !lNum.isEmpty, !rNum.isEmpty, lNum.caseInsensitiveCompare(rNum) != .orderedSame {
+            return false
+        }
+        return true
+    }
+
     static func ranked(_ places: [PlaceResult], query: String?, around center: GeoPoint) -> [PlaceResult] {
-        let normalizedQuery = query?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current) ?? ""
+        let normalizedQuery = query.map(normalize) ?? ""
         return places.sorted { lhs, rhs in
             let lScore = relevanceScore(lhs, query: normalizedQuery, center: center)
             let rScore = relevanceScore(rhs, query: normalizedQuery, center: center)
@@ -253,18 +283,77 @@ struct PlaceResult: Identifiable {
         }
     }
 
-    private static func relevanceScore(_ place: PlaceResult, query: String, center: GeoPoint) -> Double {
+    static func relevanceScore(_ place: PlaceResult, query: String, center: GeoPoint) -> Double {
         var score = 0.0
         if !query.isEmpty {
-            let name = place.title.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-            if name == query { score += 100 }
-            else if name.hasPrefix(query) { score += 60 }
-            else if name.contains(query) { score += 30 }
+            let name = normalize(place.title)
+            let subtitle = place.shortAddress.map(normalize) ?? ""
+            if name == query {
+                score += 120
+            } else if name.hasPrefix(query) {
+                score += 75
+            } else if name.contains(query) {
+                score += 40
+            } else {
+                // Token overlap for multi-word global queries (e.g. "Tokyo Tower", "Prague Castle")
+                let queryTokens = query.split(separator: " ").filter { $0.count >= 2 }
+                let combined = "\(name) \(subtitle)"
+                let matched = queryTokens.filter { combined.contains($0) }.count
+                if !queryTokens.isEmpty && matched == queryTokens.count {
+                    score += 55
+                } else if matched > 0 {
+                    score += Double(matched) * 14
+                }
+            }
+            if !subtitle.isEmpty && subtitle.contains(query) {
+                score += 18
+            }
         }
+        // Logarithmic distance decay keeps nearby results preferred while never suppressing exact distant matches.
         let distanceKm = max(0.05, place.point.distance(to: center) / 1_000.0)
-        score += max(0, 40 - log10(distanceKm + 1) * 18)
-        if place.category != nil { score += 5 }
+        score += max(0, 34 - log10(distanceKm + 1) * 14)
+        if place.category != nil { score += 6 }
+        if let addr = place.shortAddress, !addr.isEmpty { score += 4 }
         return score
+    }
+
+    private static func normalize(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+    }
+}
+
+/// Evaluates whether primary Apple Maps search results are sufficient or should be augmented
+/// with Photon/OpenStreetMap results in true Hybrid Search 2.0 mode (fixes audit F-006).
+enum HybridSearchQualityEvaluator {
+    static func shouldAugmentWithSecondary(
+        primaryResults: [PlaceResult],
+        query: SearchQuery,
+        center: GeoPoint?,
+        lowDataMode: Bool
+    ) -> Bool {
+        if lowDataMode && !primaryResults.isEmpty {
+            return false
+        }
+        switch query {
+        case .suggestion:
+            return primaryResults.isEmpty
+        case .category:
+            return primaryResults.count < 5
+        case let .text(raw):
+            if primaryResults.count < 3 { return true }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            guard !trimmed.isEmpty else { return false }
+            let hasStrongTitleMatch = primaryResults.prefix(5).contains { place in
+                let name = place.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                return name == trimmed || name.hasPrefix(trimmed) || name.contains(trimmed)
+            }
+            if !hasStrongTitleMatch { return true }
+            let hasCompleteAddress = primaryResults.prefix(3).contains { ($0.shortAddress ?? "").isEmpty == false }
+            return !hasCompleteAddress
+        }
     }
 }
 
