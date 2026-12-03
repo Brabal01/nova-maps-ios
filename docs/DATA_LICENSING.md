@@ -1,5 +1,10 @@
 # Data licensing
 
+## V6.3.1 provider boundaries
+
+- Google Places remains unavailable in-app under the no-Cloud, no-billing requirements. User-initiated Google Maps URLs remain available. No Vela or Kite code was adopted. [Decision and sources](GOOGLE_PLACES_INTEGRATION_POLICY.md)
+- The traffic coordinator allows route-derived external matching only for OSRM and Valhalla routes. Apple geometry and route-derived probe positions are excluded. Autobahn and optional TomTom stay available where the independent route and actual observation support them. Point warnings carry their source and may appear as markers. Only measured spans are painted on the route. [Traffic providers](GLOBAL_TRAFFIC_PROVIDER_RESEARCH.md)
+
 Source review **2026-12-02**.
 
 - Apple Maps and public MapKit continue to display Apple data and preserve Apple's notices. `MKDirections` results remain part of the existing transient guidance flow. The OSM service receives only a GPS-derived bounds query. Apple route geometry, step text, identifiers and viewport are excluded from requests, OSM cache and OSM graph. Attachment 6 §2 restricts extraction, reutilization, derivative databases, comparison for another mapping service, and persistence. The terms reviewed provide no clear authorization for the proposed Apple-route-to-OSM lookup or persistent association. Written permission or a suitable independent route-context source would allow a new review. [Apple Developer Program License Agreement, Attachment 6](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/#attachment-6)
@@ -37,5 +42,5 @@ Review date **2026-12-03**. See [GLOBAL_TRAFFIC_PROVIDER_RESEARCH.md](GLOBAL_TRA
 ## V6.3 Search Experience 2.0 & Google Places EEA Policy (2026-12-03)
 
 - **Apple + Photon Hybrid Search 2.0:** Combines Apple `MKLocalSearch` and Komoot Photon (`photon.komoot.io`, OpenStreetMap ODbL) using real `osm_tag=key:value` category filters, TTL caching, and multi-attribute safe deduplication without creating derivative databases or storing OSM extracts beyond transient recent-place references.
-- **Google Places (EEA July 2025 Terms — Deferred to V6.3.1):** Under EEA Service Specific Terms, raw Places API data other than `place_id` and `latitude`/`longitude` cannot be displayed with Apple MapKit; only the official **Places UI Kit** (`GooglePlacesSwift`) is exempt. Google Places SDK/REST integration is deferred to **V6.3.1**; zero Google requests, keys, or SDK binaries ship in V6.3. See [GOOGLE_PLACES_INTEGRATION_POLICY.md](GOOGLE_PLACES_INTEGRATION_POLICY.md).
+- **Google Places (EEA):** The Places API and Places UI Kit have different permitted uses. The UI Kit's required Cloud billing setup prevents V6.3.1 adoption under the release constraints. See [the provider decision](GOOGLE_PLACES_INTEGRATION_POLICY.md).
 - **External POI Enrichment Hold:** `PlaceEnrichmentPolicy.isTemporarilySuspended = true` remains enforced until V6.4.

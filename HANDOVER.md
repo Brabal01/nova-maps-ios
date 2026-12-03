@@ -1,4 +1,10 @@
-# Nova Maps — Cross-AI Handover (`feature/v6-3-search-experience-google-places`)
+# Nova Maps — Cross-AI Handover
+
+## V6.3.1 (`1.5.4` build `15`)
+
+- Branch `feature/v6-3-1-google-places-navigation-polish` from `e61210e`. Maintain the automatic Release SideStore Fast IPA and the manual-only Full Verification workflow.
+- Use [the implementation report](docs/V6_3_1_GOOGLE_NAVIGATION_POLISH.md) for root causes, source entry points and the iPhone 14 checklist. Current verification is tracked in [project status](docs/PROJECT_STATUS.md).
+- The Google Places data provider is blocked under the no-Cloud and no-billing requirements. See [the provider decision](docs/GOOGLE_PLACES_INTEGRATION_POLICY.md). The Apple/Photon search stack stays available and V6.4 owns the external place enrichment work.
 
 ## V6.3 (`1.5.3` build `14`)
 
@@ -22,9 +28,7 @@
   - Reviewed the other `nonisolated` declarations in V6.3 files (`NavigationCameraController.resolvedCameraHeading`, `RouteStyleSpec.color(fromHex:)`, `NavigationEventLog.Entry.==`, Core Location delegate shims) — no further isolation conflicts.
   - Repaired invalid call sites in the new test suites (`RouteManeuver` missing `notice:`, `RouteLeg` waypoints passed as `Date`, `RouteAlternative(id:)`); no new features, no refactoring.
   - Artifact: `NovaMaps-SideStore-Fast` (run artifacts of `47159886674`), still `UNVERIFIED — DEVICE TEST BUILD` with automated tests `NOT RUN`.
-- **Handover to Codex for V6.3.1 (Google Places Integration):**
-  - Per owner decision, Google Places SDK/REST/API key/billing were deferred to **V6.3.1**.
-  - `PlaceProviderKind.googlePlaces` (with `requiresLicenseIsolation == true`), `PlaceSelectionCoordinator`, and `PlaceSearchProvider` are ready for V6.3.1 to plug in official **Google Places UI Kit** (`GooglePlacesSwift` from `https://github.com/googlemaps/ios-places-sdk`) in compliance with EEA July 2025 terms — see [docs/GOOGLE_PLACES_INTEGRATION_POLICY.md](docs/GOOGLE_PLACES_INTEGRATION_POLICY.md) and [docs/GOOGLE_PLACES_SETUP.md](docs/GOOGLE_PLACES_SETUP.md).
+- **V6.3 Google Places preparation:** Reserved a license-isolated provider identity. V6.3.1 documents the current integration blocker.
 
 ## V6.2 (`1.5.2` build `13`)
 

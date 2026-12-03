@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.4 build 15 — V6.3.1 Navigation Polish
+
+- Fixed inflected Czech and additional international roundabout instructions. Planning and guidance use the canonical resolved maneuver. The icon shows a known exit number in the ring and uses a geometry-derived angle.
+- Added finger-tracked maneuver paging and cancellation-safe preview expiry. Driving uses a 30-second inactivity deadline and cycling uses 45 seconds. Adaptive safety return uses confirmed approach to the live maneuver.
+- Reworked driving route paint into one renderer per continuous leg with a shared stroke mask for blue, verified traffic and gray progress. Kept Apple map traffic opt-in when used as a fallback and blocked external traffic matching for Apple routes.
+- Added finger-tracked bottom panel detents and protected scroll and carousel gestures. The map receives settled panel insets.
+- Google Places is unavailable without an authorized integration that meets the no-key, no-Cloud and no-billing requirements. Added focused regression cases for maneuver, traffic and panel behavior. See [verification status](docs/PROJECT_STATUS.md).
+
 ## 1.5.3 build 14 — V6.3 Search Experience 2.0 & Navigation Experience (`feature/v6-3-search-experience-google-places`)
 
 - **Fast IPA Distribution (Phase A):** Split CI into default automatic `Fast IPA Build` (`.github/workflows/fast-ipa.yml`, Release SideStore compile + validation + SHA-256 + `NovaMaps-SideStore-Fast` labeled `UNVERIFIED — DEVICE TEST BUILD`) and manual-only `Full Verification` (`.github/workflows/full-verification.yml`, `workflow_dispatch` only, gating `NovaMaps-SideStore-Verified`), removing duplicate legacy `ios.yml` triggers and adding API-key-leak scanning to `scripts/validate-ipa.py`.

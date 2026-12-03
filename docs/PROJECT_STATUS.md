@@ -1,5 +1,12 @@
 # Project status
 
+## V6.3.1 (`1.5.4` build `15`)
+
+- Branch `feature/v6-3-1-google-places-navigation-polish` from `e61210e`.
+- Implemented the roundabout, maneuver preview, route paint and panel changes described in [V6.3.1 implementation and acceptance](V6_3_1_GOOGLE_NAVIGATION_POLISH.md).
+- **Verification:** Windows source checks only. Fast IPA release verification is tracked here after the build completes. Simulator and physical iPhone 14 acceptance are pending for this version.
+- **Provider availability:** Google Places is unavailable within the approved constraints. Apple, Photon/OSM and Hybrid search operate through the existing Search Experience 2.0 stack. [Google Places policy](GOOGLE_PLACES_INTEGRATION_POLICY.md)
+
 ## V6.3 Search Experience 2.0 & Navigation Experience (`1.5.3` build `14`, Fast IPA Build)
 
 `feature/v6-3-search-experience-google-places` branches from V6.2 (`bf2e93c`). It splits CI into default automatic `Fast IPA Build` (`NovaMaps-SideStore-Fast`, `UNVERIFIED — DEVICE TEST BUILD`) and manual-only `Full Verification`, fixes the physical iPhone 14 hollow driving route bug (restoring solid `#007AFF` blue by default + V6.2 migration + continuous translucent fallback), eliminates navigation recenter lag with a single-animation coalescing camera state machine, adds an always-visible Apple-style compass with per-mode persisted orientation (`North Up` / `Heading Up` / `Course Up`), introduces an Apple-style blue location dot with real accuracy halo and smooth Core Location heading cone, delivers Pedestrian Map Matching 2.0 (GPS validity vs route matching separation, adaptive corridor, 17 replay tests), adds swipeable maneuver preview with map junction framing and smart auto-return, and implements Search Experience 2.0 (1-tap `PlaceSelectionCoordinator`, swipeable Compact Place Detail, prominent red pin + 13 global categories, true Apple+Photon Hybrid Search 2.0 fixing F-006/F-007/F-024, enhanced history, and provider/orientation settings). Real Google Places UI Kit integration is deferred to **V6.3.1** (Codex) per owner decision.

@@ -1,28 +1,19 @@
-# Google Places Integration Policy & EEA Legal Audit (V6.3 → V6.3.1 Handover)
+# Google Places integration policy
 
-**Status in V6.3:** Research & modular architecture complete; **implementation intentionally deferred to V6.3.1 (Codex)** per owner decision. Zero Google SDK dependencies, zero Google REST calls, zero API keys, and zero billing commitments exist in V6.3.
+## V6.3.1 decision
 
-## 1. Official EEA Terms of Service Analysis (Effective July 8, 2025)
+Google Places is unavailable as an in-app provider. Nova Maps requires a supported data integration with no Google Cloud project, billing account, paid API, user-supplied key or mandatory Google Maps SDK. Apple MapKit and MKDirections remain the defaults for maps and routing. The search provider picker offers Apple, Photon/OSM and Apple + Photon Hybrid. The reserved license-isolated Google provider identity does not fetch or supply results. External POI enrichment remains suspended until V6.4.
 
-Under the **Google Maps Platform EEA Service Specific Terms** (`https://developers.google.com/maps/comms/eea/places`):
+Google's iOS Places UI Kit uses GooglePlacesSwift and permits display alongside another map under the EEA rules. Its setup requires a Cloud project with an attached billing account, enabled Places UI Kit and an API key. Zero charges within a usage allowance still require billing setup. The raw Places SDK and API have additional EEA restrictions when used with another map. The UI Kit is a candidate only if the owner changes the requirements or Google changes the offering. [iOS UI Kit setup](https://developers.google.com/maps/documentation/places/ios-sdk/places-ui-kit-get-started) · [EEA Places guidance](https://developers.google.com/maps/comms/eea/places) · [Attribution and caching policies](https://developers.google.com/maps/documentation/places/ios-sdk/policies)
 
-1. **Raw Places API / SDK Restriction ("No Use With Any Map"):**
-   - *"Other than latitude, longitude, and `place_id`, Customer must not use Google Maps Content from the Places API With any Map."*
-   - Consequently, an EEA-billed app using **Apple MapKit** as its basemap CANNOT legally render raw Google Places names, addresses, ratings, or photos in custom SwiftUI overlays/views alongside Apple Maps.
-2. **Official Exemption — Google Places UI Kit (`GooglePlacesSwift`):**
-   - Google explicitly exempts **Places UI Kit** components (Place Autocomplete, Place Search, Place Details) from the EEA "No Use With Any Map" restriction, permitting their use alongside third-party maps such as Apple MapKit.
-3. **Permitted Storage & Caching:**
-   - **`place_id`:** Permitted to store indefinitely (e.g., in Saved Places / Favorites).
-   - **`latitude` & `longitude`:** Permitted to cache for up to **30 consecutive calendar days**, after which they must be refreshed or deleted.
-   - **Other Google Places content (reviews, ratings, hours, photos):** Must NOT be cached beyond transient session display, and must NOT be extracted/scraped from UI Kit views or merged into OpenStreetMap databases.
-4. **Prohibited Practices:**
-   - Zero scraping of Google Maps, zero unofficial endpoints, zero reverse engineering, zero third-party API keys, zero merging of Google Places content with Apple/Photon results (`PlaceProviderKind.googlePlaces.requiresLicenseIsolation == true`).
+## Reference projects reviewed
 
-## 2. V6.3.1 Implementation Contract (for Codex)
+- **Vela Maps** uses the consumer Maps web search and suggestions interfaces (/search and /s in map mode). Requests contain undocumented serialized map parameters. The response parsers depend on positional response fields and web data formats. Place details and popular times come from focused search data, photos use a separate gallery response, and review extraction uses hidden browser pages. Vela documents anonymous cookie sessions, Chrome identity and transport, WebView parsing and a signed remote calibration bundle for web changes. The app code is GPL-3.0. [Vela implementation notes](https://pimpinpumpkin.github.io/Vela/docs/book/talking-to-google/) · [Vela technical specification](https://pimpinpumpkin.github.io/Vela/docs/spec/) · [Vela source and license](https://github.com/PimpinPumpkin/Vela)
+- **Kite Maps** is a GPL-3.0 Vela derivative with an iOS client. Its README describes direct anonymous lookups against the same Google Maps consumer web surface for search and place taps. It uses MapLibre for presentation and has an open-data mode. Its code license covers the project code. Rights to Google data are governed separately. [Kite source, README and license](https://github.com/MatteoFX1/kite-maps)
+- These consumer interfaces have no documented developer contract for a native Places data feed. Google's consumer terms restrict copying, redistributing and reusing map content in comparable datasets or services. The browser identity, undocumented response shapes and page parsers are incompatible with Nova Maps' integration requirements. No code or authentication material was copied. [Google Maps end-user terms](https://www.google.com/help/terms_maps/)
 
-When implementing Google Places in **V6.3.1**:
-1. Add official SPM package `https://github.com/googlemaps/ios-places-sdk` (`GooglePlacesSwift`) in `project.yml`, verifying `MinimumOSVersion == 18.0`, arm64, and SideStore unsigned IPA compatibility (`scripts/validate-ipa.py`).
-2. Use **Places UI Kit** components for Google Place Autocomplete / Search / Details alongside Apple MapKit, and extract only permitted `place_id` + coordinates for map pin highlighting and Apple `MKDirections` routing destination handoff.
-3. Keep Google Places **OFF by default** until the user explicitly enters their own Keychain-stored API key and enables it in Settings (`DataProvidersSettingsView`).
-4. Preserve Apple Maps + Photon/OSM Hybrid 2.0 as the zero-cost default and automatic fallback when no key is configured, quota is reached, or authorization fails.
-5. Never embed real API keys in git, `Info.plist`, logs, screenshots, or CI artifacts (`scripts/validate-ipa.py` enforces `noEmbeddedApiKeys`).
+The existing user-initiated **Open in Google Maps** action remains available. Official Maps URLs open a place or search externally without a project, key or billing and return no place data to Nova Maps. [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)
+
+## Future provider review
+
+Use the existing provider interface and keep Google results license-isolated. Review the current permitted display, attribution, caching, raw-data access and fallback terms before activation. Activate a Google setting or default only after a supported route satisfies the requirements and the integration passes the search and device acceptance checks.

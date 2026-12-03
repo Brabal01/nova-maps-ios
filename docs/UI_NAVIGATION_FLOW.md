@@ -1,5 +1,9 @@
 # UI navigation flow
 
+## V6.3.1 panel gestures
+
+The explorer and the navigation drawer share an interactive height control. Content follows a vertically locked drag and settles at a detent based on its direction and projected travel. A scroll gesture beginning below the top stays with the scroll content. A downward gesture beginning at the top can collapse the panel. Horizontal carousels keep their own gesture. The map receives settled insets, so it avoids camera fitting and overlay updates for intermediate drag positions. Saved Places keeps system presentation detents and keyboard handling. Buttons, VoiceOver detent actions and Reduce Motion remain available.
+
 ## Ownership and returns
 
 `ExplorerPresentation` owns the browse, search, place and measuring contexts, the chosen panel height, one settings/layers/saved-places sheet and the return context for a selected place. The existing `RouteFlow` owns route editing, preview, waypoint picking, library and maneuvers. The existing `NavigationSession` owns guided and unguided navigation. The explorer and navigation map surfaces are mutually exclusive.

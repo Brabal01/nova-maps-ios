@@ -1,5 +1,14 @@
 # Global Traffic Provider Research (V6.2)
 
+## V6.3.1 source review
+
+- Apple exposes expected travel time, advisories and map-wide native traffic using public MapKit. It does not expose congestion spans on an MKRoute. Native traffic can appear, change or disappear with layer scale and configuration. It does not become integrated traffic. [MKRoute](https://developer.apple.com/documentation/mapkit/mkroute) · [MKMapView traffic](https://developer.apple.com/documentation/mapkit/mkmapview/showstraffic)
+- The existing Autobahn and opt-in TomTom adapters remain regional or partial. They are restricted to permitted independent route context. Single-location warnings can appear as markers. A measured matched extent is required to color a route.
+- Dutch NDW publishes current point speeds and volumes in DATEX II and a separate measurement site table. A point measurement alone cannot describe the length of a covered road segment or imply full national coverage. Qualify direction, reference geometry and redistribution before adopting it. The San Francisco 511 incident API requires a token, and its separately published WZDx feed describes work zones. V6.3.1 adds no adapter for these feeds. [NDW live speeds and volumes](https://docs.ndw.nu/en/producten/snelhedenenintensiteiten/) · [511 traffic](https://511.org/open-data/traffic) · [511 work zones](https://511.org/open-data)
+- Planning and guidance use a common segmented renderer with a single fill mask. The route-layer switch and surrounding-road setting are independent. The optional Apple corridor reveals MapKit's native display through translucent blue and cannot align the provider's road tiles to the custom route. With no structured paint or opt-in corridor, the route stays solid blue.
+
+The following matrix records the original V6.2 decisions.
+
 Review date: **2026-12-03** · Target release: **Nova Maps V6.2 (`1.5.2` build `13`)**.
 
 ## Problem Statement (Audit F-001)

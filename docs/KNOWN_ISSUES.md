@@ -1,4 +1,10 @@
-# Known issues & verified limitations (V6.3)
+# Known issues & verified limitations
+
+## V6.3.1 (`1.5.4` build `15`)
+
+- Google Places UI Kit requires a billing-enabled Cloud project and an app API key. The consumer web interfaces examined do not provide an authorized developer data feed. [Integration decision](GOOGLE_PLACES_INTEGRATION_POLICY.md)
+- Apple MapKit provides a zoom-dependent map-wide traffic display. Apple routes use solid blue by default and can opt into a translucent fallback. Independent traffic adapters cover only verified, matched observations on supported route providers. [Traffic provider research](GLOBAL_TRAFFIC_PROVIDER_RESEARCH.md)
+- Field acceptance is pending. Recheck the reported V6.3 roundabout icon, Prague zoom-dependent traffic, rapid maneuver swipes and panel gestures on iPhone 14. [Acceptance checklist](V6_3_1_GOOGLE_NAVIGATION_POLISH.md)
 
 ## V6.3 (`1.5.3` build `14`)
 
@@ -6,7 +12,7 @@
   - **F-006 (Resolved — Implemented, simulator verification pending manual Full Verification):** `HybridPlaceSearchProvider` + `HybridSearchQualityEvaluator` now augment sparse or low-relevance Apple search results with Photon/OSM results instead of acting solely as an empty-result fallback.
   - **F-007 (Resolved — Implemented, simulator verification pending manual Full Verification):** `PhotonPlaceSearchProvider` now uses official Photon `osm_tag=key:value` category filters across all 13 global categories.
   - **F-024 (Resolved — Implemented, simulator verification pending manual Full Verification):** `PlaceResult.areLikelySamePlace` enforces multi-attribute deduplication (provider ID, strict name, compatible category, non-conflicting house number, `≤ 35 m`) so distinct businesses in the same building are never merged.
-- **Google Places Integration Deferred to V6.3.1:** Per owner decision during V6.3 scoping, `GooglePlacesSwift` SPM SDK / EEA Places UI Kit integration is scheduled for **V6.3.1** (Codex). Modular provider identity (`PlaceProviderKind.googlePlaces`) and EEA policy docs are prepared; zero Google network calls or API keys exist in V6.3.
+- **Google Places research:** V6.3 reserved a provider identity without Google network access. V6.3.1 records the integration decision above.
 - **Fast IPA Build Verification Status:** `NovaMaps-SideStore-Fast` is an `UNVERIFIED — DEVICE TEST BUILD` (Release compile + strict IPA validation passed; automated unit/UI/smoke tests `NOT RUN` until manual `Full Verification`). Latest successful run: [47159886674](https://github.com/Brabal01/nova-maps-ios/actions/runs/47159886674) on `72e5996` (artifact `NovaMaps-SideStore-Fast`).
 - **V6.3 test suites not compiled by Fast IPA:** `Fast IPA Build` builds only the app target, so `V63NavigationAndRenderingTests`, `V63PedestrianMapMatchingTests`, and `V63SearchAndGlobalMatrixTests` are compiled and executed only by the manual `Full Verification` workflow. Invalid initializer call sites found by static review were repaired in `72e5996`, but no compile/run evidence exists yet; the first `Full Verification` run may still surface failures.
 - **External POI enrichment remains suspended (F-004 / F-005 — Deferred to V6.4):** `PlaceEnrichmentPolicy.isTemporarilySuspended = true` remains intact.
