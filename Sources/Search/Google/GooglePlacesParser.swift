@@ -1,4 +1,3 @@
-import CoreFoundation
 import Foundation
 
 /// Shape-based parser for Google Maps map-search responses.
@@ -57,7 +56,7 @@ enum GooglePlacesParser {
               let coordinate = coordinate(in: array) else { return nil }
 
         let strings = allStrings(in: array)
-        let placeID = strings.lazy.compactMap(placeID(from:)).first
+        let placeID = strings.lazy.compactMap { placeID(from: $0) }.first
         let website = strings.first { value in
             value.hasPrefix("https://") && !value.contains("google.") && !value.contains("googleusercontent")
         }
@@ -138,7 +137,7 @@ enum GooglePlacesParser {
 
     private static func rating(in array: [Any]) -> (rating: Double, count: Int)? {
         for element in array {
-            guard let values = element as? [Any], values.count >= 3,
+            guard let values = element as? [Any], values.count >= 5,
                   let count = int(values[values.count - 1]),
                   let score = double(values[values.count - 2]),
                   count >= 1, score >= 0, score <= 5 else { continue }
@@ -180,11 +179,16 @@ enum GooglePlacesParser {
     }
 
     private static func int(_ value: Any?) -> Int? {
-        guard let number = value as? NSNumber, !isBoolean(number), !CFNumberIsFloatType(number) else { return nil }
-        return number.intValue
+        guard let number = value as? NSNumber, !isBoolean(number) else { return nil }
+        let result = number.doubleValue
+        guard result.isFinite, result == result.rounded(),
+              abs(result) <= Double(Int.max) else { return nil }
+        return Int(result)
     }
 
+    /// JSON booleans bridge to `NSNumber` as well; they must never be read as coordinates or counts.
     private static func isBoolean(_ number: NSNumber) -> Bool {
-        CFGetTypeID(number) == CFBooleanGetTypeID()
+        let type = String(cString: number.objCType)
+        return type == "c" || type == "B"
     }
 }
