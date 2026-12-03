@@ -92,6 +92,38 @@ enum SearchIntentParser {
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
     }
 
+    /// Tokens of a normalized string, ignoring punctuation and diacritics.
+    static func tokens(_ text: String) -> [String] {
+        normalize(text)
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+            .map(String.init)
+    }
+
+    /// Whether `title` is a strong textual match for `query`.
+    ///
+    /// Prefix matching alone rejects the most common real-world shape: the query is a *part* of the
+    /// official name ("Šantovka" vs "Galerie Šantovka", "Lidl" vs "Lidl Olomouc"). Treating a
+    /// whole-token containment as strong prevents a correct local result from being discarded as
+    /// "ambiguous" and leaving the camera at country scale.
+    static func isStrongTitleMatch(_ title: String, query: String) -> Bool {
+        let normalizedTitle = normalize(title)
+        let normalizedQuery = normalize(query)
+        guard !normalizedTitle.isEmpty, !normalizedQuery.isEmpty else { return false }
+        if normalizedTitle == normalizedQuery || normalizedTitle.hasPrefix(normalizedQuery) { return true }
+
+        let titleTokens = Set(tokens(normalizedTitle))
+        let queryTokens = tokens(normalizedQuery)
+        guard !queryTokens.isEmpty else { return false }
+        return queryTokens.allSatisfy { token in
+            if titleTokens.contains(token) { return true }
+            // Allow abbreviation/singular/plural forms of a meaningful token
+            // ("mcdonalds" ↔ "mcdonald", "santovka" ↔ "santovky").
+            return token.count >= 4 && titleTokens.contains {
+                ($0.hasPrefix(token) || token.hasPrefix($0)) && $0.count >= 4
+            }
+        }
+    }
+
     static func parse(_ query: SearchQuery, inVisibleRegion: Bool) -> ParsedSearchQuery {
         switch query {
         case let .category(category):
@@ -287,7 +319,7 @@ enum SearchIntentParser {
             if let contextCenter {
                 let localExactMatches = results.filter { place in
                     place.point.distance(to: contextCenter) <= 25_000 &&
-                        (normalize(place.title) == parsed.normalizedQuery || normalize(place.title).hasPrefix(parsed.normalizedQuery))
+                        SearchIntentParser.isStrongTitleMatch(place.title, query: parsed.normalizedQuery)
                 }
                 if localExactMatches.count >= 2 && parsed.subjectTerms.count <= 2 && !parsed.hasHouseNumber {
                     return ParsedSearchQuery(

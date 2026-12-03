@@ -39,6 +39,7 @@ struct MapCanvas: UIViewRepresentable {
     var activeProvider: RoutingProviderKind? = nil
     var routeTrafficState: TrafficRenderState = .disabled
     var routeTrafficSource: TrafficDataSource = .none
+    var cameraAuthority: MapCameraCoordinator? = nil
     var onRenderDiagnostics: ((RouteRenderDiagnostics) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -138,20 +139,24 @@ struct MapCanvas: UIViewRepresentable {
 
         if !navigationActive, let command = engine.command, coordinator.lastCommand != command.id {
             coordinator.lastCommand = command.id
-            let camera = map.camera
-            switch command.action {
-            case .north:
-                camera.heading = 0
-                map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
-            case let .focus(point):
-                RouteCameraController.focus(point, on: map)
-            case let .pitch(enabled):
-                if enabled { camera.centerCoordinateDistance = min(camera.centerCoordinateDistance, 4_000) }
-                camera.pitch = enabled ? 55 : 0
-                map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
-            case let .viewport(region):
-                if let safeRegion = MapGeometrySafety.sanitizedRegion(region) {
-                    map.setRegion(safeRegion, animated: !UIAccessibility.isReduceMotionEnabled)
+            // A stale one-shot command must never outrank the active camera context.
+            let permitted = command.action.authority.map { parent.cameraAuthority?.permits($0) ?? true } ?? true
+            if permitted {
+                let camera = map.camera
+                switch command.action {
+                case .north:
+                    camera.heading = 0
+                    map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
+                case let .focus(point):
+                    RouteCameraController.focus(point, on: map)
+                case let .pitch(enabled):
+                    if enabled { camera.centerCoordinateDistance = min(camera.centerCoordinateDistance, 4_000) }
+                    camera.pitch = enabled ? 55 : 0
+                    map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
+                case let .viewport(region):
+                    if let safeRegion = MapGeometrySafety.sanitizedRegion(region) {
+                        map.setRegion(safeRegion, animated: !UIAccessibility.isReduceMotionEnabled)
+                    }
                 }
             }
         }
@@ -329,9 +334,12 @@ struct MapCanvas: UIViewRepresentable {
             viewportTask = Task { @MainActor [weak self, weak map] in
                 do { try await Task.sleep(for: .milliseconds(210)) } catch { return }
                 guard let self, let map else { return }
-                if let request = self.parent.routeCamera {
+                let authority = self.parent.cameraAuthority
+                if let request = self.parent.routeCamera,
+                   authority?.permits(.routePlanning) ?? true {
                     RouteCameraController.apply(request, to: map, animated: false)
-                } else if self.parent.engine.followsSelection, let point = self.parent.engine.selection?.point {
+                } else if self.parent.engine.followsSelection, let point = self.parent.engine.selection?.point,
+                          authority?.permits(.selectedPlace) ?? true {
                     RouteCameraController.focus(point, on: map, animated: false)
                 }
             }
@@ -555,6 +563,7 @@ struct MapCanvas: UIViewRepresentable {
             routeCameraTask?.cancel()
             routeCameraTask = Task { @MainActor [weak self, weak map] in
                 guard let self, let map, !Task.isCancelled, self.parent.routeCamera?.id == request.id else { return }
+                guard self.parent.cameraAuthority?.permits(.routePlanning) ?? true else { return }
                 map.layoutIfNeeded()
                 RouteCameraController.apply(request, to: map)
             }
@@ -565,12 +574,33 @@ struct MapCanvas: UIViewRepresentable {
             lastSearchCamera = decision.id
             searchCameraTask?.cancel()
             guard decision.strategy != .keepCurrent else { return }
+            let token = parent.cameraAuthority?.token()
             searchCameraTask = Task { @MainActor [weak self, weak map] in
                 guard let self, let map, !Task.isCancelled,
                       self.parent.searchCameraDecision?.id == decision.id else { return }
+                if let authority = self.parent.cameraAuthority {
+                    guard authority.isCurrent(token ?? UUID(), for: .searchResults) else { return }
+                }
                 map.layoutIfNeeded()
                 SearchCameraController.apply(decision, to: map, animated: !UIAccessibility.isReduceMotionEnabled)
+                self.verifyRenderedSpan(decision: decision, token: token, on: map)
             }
+        }
+
+        /// Q4: the camera cap must apply to what the user actually sees. The pre-compensated
+        /// `SearchCameraController.apply` normally lands inside the band; this reads the resulting
+        /// region and performs at most one corrective move if MapKit still produced a wider view.
+        private func verifyRenderedSpan(decision: SearchCameraDecision, token: UUID?, on map: MKMapView) {
+            guard let maximum = decision.maximumSpanMeters else { return }
+            guard let authority = parent.cameraAuthority else { return }
+            let rendered = MapCameraCoordinator.visibleSpanMeters(of: map.region)
+            authority.recordRenderedSpan(rendered, requested: maximum)
+            guard rendered > maximum * 1.08 else { return }
+            guard authority.isCurrent(token ?? UUID(), for: .searchResults) else { return }
+            searchCameraTask?.cancel()
+            SearchCameraController.apply(decision, to: map,
+                                         animated: false,
+                                         maximumSpanOverrideMeters: maximum)
         }
 
         func updateSelection(on map: MKMapView, selection: MapSelection?, origin: GeoPoint?) {

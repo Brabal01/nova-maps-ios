@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0 build 19 — V6.4 Checkpoint 2: Search Camera Authority & Local Zoom Recovery
+
+- **Unified camera authority:** new `MapCameraCoordinator` with seven explicit contexts and generation-based invalidation. All `MKMapView` camera writes (engine `.focus`, search fit, route fit, 210 ms viewport re-focus) now pass a single permit check, so an older asynchronous command can no longer overwrite a newer context. Opening the route planner invalidates pending search/selection/viewport commands.
+- **The cap now applies to what the user sees:** `SearchCameraController.apply` pre-compensates MapKit's edge-padding inflation (≈1.86× with the results panel settled) before `setVisibleMapRect`, and a one-shot verification reads the resulting `map.region` and corrects at most once if the rendered span still exceeds the cap.
+- **Relevance:** `SearchIntentParser.isStrongTitleMatch` accepts whole-token containment and singular/plural forms, so `"Galerie Šantovka"` counts as a strong match for `"Šantovka"` and `"Lidl Olomouc"` for `"Lidl"`. Prefix-only matching used to mark these ambiguous, suppressing auto-selection and leaving the camera at country scale. The local-chain promotion uses the same predicate.
+- **Tests:** `V64CameraAndSearchRecoveryTests` (Šantovka with/without diacritics, local chain from country zoom, explicit distant place, manual pan, edge-padding inflation, real `MKMapView` rendered span, authority invalidation).
+- See [V6.4 tracking](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).
+
 ## 1.6.0 build 18 — V6.4 Checkpoint 1: P0 Directions Crash Recovery
 
 - **P0 routing crash:** bounded the driving-route renderer's transparency layer to the actual MapKit clip box instead of a rect inflated by `13 / zoomScale` (which reached ~13 000 map points per side at country zoom and could request a multi-gigabyte CoreGraphics backing store), and clamped `MapGeometrySafety.safeMapRect` into `MKMapRect.world` so an antimeridian-unwrapped route rect can no longer raise an invalid-region exception in `setVisibleMapRect`. Both are labelled hypotheses until the iPhone 14 `.ips` report or a field reproduction confirms them.

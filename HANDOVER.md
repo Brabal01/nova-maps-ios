@@ -1,5 +1,14 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.4 (`1.6.0` build `19`) — Checkpoint 2: Search Camera Authority & Local Zoom Recovery
+
+- **Branch:** `feature/v6-4-routing-search-google-places`. Tracking doc: [docs/V6_4_ROUTING_SEARCH_GOOGLE.md](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).
+- **Added:** `Sources/Map/MapCameraCoordinator.swift` — seven camera contexts, generation tokens, single permit gate for every `MKMapView` camera write. `ExplorerView` claims `.routePlanning` on planner open and resets on close/new search.
+- **Fixed:** `SearchCameraController.apply` now divides the span limits by MapKit's edge-padding inflation (≈1.86× with the results panel settled) so `maximumSpanMeters` bounds the **rendered** viewport, plus a one-shot post-write verification and correction.
+- **Fixed:** `SearchIntentParser.isStrongTitleMatch` accepts token containment and plural/singular forms, so `"Galerie Šantovka"` is a strong match for `"Šantovka"` and `"Lidl Olomouc"` for `"Lidl"` (prefix-only matching previously suppressed auto-selection and left the camera untouched).
+- **Tests:** `Tests/V64CameraAndSearchRecoveryTests.swift` (10 scenarios incl. a real `MKMapView` rendered-span assertion).
+- **Next step:** Checkpoint 3 — experimental Google Places provider, Milestone G diagnostics, final IPA and targeted `Full Verification`.
+
 ## V6.4 (`1.6.0` build `18`) — Checkpoint 1: P0 Directions Crash Recovery
 
 - **Active branch:** `feature/v6-4-routing-search-google-places` (branched from `feature/v6-3-3-stability-search-experience` at `511c6f35fac191c5ea70b6a5d740fa2642c6d68f`).

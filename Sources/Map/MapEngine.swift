@@ -43,7 +43,6 @@ final class MapEngine {
         let id = UUID()
         let action: Action
     }
-
     // Keep frequent viewport events outside observation. Search reads the current value on demand.
     @ObservationIgnored var region = MKCoordinateRegion(
         center: CLLocationCoordinate2D(latitude: 49.82, longitude: 15.47),
@@ -121,5 +120,16 @@ final class MapEngine {
     func reframeSelection() {
         guard followsSelection, let selection else { return }
         command = CameraCommand(action: .focus(selection.point))
+    }
+}
+
+extension MapEngine.CameraCommand.Action {
+    /// Camera authority this one-shot command competes for. `nil` means it is an explicit,
+    /// user-initiated or teardown-restoring move that does not need to be gated.
+    var authority: MapCameraAuthority? {
+        switch self {
+        case .focus: .selectedPlace
+        case .north, .pitch, .viewport: nil
+        }
     }
 }

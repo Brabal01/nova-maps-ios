@@ -91,7 +91,16 @@ No coordinates, queries, place names, identifiers or account data are stored.
 - **Executed tests:** none locally (Windows host, no Xcode). All verification runs on GitHub Actions.
 - **Remaining hypotheses:** P0-1 and P0-2 stay hypotheses until the `.ips` report or a field reproduction confirms them.
 
-### Checkpoint 2 — Milestones B + C (camera + search) — pending
+### Checkpoint 2 — Milestones B + C (camera authority + search camera/relevance)
+
+- **Version:** `1.6.0` build `19`.
+- **Status:** implemented, awaiting CI and field verification.
+- **New file:** `Sources/Map/MapCameraCoordinator.swift`.
+- **Camera authority (B3):** `MapCameraCoordinator` defines the seven contexts (`browse`, `userTracking`, `searchResults`, `selectedPlace`, `routePlanning`, `activeNavigation`, `maneuverPreview`). Every context change rotates a generation token; writers must re-check `isCurrent(_:for:)` immediately before touching the map. `MapEngine.CameraCommand.Action` now declares the authority it competes for (`.focus` → `selectedPlace`, everything else ungated because it is explicit/teardown). `MapCanvas` gates the engine command, the search fit, the route fit and the 210 ms viewport re-focus through it. `ExplorerView` claims `.routePlanning` when the planner opens and resets on close / new search.
+- **Rendered-viewport cap (B6):** `SearchCameraController.apply` now computes MapKit's edge-padding inflation (`bounds / usable bounds`, ~1.86× with the results panel settled) and divides the minimum/maximum span by it *before* `setVisibleMapRect`. The cap therefore applies to what the user actually sees. `verifyRenderedSpan` reads the resulting `map.region`, records it in diagnostics, and performs **at most one** non-animated correction when the rendered span still exceeds the cap by >8% and the authority is still current.
+- **Strong title matching (C1/B5):** `SearchIntentParser.isStrongTitleMatch` treats whole-token containment and singular/plural forms as strong (`"Galerie Šantovka"` for `"Šantovka"`, `"Lidl Olomouc"` for `"Lidl"`, `"McDonald's Praha"` for `"mcdonalds"`). Prefix-only matching previously marked these ambiguous, which suppressed auto-selection and left the camera untouched. `refine()` now uses the same predicate for the local-chain promotion.
+- **Tests added:** `V64CameraAndSearchRecoveryTests` — Šantovka with and without diacritics, local chain from country zoom (Prague branch must not drag the camera), explicit distant place, manual pan during load, edge-padding inflation, applied rendered span via a real `MKMapView`, authority invalidation, `visibleSpanMeters`, strong-title matching.
+- **Still open:** the diagnostics panel does not yet surface the coordinator's active authority / rendered span (Milestone G); the boot viewport intentionally remains wide.
 
 ### Checkpoint 3 — Milestones D + E (Google Places + release) — pending
 
@@ -120,4 +129,4 @@ Prototype measurements (no key, no account, no cookies) from a Czech network:
 
 ## 7. Next step
 
-Proceed to Checkpoint 2: introduce `MapCameraCoordinator` with explicit authority and generation invalidation, enforce the allowed span on the **rendered** region (post-write validation, at most one correction), and fix search relevance for the Šantovka/Olomouc scenario.
+Checkpoint 3: implement the experimental Google Places provider (clean-room Swift client, memory-only cache, no fabricated consent, automatic Apple + Photon fallback), surface the camera authority / rendered viewport / Google availability in diagnostics, complete the targeted regression suite, and produce the final IPA.

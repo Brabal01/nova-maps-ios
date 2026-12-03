@@ -1,5 +1,11 @@
 # Project status
 
+## V6.4 (`1.6.0` build `19`) — Checkpoint 2
+
+- Branch `feature/v6-4-routing-search-google-places`. See [V6.4 tracking](V6_4_ROUTING_SEARCH_GOOGLE.md).
+- **Scope:** `MapCameraCoordinator` with explicit camera authority and generation invalidation; edge-padding pre-compensation so `maximumSpanMeters` bounds the rendered viewport; one-shot post-write verification; token-containment strong title matching for local relevance.
+- **Tests added:** `V64CameraAndSearchRecoveryTests`. **Executed:** on GitHub Actions only.
+
 ## V6.4 (`1.6.0` build `18`) — Checkpoint 1
 
 - Branch `feature/v6-4-routing-search-google-places` from `511c6f3`. See [V6.4 tracking: decisions, P0 trace, checkpoint log](V6_4_ROUTING_SEARCH_GOOGLE.md).

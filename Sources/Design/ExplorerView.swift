@@ -15,6 +15,7 @@ struct ExplorerView: View {
     @State private var navigation = NavigationSession()
     @State private var presentation = ExplorerPresentation()
     @State private var selectionCoordinator = PlaceSelectionCoordinator()
+    @State private var cameraCoordinator = MapCameraCoordinator()
     @State private var searchCameraDecision: SearchCameraDecision?
     @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
@@ -171,6 +172,7 @@ struct ExplorerView: View {
                           activeProvider: routes.session.selected?.providerMetadata.provider,
                           routeTrafficState: routes.trafficState(settings: settings),
                           routeTrafficSource: routes.activeTrafficSource,
+                          cameraAuthority: cameraCoordinator,
                           onRenderDiagnostics: { navigation.log.recordRenderDiagnostics($0) })
                     .ignoresSafeArea()
                     .overlay {
@@ -292,6 +294,14 @@ struct ExplorerView: View {
             if routes.isOpen { resize(target == nil ? .middle : routes.isPickingOnMap ? .compact : .expanded) }
         }
         .onChange(of: routes.session.selected?.id) { _, _ in routes.routeChanged() }
+        .onChange(of: routes.isOpen) { _, isOpen in
+            if isOpen {
+                cameraCoordinator.claim(.routePlanning, reason: "routePlannerOpen")
+            } else {
+                cameraCoordinator.reset(to: map.selection == nil ? .browse : .selectedPlace,
+                                        reason: "routePlannerClosed")
+            }
+        }
         .onChange(of: routes.session.camera?.id) { _, command in
             guard command != nil else { return }
             // Deferred: mutating observable state from inside a view-update callback can re-enter
@@ -826,6 +836,9 @@ struct ExplorerView: View {
         }
         routePlannerOpenedAt = Date()
         CrashBreadcrumbs.mark("route.planner.open.begin")
+        // Invalidate every pending search / selection / viewport camera request before the planner
+        // becomes visible, so no older async write can land on the new screen.
+        cameraCoordinator.claim(.routePlanning, reason: "routePlannerOpen")
         if presentation.context == .measurement { stopMeasurement() }
         showLayersOverlay = false
         detail.cancel()
@@ -1160,6 +1173,7 @@ struct ExplorerView: View {
         map.tracking = .off
         searchCameraDecision = nil
         clusterPlaces = nil
+        cameraCoordinator.reset(to: .searchResults, reason: "searchSubmitted")
         searchAnchor = nil
         offersAreaSearch = false
         movedWhileSearching = false

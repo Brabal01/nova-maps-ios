@@ -351,9 +351,10 @@ enum SearchCameraController {
             guard let target = partition.cameraTargets.first ?? partition.allResults.first else {
                 return SearchCameraDecision(strategy: .keepCurrent, reason: "noTarget")
             }
-            // If there are multiple distant clusters with ambiguous match and no exact top match, keep camera.
-            let normTop = SearchIntentParser.normalize(target.title)
-            let isStrongTop = normTop == parsed.normalizedQuery || normTop.hasPrefix(parsed.normalizedQuery) || partition.allResults.count == 1
+            // If there are multiple distant clusters with ambiguous match and no strong top match, keep camera.
+            let isStrongTop = SearchIntentParser.isStrongTitleMatch(target.title, query: parsed.normalizedQuery)
+                || partition.allResults.count == 1
+                || partition.inAreaResults.contains(where: { $0.id == target.id })
             if !isStrongTop && partition.clusters.count > 1 && partition.inAreaResults.isEmpty {
                 return SearchCameraDecision(strategy: .keepCurrent, reason: "ambiguousClusters")
             }
@@ -446,7 +447,8 @@ enum SearchCameraController {
     }
 
     @MainActor
-    static func apply(_ decision: SearchCameraDecision, to map: MKMapView, animated: Bool = true) {
+    static func apply(_ decision: SearchCameraDecision, to map: MKMapView, animated: Bool = true,
+                      maximumSpanOverrideMeters: Double? = nil) {
         guard decision.strategy != .keepCurrent else { return }
         guard map.bounds.width > 80, map.bounds.height > 80 else { return }
         let coords = decision.targetPoints.isEmpty ? (decision.focusPoint.map { [$0] } ?? []) : decision.targetPoints
@@ -466,12 +468,6 @@ enum SearchCameraController {
         guard let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() else { return }
 
         let rawRect = MKMapRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, maxY - minY))
-        guard let safeRect = MapGeometrySafety.safeMapRect(
-            rawRect,
-            minimumMeters: decision.minimumSpanMeters,
-            maximumMeters: decision.maximumSpanMeters,
-            atLatitude: first.latitude
-        ) else { return }
 
         let top = max(map.layoutMargins.top + 20, min(84, max(map.safeAreaInsets.top + 16, map.bounds.height * 0.14)))
         let trailing = min(76, map.bounds.width * 0.18)
@@ -480,10 +476,35 @@ enum SearchCameraController {
             top: top, left: 24, bottom: bottom, right: trailing, bounds: map.bounds.size
         )
 
+        // `setVisibleMapRect(_:edgePadding:)` fits the rect into the *padded* viewport, so the span the
+        // user actually sees is larger than the rect by this factor. With the results panel settled the
+        // bottom padding dominates and the factor approaches ~1.9×, which previously multiplied every
+        // `maximumSpanMeters` cap. Pre-compensating makes the cap apply to the rendered viewport.
+        let inflation = Self.edgePaddingInflation(bounds: map.bounds.size, padding: padding)
+        let allowedMaximum = maximumSpanOverrideMeters ?? decision.maximumSpanMeters
+
+        guard let safeRect = MapGeometrySafety.safeMapRect(
+            rawRect,
+            minimumMeters: decision.minimumSpanMeters / inflation,
+            maximumMeters: allowedMaximum.map { $0 / inflation },
+            atLatitude: first.latitude
+        ) else { return }
+
         map.setVisibleMapRect(
             safeRect,
             edgePadding: padding,
             animated: animated && !UIAccessibility.isReduceMotionEnabled
         )
+    }
+
+    /// How much larger the rendered span is than the requested `MKMapRect`, given MapKit's edge
+    /// padding. `1` means the rect is drawn 1:1; `1.86` means the user sees 86% more map than asked.
+    static func edgePaddingInflation(bounds: CGSize, padding: UIEdgeInsets) -> Double {
+        guard bounds.width > 0, bounds.height > 0,
+              bounds.width.isFinite, bounds.height.isFinite else { return 1 }
+        let usableWidth = max(1, bounds.width - padding.left - padding.right)
+        let usableHeight = max(1, bounds.height - padding.top - padding.bottom)
+        let factor = max(bounds.width / usableWidth, bounds.height / usableHeight)
+        return factor.isFinite ? max(1, factor) : 1
     }
 }

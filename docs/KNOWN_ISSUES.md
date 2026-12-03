@@ -1,5 +1,11 @@
 # Known issues & verified limitations
 
+## V6.4 (`1.6.0` build `19`) — Checkpoint 2
+
+- **Search camera:** the rendered-viewport cap, padding pre-compensation and strong title matching are implemented and unit-tested, but the Šantovka/Olomouc field behaviour still needs an iPhone 14 confirmation.
+- **Camera authority covers browse / search / selected place / route planning.** Active navigation and maneuver preview keep their existing controllers; they are modelled in the coordinator but not yet claimed by `NavigationScreen`.
+- **Google Places unchanged in this build** (Checkpoint 3 scope).
+
 ## V6.4 (`1.6.0` build `18`) — Checkpoint 1
 
 - **Directions crash root cause still unconfirmed:** no `.ips` report from the iPhone 14 exists yet. The two deferred MapKit/CoreGraphics vectors found on the real path (transparency-layer inflation in `SegmentedDrivingRouteRenderer`, un-world-clamped `MKMapRect` in `MapGeometrySafety.safeMapRect`) are fixed, and the transition defects are fixed, but physical reproduction is still required before declaring the crash resolved.
