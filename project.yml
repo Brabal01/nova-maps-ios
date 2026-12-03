@@ -13,8 +13,8 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.5.0"
-    CURRENT_PROJECT_VERSION: "11"
+    MARKETING_VERSION: "1.5.1"
+    CURRENT_PROJECT_VERSION: "12"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 targets:
   NovaMaps:
@@ -79,6 +79,16 @@ schemes:
       config: SideStore
     archive:
       config: SideStore
+  NovaMaps-ReleaseSmoke:
+    build:
+      targets:
+        NovaMaps: all
+        NovaMapsUITests: [test]
+    run:
+      config: SideStore
+    test:
+      config: SideStore
+      targets: [NovaMapsUITests]
   NovaMaps-Full:
     build:
       targets:

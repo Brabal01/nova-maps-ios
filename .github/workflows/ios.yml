@@ -2,7 +2,17 @@ name: iOS build
 
 on:
   push:
-    branches: [main, feature/v5-ui-ux-overhaul, feature/v5-1-pure-ui-redesign, feature/v5-2-route-rendering-premium-ui-performance, feature/v6-google-places-smart-search-traffic]
+    branches: [main, 'feature/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  pull_request:
+    branches: [main, 'feature/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
   workflow_dispatch:
     inputs:
       verify_full:
@@ -26,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-build-${{ github.ref }}
+  group: ios-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -57,7 +67,7 @@ jobs:
             xcodebuild -list -project NovaMaps.xcodeproj
           } 2>&1 | tee build/logs/toolchain.log
 
-      - name: Build arm64 Release (SideStore) and package IPA
+      - name: Build arm64 Release (SideStore), package and validate IPA
         if: github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only
         id: sidestore
         shell: bash
@@ -72,22 +82,31 @@ jobs:
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build \
             2>&1 | tee build/logs/full.log
 
-      - name: Upload SideStore IPA
-        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: NovaMaps-SideStore
-          path: build/artifacts/NovaMaps-v*-SideStore.ipa
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Build and test on iPhone simulator
+      - name: Run Debug unit and UI tests on iPhone simulator
         if: github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only
         id: simulator_tests
-        timeout-minutes: 48
+        continue-on-error: true
+        timeout-minutes: 42
         shell: bash
         run: bash scripts/test-ios.sh
+
+      - name: Run Release (SideStore) smoke tests on iPhone simulator
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only) }}
+        id: release_smoke
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: bash
+        run: bash scripts/test-release-smoke.sh
+
+      - name: Analyze test results and detect flaky retries
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only) }}
+        id: test_analysis
+        shell: bash
+        run: |
+          python3 scripts/analyze-test-results.py \
+            --logs build/logs/simulator-tests.log build/logs/simulator-compact-tests.log build/logs/simulator-large-tests.log \
+            --release-log build/logs/simulator-release-smoke.log \
+            --output build/logs/test-report.json
 
       - name: Export simulator screenshots
         if: ${{ !cancelled() && (steps.simulator_tests.outcome == 'success' || steps.simulator_tests.outcome == 'failure') }}
@@ -107,6 +126,43 @@ jobs:
         with:
           name: NovaMaps-Simulator-Screenshots
           path: build/screenshots
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Generate Release Manifest
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}
+        id: release_manifest
+        shell: bash
+        run: |
+          python3 scripts/write-release-manifest.py \
+            --ipa-validation build/logs/ipa-validation.json \
+            --test-report build/logs/test-report.json \
+            --debug-outcome "${{ steps.simulator_tests.outcome }}" \
+            --release-smoke-outcome "${{ steps.release_smoke.outcome }}" \
+            --has-flaky "${{ steps.test_analysis.outputs.has_flaky || 'false' }}" \
+            --output build/artifacts/release-manifest.json
+
+      - name: Upload VERIFIED SideStore IPA
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' && steps.simulator_tests.outcome == 'success' && steps.release_smoke.outcome == 'success' && steps.test_analysis.outputs.has_flaky != 'true' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-SideStore-Verified
+          path: |
+            build/artifacts/NovaMaps-v*-SideStore.ipa
+            build/artifacts/release-manifest.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload UNVERIFIED Diagnostic SideStore IPA
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' && (steps.simulator_tests.outcome != 'success' || steps.release_smoke.outcome != 'success' || steps.test_analysis.outputs.has_flaky == 'true') }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-SideStore-Diagnostic-UNVERIFIED
+          path: |
+            build/artifacts/NovaMaps-v*-SideStore.ipa
+            build/artifacts/release-manifest.json
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14
 
@@ -134,3 +190,21 @@ jobs:
             build/*.xcresult
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Enforce Release Quality Gate
+        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only) }}
+        shell: bash
+        run: |
+          if [[ "${{ steps.simulator_tests.outcome }}" != "success" ]]; then
+            echo "::error::Debug simulator unit/UI tests failed. Verified IPA was withheld."
+            exit 1
+          fi
+          if [[ "${{ steps.release_smoke.outcome }}" != "success" ]]; then
+            echo "::error::Release (SideStore) simulator smoke tests failed. Verified IPA was withheld."
+            exit 1
+          fi
+          if [[ "${{ steps.test_analysis.outputs.has_flaky }}" == "true" ]]; then
+            echo "::error::Flaky test retry detected (${{ steps.test_analysis.outputs.flaky_count }}). Verified IPA was withheld."
+            exit 1
+          fi
+          echo "All Release Quality Gates PASSED."

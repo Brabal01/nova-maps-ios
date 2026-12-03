@@ -15,5 +15,6 @@ app="build/device/Build/Products/SideStore-iphoneos/NovaMaps.app"
   version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
   ipa="build/artifacts/NovaMaps-v${version}-SideStore.ipa"
   python3 scripts/package-ipa.py "$app" "$ipa"
+  python3 scripts/validate-ipa.py "$ipa" --project project.yml --output build/logs/ipa-validation.json
   shasum -a 256 "$ipa"
 } 2>&1 | tee build/logs/ipa.log
