@@ -83,7 +83,7 @@ No coordinates, queries, place names, identifiers or account data are stored.
 ### Checkpoint 1 — Milestone A (P0 routing crash recovery)
 
 - **Version:** `1.6.0` build `18`.
-- **Status:** implemented, awaiting CI and field verification.
+- **Status:** committed at `01bf1c26b734278a2493d880372d8005166d2c12`; Fast IPA Build [47192291219](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219) **succeeded** (compile, package, `validate-ipa.py`). Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219/artifacts/15767604138), `3,614,692` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
 - **Changed files:** `Sources/Map/SegmentedDrivingRouteRenderer.swift`, `Sources/Map/MapGeometrySafety.swift`, `Sources/Map/RouteOverlayManager.swift`, `Sources/Design/ExplorerView.swift`, `Sources/Design/NavigationDiagnosticsView.swift`, `Sources/Routing/RoutePlanningSession.swift`, `Sources/AppCore/NovaMapsApp.swift`, `Sources/Navigation/CrashBreadcrumbs.swift` (new), `Tests/V64RoutingRecoveryTests.swift` (new), `UITests/V64DirectionsFlowUITests.swift` (new), both `Localizable.strings`, `project.yml`.
 - **Tests added:**
   - `V64RoutingRecoveryTests` — world clamping of `safeMapRect`, rejection of non-finite/negative input, explicit maximum span, renderer paint at country zoom and with degenerate geometry, `RouteWaypoint` from every selection kind, repeated planner open/close, idempotent cancel, breadcrumb rotation/bounding.

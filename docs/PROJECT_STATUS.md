@@ -5,6 +5,7 @@
 - Branch `feature/v6-4-routing-search-google-places` from `511c6f3`. See [V6.4 tracking: decisions, P0 trace, checkpoint log](V6_4_ROUTING_SEARCH_GOOGLE.md).
 - **Scope:** P0 "tap Directions terminates the app" recovery — transparency-layer bounding in `SegmentedDrivingRouteRenderer`, `MKMapRect.world` clamping in `MapGeometrySafety.safeMapRect`, atomic place → planner transition (selection focus released, provider closures installed before `routes.open`, rapid double-tap guard, panel/tracking `onChange` fixes), and privacy-safe persistent `CrashBreadcrumbs` surfaced in Navigation diagnostics.
 - **Tests added:** `V64RoutingRecoveryTests`, `V64DirectionsFlowUITests`. **Executed:** none locally (Windows host, no Xcode); required on GitHub Actions.
+- **Fast IPA Build:** [run 47192291219](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219) **succeeded** at `01bf1c26b734278a2493d880372d8005166d2c12`. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219/artifacts/15767604138) (`3,614,692` bytes) is `UNVERIFIED — DEVICE TEST BUILD` with automated tests `NOT RUN`.
 - **Unconfirmed:** no iPhone 14 `.ips` report. Both crash vectors remain hypotheses until field reproduction or the report confirms them.
 - **Not in this checkpoint:** search camera zoom-out, search relevance, Google Places (Checkpoints 2 and 3).
 

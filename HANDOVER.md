@@ -12,6 +12,7 @@
 - **Diagnostics:** new `CrashBreadcrumbs` (bounded, privacy-safe, no coordinates/queries) surfaced under Settings → Navigation diagnostics → **Crash breadcrumbs**.
 - **Tests added:** `Tests/V64RoutingRecoveryTests.swift`, `UITests/V64DirectionsFlowUITests.swift` (real fixture-backed place → Directions → planner → preview loop, three iterations).
 - **Verification:** no local Xcode on this host; compilation and tests run on GitHub Actions. A successful compile is **not** treated as proof the crash is gone. The `.ips` report from the iPhone 14 is still outstanding.
+- **Fast IPA (`01bf1c2`):** [Run 47192291219](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219) compiled, packaged and validated Release SideStore ARM64. Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219/artifacts/15767604138) (`3,614,692` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`).
 - **Next step:** run the manual `Full Verification` (see the tracking doc), install the checkpoint IPA, reproduce the Directions flow on the iPhone 14, then start Checkpoint 2 (`MapCameraCoordinator` + search camera/relevance).
 
 ## V6.3.3 (`1.5.6` build `17`) — Fast IPA Build Verified (`4ff29eb`)

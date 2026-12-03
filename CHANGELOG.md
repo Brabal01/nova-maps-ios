@@ -7,6 +7,7 @@
 - **Crash diagnostics:** new privacy-safe, bounded `CrashBreadcrumbs` trail persisted across launches (stage identifiers only, no coordinates, queries or place names), shown in Navigation diagnostics.
 - **Tests:** `V64RoutingRecoveryTests` (world clamping, non-finite rejection, renderer at country zoom, every `RouteWaypoint` selection kind, repeated planner open/close, breadcrumb rotation) and `V64DirectionsFlowUITests` (fixture-backed search → detail → Directions → planner → preview → map, three iterations).
 - See [V6.4 tracking](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).
+- **Fast IPA Build (`01bf1c2`):** [run 47192291219](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219) succeeded. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47192291219/artifacts/15767604138) contains `NovaMaps-v1.6.0-SideStore.ipa` (`UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`).
 
 ## 1.5.6 build 17 — V6.3.3 Stability Recovery & Search Experience 3.0
 
