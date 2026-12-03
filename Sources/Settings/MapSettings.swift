@@ -121,6 +121,28 @@ enum BasemapProviderMode: String, CaseIterable, Codable, Sendable {
     }
 }
 
+enum MapOrientationMode: String, CaseIterable, Codable, Sendable {
+    case northUp
+    case headingUp
+    case courseUp
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .northUp: "North Up"
+        case .headingUp: "Heading Up"
+        case .courseUp: "Course Up"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .northUp: "safari"
+        case .headingUp: "location.north.line.fill"
+        case .courseUp: "location.north.fill"
+        }
+    }
+}
+
 @MainActor @Observable
 final class MapSettings {
     @ObservationIgnored private let defaults: UserDefaults
@@ -157,6 +179,12 @@ final class MapSettings {
     var externalPlaceEnrichmentEnabled: Bool { didSet { defaults.set(externalPlaceEnrichmentEnabled, forKey: "search.externalEnrichment.enabled") } }
     var basemapProvider: BasemapProviderMode { didSet { defaults.set(basemapProvider.rawValue, forKey: "map.basemapProvider") } }
     var lowDataMode: Bool { didSet { defaults.set(lowDataMode, forKey: "data.lowDataMode") } }
+    /// Per-context map orientation preferences (persisted independently per transport mode).
+    var browseOrientation: MapOrientationMode { didSet { defaults.set(browseOrientation.rawValue, forKey: "map.orientation.browse") } }
+    var walkingOrientation: MapOrientationMode { didSet { defaults.set(walkingOrientation.rawValue, forKey: "map.orientation.walking") } }
+    var drivingOrientation: MapOrientationMode { didSet { defaults.set(drivingOrientation.rawValue, forKey: "map.orientation.driving") } }
+    var cyclingOrientation: MapOrientationMode { didSet { defaults.set(cyclingOrientation.rawValue, forKey: "map.orientation.cycling") } }
+    var freeDriveOrientation: MapOrientationMode { didSet { defaults.set(freeDriveOrientation.rawValue, forKey: "map.orientation.freeDrive") } }
     #if DEBUG
     var debugTrafficPreview: Bool { didSet { defaults.set(debugTrafficPreview, forKey: "debug.traffic.preview") } }
     #endif
@@ -189,6 +217,11 @@ final class MapSettings {
         externalPlaceEnrichmentEnabled = defaults.object(forKey: "search.externalEnrichment.enabled") as? Bool ?? false
         basemapProvider = defaults.string(forKey: "map.basemapProvider").flatMap(BasemapProviderMode.init(rawValue:)) ?? .appleMapKit
         lowDataMode = defaults.object(forKey: "data.lowDataMode") as? Bool ?? false
+        browseOrientation = defaults.string(forKey: "map.orientation.browse").flatMap(MapOrientationMode.init(rawValue:)) ?? .northUp
+        walkingOrientation = defaults.string(forKey: "map.orientation.walking").flatMap(MapOrientationMode.init(rawValue:)) ?? .northUp
+        drivingOrientation = defaults.string(forKey: "map.orientation.driving").flatMap(MapOrientationMode.init(rawValue:)) ?? .courseUp
+        cyclingOrientation = defaults.string(forKey: "map.orientation.cycling").flatMap(MapOrientationMode.init(rawValue:)) ?? .courseUp
+        freeDriveOrientation = defaults.string(forKey: "map.orientation.freeDrive").flatMap(MapOrientationMode.init(rawValue:)) ?? .courseUp
         #if DEBUG
         debugTrafficPreview = defaults.object(forKey: "debug.traffic.preview") as? Bool ?? false
         #endif
@@ -217,8 +250,54 @@ final class MapSettings {
         externalPlaceEnrichmentEnabled = false
         basemapProvider = .appleMapKit
         lowDataMode = false
+        browseOrientation = .northUp
+        walkingOrientation = .northUp
+        drivingOrientation = .courseUp
+        cyclingOrientation = .courseUp
+        freeDriveOrientation = .courseUp
         #if DEBUG
         debugTrafficPreview = false
         #endif
+    }
+
+    func orientation(for mode: RouteMode?, freeDrive: Bool = false) -> MapOrientationMode {
+        if freeDrive { return freeDriveOrientation }
+        guard let mode else { return browseOrientation }
+        switch mode {
+        case .walking: return walkingOrientation
+        case .driving: return drivingOrientation
+        case .cycling: return cyclingOrientation
+        case .transit: return browseOrientation
+        }
+    }
+
+    func setOrientation(_ orientation: MapOrientationMode, for mode: RouteMode?, freeDrive: Bool = false) {
+        if freeDrive {
+            freeDriveOrientation = orientation
+            return
+        }
+        guard let mode else {
+            browseOrientation = orientation
+            return
+        }
+        switch mode {
+        case .walking: walkingOrientation = orientation
+        case .driving: drivingOrientation = orientation
+        case .cycling: cyclingOrientation = orientation
+        case .transit: browseOrientation = orientation
+        }
+    }
+
+    @discardableResult
+    func toggleOrientation(for mode: RouteMode?, freeDrive: Bool = false) -> MapOrientationMode {
+        let current = orientation(for: mode, freeDrive: freeDrive)
+        let next: MapOrientationMode
+        if freeDrive || mode == .driving || mode == .cycling {
+            next = current == .northUp ? .courseUp : .northUp
+        } else {
+            next = current == .northUp ? .headingUp : .northUp
+        }
+        setOrientation(next, for: mode, freeDrive: freeDrive)
+        return next
     }
 }

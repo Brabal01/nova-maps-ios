@@ -137,6 +137,7 @@ struct NavigationUpdate: Equatable, Sendable {
     let deviation: NavigationDeviation?
     let arrival: Arrival?
     var isEstimated: Bool = false
+    var compass: Double? = nil
 
     enum Arrival: Equatable, Sendable {
         case stop(Int), destination
@@ -183,7 +184,7 @@ struct NavigationTracker {
         guard let index, index.legs.indices.contains(leg), targets.indices.contains(leg) else {
             return NavigationUpdate(position: fix.point, raw: input.point, filtered: fix.point,
                                     heading: heading.resolve(fix, matchedBearing: nil, profile: profile), speed: fix.speed,
-                                    progress: nil, deviation: nil, arrival: nil)
+                                    progress: nil, deviation: nil, arrival: nil, compass: input.compass)
         }
 
         let currentLeg = index.legs[leg]
@@ -236,7 +237,8 @@ struct NavigationTracker {
             progress: progress,
             deviation: deviation,
             arrival: arrival,
-            isEstimated: false
+            isEstimated: false,
+            compass: input.compass
         )
     }
 

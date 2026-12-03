@@ -140,9 +140,9 @@ struct ExplorerView: View {
                         Spacer(minLength: 8)
                         if !searchFocused && !routes.isPickingOnMap {
                             MapControls(heading: map.heading, pitched: map.isPitched, tracking: map.tracking,
+                                        orientation: settings.browseOrientation,
                                         horizontal: geometry.size.height < 460,
-                                        compassRelevant: min(abs(map.heading), abs(360 - map.heading)) > 8,
-                                        onNorth: { feedback(); map.faceNorth() },
+                                        onNorth: handleCompassTap,
                                         onPitch: { feedback(); map.togglePitch() },
                                         onLayers: {
                                             feedback()
@@ -859,6 +859,25 @@ struct ExplorerView: View {
 
     private func feedback() {
         NovaHaptics.selection(enabled: settings.haptics)
+    }
+
+    private func handleCompassTap() {
+        feedback()
+        let normalized = NavigationMath.angle(map.heading)
+        let rotatedAway = min(normalized, 360 - normalized) > 6
+        if rotatedAway && settings.browseOrientation == .northUp {
+            map.faceNorth(preserveTracking: true)
+            return
+        }
+        let next = settings.toggleOrientation(for: nil, freeDrive: false)
+        if next == .northUp {
+            map.faceNorth(preserveTracking: true)
+        } else if location.access == .allowed {
+            // Heading Up in browse mode follows position + heading smoothly
+            if map.tracking == .off {
+                map.tracking = .position
+            }
+        }
     }
 
     private func changeTracking(_ mode: TrackingMode) {

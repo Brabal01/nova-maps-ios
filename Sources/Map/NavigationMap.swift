@@ -161,6 +161,8 @@ struct NavigationCameraFrame: Equatable {
     var gpsSignalLost: Bool = false
     var cameraState: MapCameraState = .following
     var recenterNonce: UUID? = nil
+    var orientationMode: MapOrientationMode = .courseUp
+    var deviceHeading: Double? = nil
     var maneuverPreview: ManeuverPreviewCameraTarget? = nil
 
     var targetDistance: Double {
@@ -455,7 +457,7 @@ final class NavigationCameraController {
                                       on map: MKMapView, animated: Bool) {
         let distance = NavigationCameraMath.previewDistance(for: target, mode: frame.mode)
         let pitchDegrees: Double = frame.pitch ? 30 : 0
-        let heading = target.approachBearing ?? 0
+        let heading = frame.orientationMode == .northUp ? 0 : (target.approachBearing ?? 0)
         let camera = MKMapCamera(
             lookingAtCenter: target.focusPoint.coordinate,
             fromDistance: distance,
@@ -478,6 +480,27 @@ final class NavigationCameraController {
         }
     }
 
+    /// Resolves the camera heading strictly according to `orientationMode` so North Up never rotates
+    /// with the phone, Course Up uses travel direction only, and Heading Up uses smoothed device heading.
+    nonisolated static func resolvedCameraHeading(
+        orientationMode: MapOrientationMode,
+        travelHeading: Double,
+        deviceHeading: Double?,
+        lastReliableHeading: Double?
+    ) -> Double {
+        switch orientationMode {
+        case .northUp:
+            return 0
+        case .headingUp:
+            if let deviceHeading, (0..<360).contains(deviceHeading) {
+                return deviceHeading
+            }
+            return lastReliableHeading ?? travelHeading
+        case .courseUp:
+            return travelHeading
+        }
+    }
+
     private func buildFollowCamera(
         frame: NavigationCameraFrame,
         distance: Double,
@@ -485,21 +508,36 @@ final class NavigationCameraController {
         on map: MKMapView
     ) -> (camera: MKMapCamera, centerPoint: GeoPoint, pitch: Double, heading: Double) {
         let pitchDegrees: Double = frame.pitch ? (frame.walking ? 44 : 52) : 0
-        let aheadMeters = NavigationCameraMath.forwardLookAheadMeters(
+        let cameraHeading = Self.resolvedCameraHeading(
+            orientationMode: frame.orientationMode,
+            travelHeading: effectiveHeading,
+            deviceHeading: frame.deviceHeading,
+            lastReliableHeading: lastReliableHeading
+        )
+        let fullAhead = NavigationCameraMath.forwardLookAheadMeters(
             distance: distance,
             pitchDegrees: pitchDegrees,
             viewportHeight: map.bounds.height,
             topInset: frame.topOverlayInset,
             bottomInset: frame.bottomOverlayInset
         )
-        let center = NavigationCameraFrame.ahead(of: frame.point, heading: effectiveHeading, meters: aheadMeters)
+        let center: GeoPoint
+        if frame.orientationMode == .northUp {
+            // In North Up, walking centers cleanly on the user while driving keeps a gentle travel look-ahead.
+            let northUpAhead = frame.walking ? 0 : min(fullAhead * 0.42, distance * 0.14)
+            center = northUpAhead > 1
+                ? NavigationCameraFrame.ahead(of: frame.point, heading: effectiveHeading, meters: northUpAhead)
+                : frame.point
+        } else {
+            center = NavigationCameraFrame.ahead(of: frame.point, heading: cameraHeading, meters: fullAhead)
+        }
         let camera = MKMapCamera(
             lookingAtCenter: center.coordinate,
             fromDistance: distance,
             pitch: pitchDegrees,
-            heading: effectiveHeading
+            heading: cameraHeading
         )
-        return (camera, center, pitchDegrees, effectiveHeading)
+        return (camera, center, pitchDegrees, cameraHeading)
     }
 
     func rotate(on map: MKMapView) {

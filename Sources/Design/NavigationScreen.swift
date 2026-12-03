@@ -229,6 +229,10 @@ struct NavigationScreen: View {
         }
     }
 
+    private var activeOrientationMode: MapOrientationMode {
+        mapSettings.orientation(for: session.mode, freeDrive: !session.guided)
+    }
+
     private var cameraFrame: NavigationCameraFrame? {
         guard scenePhase == .active, let frame = session.frame else { return nil }
         let speed = frame.speed
@@ -252,7 +256,9 @@ struct NavigationScreen: View {
             isStationary: isStationary,
             gpsSignalLost: gpsLost,
             cameraState: camera,
-            recenterNonce: recenterNonce
+            recenterNonce: recenterNonce,
+            orientationMode: activeOrientationMode,
+            deviceHeading: frame.compass
         )
     }
 
@@ -500,14 +506,13 @@ struct NavigationScreen: View {
 
     private var floatingMapButtons: some View {
         VStack(spacing: 10) {
-            if session.mode == .walking, let frame = session.frame {
-                Image(systemName: "location.north.circle.fill")
-                    .font(.title3)
-                    .rotationEffect(.degrees(-frame.heading))
-                    .foregroundStyle(NovaPalette.accent)
-                    .novaGlassCircle(size: 46, interactive: false)
-                    .accessibilityLabel("Compass heading")
-                    .accessibilityValue(Text(verbatim: "\(Int(frame.heading.rounded()) % 360)°"))
+            CompassControlButton(
+                mapHeading: liveMapHeading,
+                orientation: activeOrientationMode,
+                size: 46
+            ) {
+                NovaHaptics.selection(enabled: mapSettings.haptics)
+                handleNavigationCompassTap()
             }
 
             if session.guided && !session.simulated && session.state != .arrived {
@@ -1125,6 +1130,22 @@ struct NavigationScreen: View {
             }
         }
         drawing = content
+    }
+
+    private func handleNavigationCompassTap() {
+        let normalized = NavigationMath.angle(liveMapHeading)
+        let rotatedAway = min(normalized, 360 - normalized) > 6
+        if camera == .freeExploration && rotatedAway && activeOrientationMode == .northUp {
+            recenterNonce = UUID()
+            camera = .recentering
+            return
+        }
+        _ = mapSettings.toggleOrientation(for: session.mode, freeDrive: !session.guided)
+        if camera == .following {
+            // Smoothly animate orientation change without disrupting following mode.
+            recenterNonce = UUID()
+            camera = .recentering
+        }
     }
 
     private func showOverview() {

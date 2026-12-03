@@ -87,8 +87,10 @@ final class MapEngine {
         if abs(newValue - heading) >= 0.5 { heading = newValue }
     }
 
-    func faceNorth() {
-        tracking = .off
+    func faceNorth(preserveTracking: Bool = true) {
+        if !preserveTracking || tracking == .compass || tracking == .course {
+            tracking = tracking == .position && preserveTracking ? .position : .off
+        }
         command = CameraCommand(action: .north)
     }
 

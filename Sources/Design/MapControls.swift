@@ -58,12 +58,74 @@ struct PanelHandle: View {
     }
 }
 
+/// Minimalist Apple-Maps-inspired circular compass button that always reflects true North
+/// and switches map orientation with a single tap (never using dropdown menus).
+struct CompassControlButton: View {
+    let mapHeading: Double
+    let orientation: MapOrientationMode
+    var size: CGFloat = 44
+    let action: () -> Void
+
+    private var isRotatedAwayFromNorth: Bool {
+        let normalized = NavigationMath.angle(mapHeading)
+        return min(normalized, 360 - normalized) > 6
+    }
+
+    private var isDynamicMode: Bool {
+        orientation != .northUp
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if isDynamicMode {
+                    Circle()
+                        .strokeBorder(NovaPalette.accent.opacity(0.65), lineWidth: 1.5)
+                        .frame(width: size - 4, height: size - 4)
+                }
+                VStack(spacing: 1) {
+                    TriangleNeedle()
+                        .fill(NovaPalette.critical)
+                        .frame(width: 7, height: 11)
+                    TriangleNeedle()
+                        .fill(Color.secondary.opacity(0.6))
+                        .frame(width: 7, height: 11)
+                        .rotationEffect(.degrees(180))
+                }
+                .rotationEffect(.degrees(-mapHeading))
+                .animation(.easeOut(duration: 0.18), value: mapHeading)
+
+                Circle()
+                    .fill(isDynamicMode ? NovaPalette.accent : Color.primary.opacity(0.75))
+                    .frame(width: 4, height: 4)
+            }
+            .novaGlassCircle(size: size)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(LocalizedStringKey(isRotatedAwayFromNorth && orientation == .northUp ? "Orient north" : "Map orientation"))
+        .accessibilityValue(Text(orientation.title))
+        .accessibilityIdentifier("mapCompassButton")
+    }
+}
+
+private struct TriangleNeedle: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
 struct MapControls: View {
     let heading: Double
     let pitched: Bool
     let tracking: TrackingMode
+    var orientation: MapOrientationMode = .northUp
     let horizontal: Bool
-    let compassRelevant: Bool
+    var compassRelevant: Bool = true
     let onNorth: () -> Void
     let onPitch: () -> Void
     let onLayers: () -> Void
@@ -73,18 +135,7 @@ struct MapControls: View {
         let outerLayout = horizontal ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 10))
         let groupLayout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
         outerLayout {
-            if compassRelevant {
-                Button(action: onNorth) {
-                    Image(systemName: "location.north.fill")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(NovaPalette.critical)
-                        .rotationEffect(.degrees(-heading))
-                        .novaGlassCircle(size: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Orient north")
-                .transition(.scale(scale: 0.7).combined(with: .opacity))
-            }
+            CompassControlButton(mapHeading: heading, orientation: orientation, size: 44, action: onNorth)
 
             groupLayout {
                 Button(action: onLayers) {
