@@ -54,9 +54,9 @@
 6. Toggle the map style to satellite and back; confirm the route re-renders without a crash.
 7. If the app terminates, reopen it and read **Settings -> Navigation diagnostics -> Crash breadcrumbs**. Record every stage after `route.calculate.ready`.
 
-## 4. Checkpoint 2 - Google Places completion & native traffic (build 22/23)
+## 4. Checkpoint 2 - Google Places completion & native traffic (build 24)
 
-**Build history:** build `22` (`709a889`) failed to compile in its first Fast IPA run ([47211826540](https://github.com/Brabal01/nova-maps-ios/actions/runs/47211826540)). The local audit found a heterogeneous array literal passed to `JSONSerialization` without an explicit element type (the gallery request body). The literal is now typed `[[[Any]]]`, the two status helpers use explicit `return` statements, and the shipping build number is `23` because build 22 produced no IPA.
+**Build history:** build `22` (`709a889`) failed to compile ([47211826540](https://github.com/Brabal01/nova-maps-ios/actions/runs/47211826540)): an untyped heterogeneous `JSONSerialization` literal. Build `23` (`19ff43c`) fixed that but still failed ([47212970460](https://github.com/Brabal01/nova-maps-ios/actions/runs/47212970460)) at `GooglePlacesParser.swift:237`: `'Any' is not convertible to 'String'` (`block[0] as String` instead of a conditional cast). Both builds produced no IPA. Build `24` adds the conditional cast and is the shipping attempt. A Fast IPA failure now writes its compiler errors into the run summary for anonymous diagnosis.
 
 ### 4.1 Google data actually extracted from the public search response
 
@@ -109,10 +109,11 @@ No field is invented. Missing data stays absent and the detail view shows only s
 - Rendering is native `MKPolylineRenderer` only: bands use `severity.overlayColor`, width `9.5` (covers the 8.5 fill edge to edge), butt caps, `zRank 2` between fill and traveled.
 - Traffic data pipeline, diagnostics and provider attribution are unchanged; no segment is fabricated.
 
-### 4.6 Verification state (build 22/23)
+### 4.6 Verification state (build 24)
 
-- Build `22` compile failure: one Swift error (untyped heterogeneous `JSONSerialization` literal in the gallery request). Fixed; no IPA was produced by that run.
-- Fast IPA for build `23`: pending.
+- Build `22` failed: untyped heterogeneous `JSONSerialization` literal in the gallery request.
+- Build `23` failed: `block[0] as String` in `features` is not a valid downcast from `Any`; replaced with `guard let ... as? String`.
+- Fast IPA for build `24`: pending.
 - Automated tests: `V641GooglePlacesCompletionTests` (metadata extraction, hours decision, photo RPC parameter/response, dedup by place ID, typed record propagation, native band identity and rendering, traveled-only replacement). Full Verification is manual.
 - Reviews, popular times and live busyness are documented limitations, not implemented and not simulated.
 

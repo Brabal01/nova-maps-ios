@@ -1,6 +1,6 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.4.1 (`1.6.1` build `23`) - Checkpoint 2: Google Places Completion & Native Traffic (build 22 compile fix)
+## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2: Google Places Completion & Native Traffic (build 22/23 compile fixes)
 
 - **Branch:** `feature/v6-4-1-crash-google-places-completion`. Tracking doc: [docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
 - **Google metadata:** the existing search response now yields phone, weekly hours with timezone, localized open status, editorial description, accessibility/amenity attributes, price level, hero photo and CID. Typed `GooglePlaceRecord`/`GooglePlaceMetadata` are carried through `PlaceResult` and `MapSelection` into `PlaceDetailView`; `MKMapItem` stays a routing adapter only.

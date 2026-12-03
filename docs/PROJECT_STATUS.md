@@ -1,6 +1,6 @@
 # Project status
 
-## V6.4.1 (`1.6.1` build `23`) - Checkpoint 2 (build 22 compile fix)
+## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2 (build 22/23 compile fixes)
 
 - Branch `feature/v6-4-1-crash-google-places-completion`. See [V6.4.1 tracking](V6_4_1_CRASH_GOOGLE_COMPLETION.md).
 - **Scope:** complete Google metadata from the existing search response, public photo-gallery page, typed propagation into the detail sheet, provider status/diagnostics, duplicate-free authoritative batches, and native `MKPolylineRenderer` traffic bands.

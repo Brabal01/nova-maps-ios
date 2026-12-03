@@ -234,8 +234,7 @@ enum GooglePlacesParser {
         var accessibility: [String] = []
         var amenities: [String] = []
         for block in featureBlocks(in: array) {
-            let path = block[0] as String
-            let label = block[1] as String
+            guard let path = block[0] as? String, let label = block[1] as? String else { continue }
             let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, trimmed.count <= 80 else { continue }
             if path.contains("wheelchair") || path.contains("accessible") {
