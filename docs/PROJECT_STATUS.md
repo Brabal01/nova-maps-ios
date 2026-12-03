@@ -1,5 +1,12 @@
 # Project status
 
+## V6.3.3 (`1.5.6` build `17`)
+
+- Branch `feature/v6-3-3-stability-search-experience` from `7c48406`. See [V6.3.3 report, crash audit, and iPhone 14 acceptance](V6_3_3_STABILITY_SEARCH_EXPERIENCE.md).
+- **Scope:** Complete P0/P1 crash, renderer, geometry, and Swift Concurrency hardening; Search Camera Engine 3.0 & Outlier Detection 2.0; Search Experience 3.0 (stable UUIDs, Smart Relevance Ranking 3.0, Hybrid Search 3.0 anti-flood, bounded LRU caches, off-main Photon JSON decode); Map Results 3.0 (viewport-aware selection, screen-space collision-aware labels, cluster zoom vs. same-building list, diff-based updates); Release & Search diagnostics; 3 new unit test suites (`V633CrashStabilityTests`, `V633SearchEngineAndCameraTests`, `V633MapRenderingAndMarkersTests`) + updated `ReleaseSmokeTests`.
+- **Local checks:** 1:1 EN/CS localization parity, Swift syntax/brace balance, static crash-pattern audit, and Git whitespace checks verified on Windows.
+- **Fast IPA Build & Variant A CI:** Pending push to `origin/feature/v6-3-3-stability-search-experience`. Automated iOS XCTests and Release Smoke remain `NOT RUN` until manual Variant A `Full Verification` executes; physical iPhone 14 stability verification remains pending.
+
 ## V6.3.2 (`1.5.5` build `16`)
 
 - Branch `feature/v6-3-2-google-traffic-road-intelligence` from `e0bf3ad`. See [recovery checkpoints and iPhone 14 acceptance](V6_3_2_RECOVERY.md).

@@ -1,13 +1,14 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.3.3 (`1.5.6` build `17`) — In Progress
+## V6.3.3 (`1.5.6` build `17`) — Ready for Fast IPA Build
 
 - **Active branch:** `feature/v6-3-3-stability-search-experience` (branched from `feature/v6-3-2-google-traffic-road-intelligence` at `7c484067055dce2b2c669445c4179e96339b6651`).
 - **Tracking doc:** [docs/V6_3_3_STABILITY_SEARCH_EXPERIENCE.md](docs/V6_3_3_STABILITY_SEARCH_EXPERIENCE.md) (approved Grill Me decisions Q1–Q5, full P0–P3 crash audit, checkpoints, remaining tasks).
 - **Checkpoint 1 (`9a6ea92`):** Fixed P0/P1 crash, OOM, geometry, and concurrency vectors (`SegmentedDrivingRouteRenderer` hardware `.sourceAtop` transparency layer, `Dictionary(uniqueKeysWithValues:)` traps, `MapGeometrySafety`, `Task.sleep` clamping, `InteractivePanel` bounds, `MapCanvas.dismantleUIView`, corrupted cache self-healing, numeric guards) + `Tests/V633CrashStabilityTests.swift`.
 - **Checkpoint 2 (`ad558c8`):** Implemented Search Camera Engine 3.0 & Search Experience 3.0 (`SearchIntent.swift`, `SearchCameraController.swift`, Outlier Detection 2.0, deterministic stable UUIDs, Smart Relevance Ranking 3.0, Hybrid Search 3.0 anti-flood + stale autocomplete token, bounded LRU caches, off-main Photon JSON decode, `SearchDiagnosticsSnapshot`) + 20 scenarios in `Tests/V633SearchEngineAndCameraTests.swift`.
-- **Checkpoint 3 (Completed):** Implemented Map Results 3.0 (`SearchMapMarkers` viewport-aware spatial selection, screen-space collision-aware labels, cluster zoom vs same-building list, diff-based flicker-free updates), `MapCanvas` pan refresh & camera coalescing, `ExplorerView` / `SearchContents` / `PlaceDetailView` UX upgrades, `RuntimeHealthSnapshot` + Search Diagnostics in `NavigationDiagnosticsView`, 26 new 1:1 EN/CS keys, `Tests/V633MapRenderingAndMarkersTests.swift`, and `UITests/ReleaseSmokeTests.swift`.
-- **Next step:** Checkpoint 4 — Bump version to `1.5.6` build `17`, update CHANGELOG/ROADMAP/PROJECT_STATUS/KNOWN_ISSUES, run local verification checks, push once for `Fast IPA Build`, and verify artifact.
+- **Checkpoint 3 (`f049ac7`):** Implemented Map Results 3.0 (`SearchMapMarkers` viewport-aware spatial selection, screen-space collision-aware labels, cluster zoom vs same-building list, diff-based flicker-free updates), `MapCanvas` pan refresh & camera coalescing, `ExplorerView` / `SearchContents` / `PlaceDetailView` UX upgrades, `RuntimeHealthSnapshot` + Search Diagnostics in `NavigationDiagnosticsView`, 26 new 1:1 EN/CS keys, `Tests/V633MapRenderingAndMarkersTests.swift`, and `UITests/ReleaseSmokeTests.swift`.
+- **Checkpoint 4 (Completed):** Bumped version to `1.5.6` build `17` in `project.yml`, updated `CHANGELOG.md`, `ROADMAP.md`, `docs/PROJECT_STATUS.md`, `docs/KNOWN_ISSUES.md`, verified local Windows checks, and pushed once for `Fast IPA Build`.
+- **Next step:** Verify `Fast IPA Build` artifact, run manual Variant A `Full Verification` (`run_release_smoke: true` + `test_filter: NovaMapsTests`), and execute the iPhone 14 physical stability & Search 3.0 checklist.
 
 ## V6.3.2 (1.5.5 build 16)
 

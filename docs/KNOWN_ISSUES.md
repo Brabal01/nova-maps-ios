@@ -1,5 +1,11 @@
 # Known issues & verified limitations
 
+## V6.3.3 (`1.5.6` build `17`)
+
+- **Physical iPhone 14 crash root cause unconfirmed without `.ips`:** No `.ips` crash report from the physical iPhone 14 crash in V6.3.2 was available during implementation. All P0/P1 runtime crash, OOM, MapKit geometry, and concurrency vectors identified by static audit were fixed (`SegmentedDrivingRouteRenderer`, `Dictionary(uniqueKeysWithValues:)`, `MapGeometrySafety`, `Task.sleep` clamping, `InteractivePanel` bounds, `MapCanvas.dismantleUIView`, corrupted cache self-healing), but physical device launch & field testing on iPhone 14 is still required before declaring the build stable.
+- **Automated iOS tests:** `Fast IPA Build` compiles and validates the Release SideStore IPA only (`automatedTestsStatus: "NOT RUN"`). Manual Variant A `Full Verification` (`run_release_smoke: true` + `test_filter: NovaMapsTests`) is required to compile and run the V6.3.3 unit suites and Release smoke tests on simulator.
+- **Unchanged external blockers:** Google Places production integration and live Czech DATEX II/TPEG traffic flow remain unavailable under project constraints; `PlaceEnrichmentPolicy.isTemporarilySuspended = true` remains intact until V6.4.
+
 ## V6.3.2 (`1.5.5` build `16`)
 
 - The default Apple route has native map-layer traffic where available. Current permissions do not establish on-route matching with independently measured traffic. Czech flow from ŘSD/NDIC requires a subscriber agreement and live coverage validation. Existing optional TomTom data can inform an eligible independent route when a directed measurement matches.
