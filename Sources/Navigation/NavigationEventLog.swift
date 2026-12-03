@@ -22,6 +22,13 @@ final class NavigationEventLog {
         let offRouteState: String?
         let gps: String?
         let event: String?
+        var gpsAccuracyMeters: Int? = nil
+        var gpsFixAgeSeconds: Int? = nil
+        var headingDeltaDegrees: Int? = nil
+        var routeMatchState: String? = nil
+        var rerouteReason: String? = nil
+        var rerouteSuppressedReason: String? = nil
+        var matchingStrategy: String? = nil
 
         nonisolated static func == (lhs: Entry, rhs: Entry) -> Bool {
             lhs.state == rhs.state &&
@@ -52,6 +59,7 @@ final class NavigationEventLog {
     }
 
     func note(state: NavigationState, progress: NavigationProgress?, accuracy: Double? = nil,
+              fixAgeSeconds: Double? = nil, headingDeltaDegrees: Double? = nil,
               event: String? = nil, provider: RoutingProviderKind? = nil, routeID: UUID? = nil) {
         guard enabled else { return }
         let maneuver = progress?.current
@@ -78,7 +86,14 @@ final class NavigationEventLog {
             distanceFromRouteMeters: distFromRoute,
             offRouteState: progress?.offRouteState.rawValue,
             gps: gps,
-            event: event
+            event: event,
+            gpsAccuracyMeters: accuracy.flatMap { $0.isFinite && $0 >= 0 ? Int($0.rounded()) : nil },
+            gpsFixAgeSeconds: fixAgeSeconds.flatMap { $0.isFinite && $0 >= 0 ? Int($0.rounded()) : nil },
+            headingDeltaDegrees: headingDeltaDegrees.flatMap { $0.isFinite ? Int($0.rounded()) : nil },
+            routeMatchState: progress?.routeMatchState.rawValue,
+            rerouteReason: progress?.rerouteReason,
+            rerouteSuppressedReason: progress?.rerouteSuppressedReason,
+            matchingStrategy: progress?.matchingStrategy
         )
         guard entry != entries.last else { return }
         entries.append(entry)

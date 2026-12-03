@@ -10,6 +10,33 @@ struct NavigationMatch: Equatable, Sendable {
     var confidence: Double = 1.0
     var headingDelta: Double? = nil
     var isContested: Bool = false
+    var withinPedestrianCorridor: Bool = false
+}
+
+/// Adaptive lateral tolerance model for pedestrian navigation (sidewalks, opposite side of wide roads, plazas)
+/// while keeping tight divergence detection for genuine wrong turns.
+enum PedestrianCorridorModel {
+    static func corridorLimit(
+        baseCorridor: Double,
+        accuracy: Double,
+        headingDelta: Double?,
+        isProgressingForward: Bool
+    ) -> Double {
+        let clampedAccuracy = max(0, min(40, accuracy))
+        if let headingDelta, headingDelta > 65 {
+            // Sharp divergence (e.g. turning onto a cross street): tighten corridor for fast rerouting.
+            return max(11.0, min(17.0, 9.5 + clampedAccuracy * 0.42))
+        }
+        let alignmentBonus: Double = if let headingDelta, headingDelta <= 45, isProgressingForward {
+            4.5
+        } else if isProgressingForward {
+            2.0
+        } else {
+            0.0
+        }
+        let adaptive = max(baseCorridor, 14.0 + clampedAccuracy * 0.72) + alignmentBonus
+        return min(32.0, adaptive)
+    }
 }
 
 struct RouteGeometryIndex {
@@ -157,7 +184,8 @@ struct RouteGeometryIndex {
         }
 
         let moving = !fix.isStationary && (fix.speed ?? 0) >= profile.courseSpeed
-        let course = moving ? fix.course : nil
+        let effectiveCourse = profile.walking ? (fix.movementCourse ?? fix.course) : fix.course
+        let course = moving ? effectiveCourse : (profile.walking ? fix.movementCourse : nil)
         let expectedTravel = max(0, elapsed) * max(fix.speed ?? 0, profile.walking ? 1.5 : profile.cycling ? 5 : 10)
         let continuity = max(45, expectedTravel + max(0, elapsed) * (profile.walking ? 3 : 8) + fix.raw.accuracy * 2)
 
@@ -224,10 +252,23 @@ struct RouteGeometryIndex {
             abs($0.match.offset - match.offset) > 80 &&
                 $0.score - best.score < max(8, fix.raw.accuracy * 0.35)
         }
-        let corridorLimit = max(profile.baseCorridor * 0.80, fix.raw.accuracy * 0.85)
+        let isProgressingForward = previous.map { match.offset >= $0.offset - 4 } ?? true
+        let corridorLimit: Double
+        if profile.walking {
+            corridorLimit = PedestrianCorridorModel.corridorLimit(
+                baseCorridor: profile.baseCorridor,
+                accuracy: fix.raw.accuracy,
+                headingDelta: match.headingDelta,
+                isProgressingForward: isProgressingForward
+            )
+        } else {
+            corridorLimit = max(profile.baseCorridor * 0.80, fix.raw.accuracy * 0.85)
+        }
         let grounded = match.distance <= corridorLimit
         let continuous = previous.map { abs(match.offset - $0.offset) <= continuity + 42 } ?? true
         let headingAcceptable = match.headingDelta.map { $0 < 105 } ?? true
+        let isReliable = grounded && continuous && !contested && headingAcceptable
+        let withinPedestrianCorridor = profile.walking && isReliable && match.distance > 4.5
 
         // Compute normalized confidence score in 0...1.
         let distFactor = max(0, min(1, 1 - match.distance / max(1, corridorLimit * 1.5)))
@@ -241,10 +282,11 @@ struct RouteGeometryIndex {
             distance: match.distance,
             bearing: match.bearing,
             segment: match.segment,
-            reliable: grounded && continuous && !contested && headingAcceptable,
+            reliable: isReliable,
             confidence: confidence,
             headingDelta: match.headingDelta,
-            isContested: contested
+            isContested: contested,
+            withinPedestrianCorridor: withinPedestrianCorridor
         )
     }
 

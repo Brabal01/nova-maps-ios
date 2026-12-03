@@ -18,16 +18,41 @@ struct DeviationDetector {
     private var reverseCount = 0
     private var wasOffRoute = false
     private(set) var state: OffRouteState = .onRoute
+    private(set) var lastRerouteReason: String?
+    private(set) var lastSuppressedReason: String?
 
     mutating func update(_ fix: FilteredNavigationFix, match: NavigationMatch?,
                          profile: NavigationProfile) -> NavigationDeviation? {
+        lastRerouteReason = nil
+        lastSuppressedReason = nil
         let trustworthy = fix.raw.accuracy <= profile.eventAccuracy
-        let moving = !fix.isStationary && (fix.speed ?? 0) >= (profile.walking ? 0.7 : profile.cycling ? 1.5 : 2.3)
+        let moving = !fix.isStationary && (fix.speed ?? 0) >= (profile.walking ? 0.65 : profile.cycling ? 1.5 : 2.3)
+        // In pedestrian mode, derive movement direction from GPS trajectory (never raw phone compass orientation).
+        let travelCourse = profile.walking ? (fix.movementCourse ?? fix.course) : fix.course
         let disagreement = match.flatMap { match in
-            fix.course.map { abs(NavigationMath.delta(match.bearing, $0)) }
+            travelCourse.map { abs(NavigationMath.delta(match.bearing, $0)) }
         }
-        let headingMargin = disagreement.map { $0 > 50 && $0 < 135 ? 0.85 : 1.0 } ?? 1
-        let threshold = (profile.baseCorridor + min(26, fix.raw.accuracy * 1.12)) * headingMargin
+        let headingMargin: Double = if let disagreement {
+            if disagreement > 55 && disagreement < 135 {
+                profile.walking ? 0.62 : 0.85
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        }
+        let threshold: Double
+        if profile.walking {
+            let adaptiveCorridor = PedestrianCorridorModel.corridorLimit(
+                baseCorridor: profile.baseCorridor,
+                accuracy: fix.raw.accuracy,
+                headingDelta: disagreement,
+                isProgressingForward: match?.reliable == true
+            )
+            threshold = adaptiveCorridor * headingMargin
+        } else {
+            threshold = (profile.baseCorridor + min(26, fix.raw.accuracy * 1.12)) * headingMargin
+        }
         let distance = match?.distance ?? .infinity
         let time = fix.raw.time
 
@@ -37,6 +62,21 @@ struct DeviationDetector {
             offCount = 0
             increasingCount = 0
             previousDistance = nil
+            lastSuppressedReason = "reducedGPSAccuracy"
+            return nil
+        }
+
+        // Pedestrian corridor protection: parallel walking on a sidewalk or opposite side of road
+        // in the right direction never triggers false off-route.
+        if profile.walking, let match, match.withinPedestrianCorridor,
+           (disagreement == nil || (disagreement ?? 0) <= 55),
+           distance <= threshold {
+            state = .onRoute
+            offSince = nil
+            offCount = 0
+            increasingCount = 0
+            previousDistance = nil
+            lastSuppressedReason = "withinPedestrianCorridor"
             return nil
         }
 
@@ -65,16 +105,17 @@ struct DeviationDetector {
             state = .uncertain
         }
 
-        let requiredDuration: TimeInterval = profile.walking ? 5.0 : profile.cycling ? 4.5 : 4.0
-        let fastDivergence = increasingCount >= 2 && distance > threshold * 1.6
+        let requiredDuration: TimeInterval = profile.walking ? 4.5 : profile.cycling ? 4.5 : 4.0
+        let fastDivergence = increasingCount >= 2 && distance > threshold * 1.45
         if let offSince, offCount >= 3, (time.timeIntervalSince(offSince) >= requiredDuration || fastDivergence) {
             state = .confirmedOffRoute
             wasOffRoute = true
+            lastRerouteReason = fastDivergence ? "fastDivergence" : "lateralOffRoute"
             return .offRoute
         }
 
         if let match, let disagreement, disagreement >= 135,
-           (fix.speed ?? 0) >= (profile.walking ? 1.0 : profile.cycling ? 2.5 : 4.0) {
+           (fix.speed ?? 0) >= (profile.walking ? 0.95 : profile.cycling ? 2.5 : 4.0) {
             if let lastReverseOffset, match.offset > lastReverseOffset + 8 {
                 reverseOrigin = nil
                 reverseCount = 0
@@ -83,10 +124,11 @@ struct DeviationDetector {
             lastReverseOffset = match.offset
             reverseCount += 1
             if let origin = reverseOrigin, reverseCount >= 3,
-               origin.offset - match.offset >= (profile.walking ? 15 : profile.cycling ? 20 : 28),
-               time.timeIntervalSince(origin.time) >= (profile.walking ? 7 : 5) {
+               origin.offset - match.offset >= (profile.walking ? 14 : profile.cycling ? 20 : 28),
+               time.timeIntervalSince(origin.time) >= (profile.walking ? 6 : 5) {
                 state = .confirmedOffRoute
                 wasOffRoute = true
+                lastRerouteReason = "oppositeDirection"
                 return .oppositeDirection
             }
         } else {
@@ -117,6 +159,11 @@ struct NavigationProgress: Equatable, Sendable {
     var offRouteState: OffRouteState = .onRoute
     var currentSegment: Int? = nil
     var maneuverChangeReason: String? = nil
+    var gpsValidity: GPSValidityState = .valid
+    var routeMatchState: RouteMatchState = .onRoute
+    var rerouteReason: String? = nil
+    var rerouteSuppressedReason: String? = nil
+    var matchingStrategy: String = "standard"
 
     var activeLanes: LaneGuidance? {
         guard reliable, let current, let lanes = current.lanes,
@@ -192,9 +239,11 @@ struct NavigationTracker {
         let match = index.match(fix, leg: leg, previous: lastMatch, elapsed: elapsed, profile: profile)
         let deviation = detector.update(fix, match: match, profile: profile)
         let reliable = match?.reliable == true
+        let travelCourse = profile.walking ? (fix.movementCourse ?? fix.course) : fix.course
         let opposed = match.flatMap { match in
-            fix.course.map { abs(NavigationMath.delta(match.bearing, $0)) >= 120 }
+            travelCourse.map { abs(NavigationMath.delta(match.bearing, $0)) >= 120 }
         } == true && (fix.speed ?? 0) >= profile.courseSpeed
+        let gpsValidity: GPSValidityState = input.accuracy <= profile.eventAccuracy ? .valid : .reducedAccuracy
         let guidanceQuality = reliable && deviation == nil && !opposed && input.accuracy <= profile.eventAccuracy
 
         if let match, reliable, input.accuracy <= profile.eventAccuracy {
@@ -227,9 +276,27 @@ struct NavigationTracker {
         }
 
         let arrival = allowArrival && guidanceQuality ? checkArrival(fix, match: match, currentLeg: currentLeg) : nil
-        let progress = makeProgress(currentLeg, now: input.time, reliable: guidanceQuality, match: match)
+        let routeMatchState: RouteMatchState
+        if deviation != nil || detector.state == .confirmedOffRoute {
+            routeMatchState = .confirmedOffRoute
+        } else if detector.state == .likelyOffRoute {
+            routeMatchState = .temporaryDeviation
+        } else if match?.withinPedestrianCorridor == true && guidanceQuality {
+            routeMatchState = .withinPedestrianCorridor
+        } else if guidanceQuality {
+            routeMatchState = .onRoute
+        } else {
+            routeMatchState = .matchingUncertain
+        }
+        let progress = makeProgress(currentLeg, now: input.time, reliable: guidanceQuality, match: match,
+                                    gpsValidity: gpsValidity, routeMatchState: routeMatchState)
+        // Protect true user position while walking: show true filtered GPS position on the sidewalk
+        // rather than forcibly snapping the pedestrian marker onto the vehicle road centerline.
+        let presentedPosition: GeoPoint = profile.walking
+            ? fix.point
+            : (reliable ? match?.point ?? fix.point : fix.point)
         return NavigationUpdate(
-            position: reliable ? match?.point ?? fix.point : fix.point,
+            position: presentedPosition,
             raw: input.point,
             filtered: fix.point,
             heading: heading.resolve(fix, matchedBearing: reliable ? match?.bearing : nil, profile: profile),
@@ -262,7 +329,8 @@ struct NavigationTracker {
     }
 
     private mutating func makeProgress(_ active: RouteGeometryIndex.Leg, now: Date, reliable: Bool,
-                                       match: NavigationMatch?) -> NavigationProgress {
+                                       match: NavigationMatch?, gpsValidity: GPSValidityState,
+                                       routeMatchState: RouteMatchState) -> NavigationProgress {
         let later = index.map { Array($0.legs.dropFirst(leg + 1)) } ?? []
         let length = max(1, active.to - active.from)
         let remainingFraction = min(1, max(0, (active.to - lastOffset) / length))
@@ -317,7 +385,12 @@ struct NavigationTracker {
             distanceFromRoute: match?.distance ?? .infinity,
             offRouteState: detector.state,
             currentSegment: match?.segment,
-            maneuverChangeReason: lastChangeReason
+            maneuverChangeReason: lastChangeReason,
+            gpsValidity: gpsValidity,
+            routeMatchState: routeMatchState,
+            rerouteReason: detector.lastRerouteReason,
+            rerouteSuppressedReason: detector.lastSuppressedReason,
+            matchingStrategy: profile.walking ? "pedestrianCorridor2" : "standard"
         )
     }
 
@@ -349,7 +422,7 @@ struct NavigationTracker {
             return nil
         }
         let remainingAlongRoute = currentLeg.to - match.offset
-        let routeEndMargin = profile.walking ? 10.0 : profile.cycling ? 14.0 : 18.0
+        let routeEndMargin = profile.walking ? 14.0 : profile.cycling ? 14.0 : 18.0
         guard remainingAlongRoute <= routeEndMargin else {
             arrivalSince = nil
             arrivalCount = 0

@@ -370,10 +370,17 @@ final class NavigationSession {
         }
 
         guard let update = tracker.receive(input, now: now, allowArrival: !needsRefresh && state != .recalculating) else {
-            if guided, input.time > (lastFixTime ?? .distantPast), input.accuracy > NavigationProfile(mode: mode).eventAccuracy {
+            let profile = NavigationProfile(mode: mode)
+            // Separate GPS validity from route matching: a slightly inaccurate or jittery fix
+            // does NOT mean GPS signal is lost. Only mark gpsUnavailable when GPS accuracy is
+            // truly unusable (negative or far above maxAccuracy) or when no fixes arrive (handled in tick()).
+            if input.accuracy >= 0 && input.accuracy <= profile.maxAccuracy {
+                lastFixTime = input.time
+            } else if guided, input.time > (lastFixTime ?? .distantPast),
+                      (input.accuracy < 0 || input.accuracy > profile.maxAccuracy * 1.5) {
                 state = state == .navigating || state == .simulation ? .gpsUnavailable : state
                 voice.stop()
-                log.note(state: state, progress: nil, accuracy: input.accuracy, event: "lowGPSAccuracy")
+                log.note(state: state, progress: nil, accuracy: input.accuracy, event: "unusableGPSFix")
             }
             return
         }
@@ -385,7 +392,8 @@ final class NavigationSession {
                state == .navigating { voice.stop() }
             progress = updatedProgress
         }
-        log.note(state: state, progress: progress, accuracy: input.accuracy)
+        log.note(state: state, progress: progress, accuracy: input.accuracy,
+                 fixAgeSeconds: max(0, now.timeIntervalSince(input.time)))
         if state == .gpsUnavailable || state == .preparing {
             state = guided ? (simulated ? .simulation : .navigating) : .freeDrive
             if !needsRefresh { message = nil }

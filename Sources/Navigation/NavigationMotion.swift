@@ -1,5 +1,22 @@
 import Foundation
 
+enum GPSValidityState: String, Equatable, Sendable {
+    case valid
+    case reducedAccuracy
+    case stale
+    case unavailable
+}
+
+enum RouteMatchState: String, Equatable, Sendable {
+    case onRoute
+    case withinPedestrianCorridor
+    case temporaryDeviation
+    case matchingUncertain
+    case confirmedOffRoute
+    case rerouting
+    case locationUnavailable
+}
+
 struct NavigationFix: Equatable, Sendable {
     let point: GeoPoint
     let time: Date
@@ -23,7 +40,7 @@ struct NavigationProfile: Equatable, Sendable {
 
     var maxAccuracy: Double {
         switch mode {
-        case .walking: 37
+        case .walking: 55
         case .cycling: 42
         case .driving: 45
         case .transit: 80
@@ -32,7 +49,7 @@ struct NavigationProfile: Equatable, Sendable {
 
     var eventAccuracy: Double {
         switch mode {
-        case .walking: 18
+        case .walking: 30
         case .cycling: 22
         case .driving: 26
         case .transit: 45
@@ -41,7 +58,7 @@ struct NavigationProfile: Equatable, Sendable {
 
     var staleAfter: TimeInterval {
         switch mode {
-        case .walking: 14
+        case .walking: 16
         case .cycling: 13
         case .driving: 12
         case .transit: 25
@@ -50,7 +67,7 @@ struct NavigationProfile: Equatable, Sendable {
 
     var courseSpeed: Double {
         switch mode {
-        case .walking: 0.9
+        case .walking: 0.75
         case .cycling: 1.8
         case .driving: 2.8
         case .transit: 2.2
@@ -77,7 +94,7 @@ struct NavigationProfile: Equatable, Sendable {
 
     var baseCorridor: Double {
         switch mode {
-        case .walking: 15
+        case .walking: 18
         case .cycling: 20
         case .driving: 24
         case .transit: 60
@@ -86,7 +103,7 @@ struct NavigationProfile: Equatable, Sendable {
 
     var arrivalRadius: Double {
         switch mode {
-        case .walking: 22
+        case .walking: 26
         case .cycling: 28
         case .driving: 34
         case .transit: 55
@@ -148,6 +165,24 @@ struct FilteredNavigationFix: Equatable, Sendable {
     let course: Double?
     var isStationary: Bool = false
     var isEstimated: Bool = false
+    /// Direction of actual movement derived from rolling GPS position history (decoupled from phone compass).
+    var movementCourse: Double? = nil
+}
+
+/// Estimates true pedestrian walking trajectory bearing from recent reliable GPS fixes
+/// so holding the phone sideways or backwards never confuses movement direction.
+enum PedestrianMotionEstimator {
+    static func trajectoryCourse(history: [FilteredNavigationFix], current: GeoPoint, currentTime: Date) -> Double? {
+        for candidate in history.reversed() {
+            let dt = currentTime.timeIntervalSince(candidate.raw.time)
+            guard dt >= 1.0 && dt <= 18.0 else { continue }
+            let dist = candidate.point.distance(to: current)
+            if dist >= 5.0 {
+                return NavigationMath.bearing(candidate.point, current)
+            }
+        }
+        return nil
+    }
 }
 
 struct NavigationLocationFilter {
@@ -199,11 +234,13 @@ struct NavigationLocationFilter {
                 }
             }
         }
+        let trajectoryCourse = PedestrianMotionEstimator.trajectoryCourse(history: history, current: point, currentTime: fix.time)
         let filtered = FilteredNavigationFix(raw: fix, point: point, speed: smoothedSpeed,
-                                             course: course, isStationary: stationary, isEstimated: false)
+                                             course: course, isStationary: stationary, isEstimated: false,
+                                             movementCourse: trajectoryCourse)
         last = filtered
         history.append(filtered)
-        if history.count > 8 { history.removeFirst(history.count - 8) }
+        if history.count > 12 { history.removeFirst(history.count - 12) }
         return filtered
     }
 
