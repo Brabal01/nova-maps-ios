@@ -181,7 +181,10 @@ struct NavigationScreen: View {
         .onChange(of: mapSettings.showTrafficDelays) { redraw(force: true) }
         .task(id: activeTraffic?.expiresAt) {
             guard let snapshot = activeTraffic, snapshot.source == .structuredFeed || snapshot.source == .debugSimulation else { return }
-            do { try await Task.sleep(for: .seconds(max(0, snapshot.expiresAt.timeIntervalSinceNow))) } catch { return }
+            let remaining = snapshot.expiresAt.timeIntervalSinceNow
+            guard remaining.isFinite else { return }
+            let clamped = min(86_400, max(0, remaining))
+            do { try await Task.sleep(for: .seconds(clamped)) } catch { return }
             guard !Task.isCancelled else { return }
             trafficDisplayTime = Date()
             recordActiveTraffic()

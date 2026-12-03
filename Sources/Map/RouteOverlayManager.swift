@@ -701,7 +701,7 @@ enum RouteCameraController {
 
     private static func fit(_ coordinates: [GeoPoint], to map: MKMapView, minimumMeters: Double, animated: Bool) {
         guard let first = coordinates.first, map.bounds.width > 80, map.bounds.height > 80 else { return }
-        let points = coordinates.map { MKMapPoint($0.coordinate) }
+        let points = coordinates.map { MKMapPoint($0.coordinate) }.filter { $0.x.isFinite && $0.y.isFinite }
         guard let origin = points.first else { return }
         let circumference = MKMapRect.world.size.width
         let xs = points.map { point -> Double in
@@ -712,15 +712,17 @@ enum RouteCameraController {
         }
         let ys = points.map(\.y)
         guard let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() else { return }
-        let rect = MKMapRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-        let minimum = MKMapPointsPerMeterAtLatitude(first.latitude) * minimumMeters
-        let dx = max(0, (minimum - rect.width) / 2)
-        let dy = max(0, (minimum - rect.height) / 2)
+        let rawRect = MKMapRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, maxY - minY))
+        guard let safeRect = MapGeometrySafety.safeMapRect(rawRect, minimumMeters: minimumMeters, atLatitude: first.latitude) else {
+            return
+        }
         let top = max(map.layoutMargins.top + 18, min(76, max(map.safeAreaInsets.top, map.bounds.height * 0.14)))
         let trailing = min(84, map.bounds.width * 0.20)
         let bottom = max(map.layoutMargins.bottom + 18, min(68, map.bounds.height * 0.22))
-        map.setVisibleMapRect(rect.insetBy(dx: -dx, dy: -dy),
-                              edgePadding: UIEdgeInsets(top: top, left: 24, bottom: bottom, right: trailing),
+        let padding = MapGeometrySafety.safeEdgePadding(
+            top: top, left: 24, bottom: bottom, right: trailing, bounds: map.bounds.size
+        )
+        map.setVisibleMapRect(safeRect, edgePadding: padding,
                               animated: animated && !UIAccessibility.isReduceMotionEnabled)
     }
 }

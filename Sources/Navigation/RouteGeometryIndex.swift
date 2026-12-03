@@ -100,7 +100,7 @@ struct RouteGeometryIndex {
                     continue
                 }
                 paintLength += length
-                let count = max(1, Int(ceil(length / 145)))
+                let count = min(5_000, max(1, Int(ceil(length / 145))))
                 for part in 0..<count {
                     let p = NavigationMath.interpolate(a, b, Double(part) / Double(count))
                     let q = NavigationMath.interpolate(a, b, Double(part + 1) / Double(count))
@@ -395,10 +395,12 @@ struct RouteGeometryIndex {
     }
 
     private static func candidateSegments(near point: GeoPoint, radius: Double, grid: [Cell: [Int]]) -> Set<Int> {
+        guard radius.isFinite, radius >= 0 else { return [] }
+        let safeRadius = min(25_000, radius)
         let origin = cell(point)
-        let xMeters = 333.6 * max(0.01, cos(point.latitude * .pi / 180))
-        let columns = min(30, 1 + Int(ceil(radius / xMeters)))
-        let rows = 1 + Int(ceil(radius / 333.6))
+        let xMeters = max(1.0, 333.6 * max(0.01, cos(point.latitude * .pi / 180)))
+        let columns = min(30, 1 + Int(ceil(safeRadius / xMeters)))
+        let rows = min(200, 1 + Int(ceil(safeRadius / 333.6)))
         var result = Set<Int>()
         for y in -rows...rows {
             for x in -columns...columns {

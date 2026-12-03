@@ -58,8 +58,16 @@ struct TransitNavigationTracker {
             nextStopName = leg.alightStop.name
         }
 
-        let minutesToDeparture = now < leg.start ? max(0, Int(ceil(leg.start.timeIntervalSince(now) / 60))) : nil
-        let minutesToAlight = max(0, Int(ceil(leg.end.timeIntervalSince(now) / 60)))
+        let departureSeconds = leg.start.timeIntervalSince(now)
+        let alightSeconds = leg.end.timeIntervalSince(now)
+        let minutesToDeparture: Int? = if now < leg.start, departureSeconds.isFinite {
+            max(0, Int(ceil(min(86_400 * 7, departureSeconds) / 60)))
+        } else {
+            nil
+        }
+        let minutesToAlight = alightSeconds.isFinite
+            ? max(0, Int(ceil(min(86_400 * 7, max(0, alightSeconds)) / 60)))
+            : 0
 
         let status: String
         if leg.kind == .walk {

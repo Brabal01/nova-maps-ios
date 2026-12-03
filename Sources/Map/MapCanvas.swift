@@ -49,7 +49,9 @@ struct MapCanvas: UIViewRepresentable {
         map.delegate = context.coordinator
         map.showsCompass = false
         map.selectableMapFeatures = [.pointsOfInterest]
-        map.setRegion(engine.region, animated: false)
+        if let safeRegion = MapGeometrySafety.sanitizedRegion(engine.region) {
+            map.setRegion(safeRegion, animated: false)
+        }
         map.register(MKMarkerAnnotationView.self, forAnnotationViewWithReuseIdentifier: "NovaPin")
 
         let drop = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.dropPin(_:)))
@@ -145,7 +147,9 @@ struct MapCanvas: UIViewRepresentable {
                 camera.pitch = enabled ? 55 : 0
                 map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
             case let .viewport(region):
-                map.setRegion(region, animated: !UIAccessibility.isReduceMotionEnabled)
+                if let safeRegion = MapGeometrySafety.sanitizedRegion(region) {
+                    map.setRegion(safeRegion, animated: !UIAccessibility.isReduceMotionEnabled)
+                }
             }
         }
 
@@ -183,6 +187,10 @@ struct MapCanvas: UIViewRepresentable {
         coordinator.navigationCamera.update(on: map, frame: navigationFrame)
     }
 
+    static func dismantleUIView(_ map: MKMapView, coordinator: Coordinator) {
+        coordinator.teardown(on: map)
+    }
+
     @MainActor
     final class Coordinator: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var parent: MapCanvas
@@ -198,6 +206,7 @@ struct MapCanvas: UIViewRepresentable {
         let savedMarkers = SavedMapMarkers()
         let navigationCamera = NavigationCameraController()
         private var viewportTask: Task<Void, Never>?
+        private var routeCameraTask: Task<Void, Never>?
         private var manualViewportPending = false
         private var navigationGestures = Set<ObjectIdentifier>()
         private var lastRouteCamera: UUID?
@@ -213,6 +222,17 @@ struct MapCanvas: UIViewRepresentable {
         private var lastBrowseHeadingApplied: Double?
 
         init(_ parent: MapCanvas) { self.parent = parent }
+
+        func teardown(on map: MKMapView) {
+            viewportTask?.cancel()
+            viewportTask = nil
+            routeCameraTask?.cancel()
+            routeCameraTask = nil
+            boundLocationEngine?.onHeadingUpdate = nil
+            boundLocationEngine = nil
+            navigationCamera.reset()
+            map.delegate = nil
+        }
 
         func bindHeadingSource(_ locationEngine: LocationEngine?, on map: MKMapView) {
             guard boundLocationEngine !== locationEngine else { return }
@@ -495,8 +515,9 @@ struct MapCanvas: UIViewRepresentable {
         func updateRouteCamera(on map: MKMapView, request: RouteCameraRequest?) {
             guard let request, lastRouteCamera != request.id else { return }
             lastRouteCamera = request.id
-            Task { @MainActor [weak self, weak map] in
-                guard let self, let map, self.parent.routeCamera?.id == request.id else { return }
+            routeCameraTask?.cancel()
+            routeCameraTask = Task { @MainActor [weak self, weak map] in
+                guard let self, let map, !Task.isCancelled, self.parent.routeCamera?.id == request.id else { return }
                 map.layoutIfNeeded()
                 RouteCameraController.apply(request, to: map)
             }

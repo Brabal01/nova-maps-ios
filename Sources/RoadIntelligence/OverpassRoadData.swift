@@ -122,9 +122,16 @@ actor OSMRoadDataProvider: RoadIntelligenceProvider {
         let now = clock()
         cache.prune(now: now)
         let entry = cache.read(tile)
-        if let entry, now.timeIntervalSince(entry.fetchedAt) < Self.tileLifetime,
-           let graph = try? RoadGraph(data: entry.body, tile: tile, fetchedAt: entry.fetchedAt),
-           now.timeIntervalSince(graph.osmBase) < Self.sourceLifetime { return graph }
+        if let entry {
+            if now.timeIntervalSince(entry.fetchedAt) < Self.tileLifetime {
+                if let graph = try? RoadGraph(data: entry.body, tile: tile, fetchedAt: entry.fetchedAt) {
+                    if now.timeIntervalSince(graph.osmBase) < Self.sourceLifetime { return graph }
+                } else {
+                    // Self-heal corrupted cached tile payload instead of failing repeatedly until TTL.
+                    cache.remove(tile)
+                }
+            }
+        }
         guard !busy else { throw RoadDataError.busy }
         recentRequests.removeAll { now.timeIntervalSince($0) >= 3_600 }
         guard now >= nextRequest, recentRequests.count < 60 else {
@@ -193,7 +200,16 @@ private struct RoadDataCache: Sendable {
               let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size <= maximumSize,
               let data = try? Data(contentsOf: url) else { return nil }
-        return try? PropertyListDecoder().decode(Entry.self, from: data)
+        guard let decoded = try? PropertyListDecoder().decode(Entry.self, from: data) else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        return decoded
+    }
+
+    func remove(_ tile: RoadTile) {
+        guard let url = file(tile) else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     func write(_ entry: Entry, tile: RoadTile) {

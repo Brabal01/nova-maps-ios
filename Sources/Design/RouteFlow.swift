@@ -197,7 +197,8 @@ final class RouteFlow {
         if let selected = session.selected {
             let fastestDuration = session.alternatives.map(\.duration).min() ?? selected.duration
             let routePolylines: [UUID: [GeoPoint]] = Dictionary(
-                uniqueKeysWithValues: session.alternatives.map { ($0.id, $0.legs.flatMap(\.option.geometry)) }
+                session.alternatives.map { ($0.id, $0.legs.flatMap(\.option.geometry)) },
+                uniquingKeysWith: { first, _ in first }
             )
             for alt in session.alternatives {
                 let allPoints = routePolylines[alt.id] ?? []

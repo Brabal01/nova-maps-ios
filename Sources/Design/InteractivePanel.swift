@@ -7,6 +7,7 @@ enum PanelDrag {
     }
 
     static func detent(heights: [CGFloat], current: Int, translation: CGFloat, projected: CGFloat) -> Int {
+        guard heights.indices.contains(current) else { return 0 }
         guard abs(translation) >= 24 || (abs(translation) >= 12 && abs(projected) >= 52) else { return current }
         let next = current + (translation < 0 ? 1 : -1)
         guard heights.indices.contains(next) else { return current }
@@ -47,10 +48,15 @@ struct InteractivePanel<Header: View, Detail: View>: View {
     @GestureState private var scrollDrag: Drag? = nil
 
     var body: some View {
-        let settled = detents[selection]
-        let translation = headerDrag?.translation ?? scrollDrag?.translation ?? 0
-        let visible = reduceMotion ? settled : min(detents.last ?? 0, max(0, settled - translation))
-        let settledHeight = settled + headerHeight
+        let settledRaw = detents.indices.contains(selection) ? detents[selection] : (detents.first ?? 0)
+        let settled = settledRaw.isFinite ? max(0, settledRaw) : 0
+        let maxDetentRaw = detents.last ?? settled
+        let maxDetent = maxDetentRaw.isFinite ? max(0, maxDetentRaw) : settled
+        let translationRaw = headerDrag?.translation ?? scrollDrag?.translation ?? 0
+        let translation = translationRaw.isFinite ? translationRaw : 0
+        let visible = reduceMotion ? settled : min(maxDetent, max(0, settled - translation))
+        let safeHeaderHeight = headerHeight.isFinite ? max(0, headerHeight) : 0
+        let settledHeight = settled + safeHeaderHeight
         VStack(spacing: 0) {
             header()
                 .contentShape(Rectangle())

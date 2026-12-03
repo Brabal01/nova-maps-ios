@@ -139,7 +139,7 @@ final class OSRMRoutingProvider: RoutingProvider {
             )
         }
 
-        let title = leg.summary?.isEmpty == false ? leg.summary! : (steps.compactMap(\.roadName).first ?? "")
+        let title = (leg.summary.flatMap { $0.isEmpty ? nil : $0 }) ?? (steps.compactMap(\.roadName).first ?? "")
         return LegOption(
             name: title,
             distance: max(0, route.distance),

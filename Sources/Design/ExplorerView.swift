@@ -97,7 +97,10 @@ struct ExplorerView: View {
         .onChange(of: settings.appleNativeTrafficFallback) { recordPlannerTraffic() }
         .task(id: routes.trafficExpiry) {
             guard let expiry = routes.trafficExpiry else { return }
-            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) } catch { return }
+            let remaining = expiry.timeIntervalSinceNow
+            guard remaining.isFinite else { return }
+            let clamped = min(86_400, max(0, remaining))
+            do { try await Task.sleep(for: .seconds(clamped)) } catch { return }
             guard !Task.isCancelled else { return }
             routes.expireTraffic()
             recordPlannerTraffic()

@@ -54,14 +54,18 @@ final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
         lineCap = .round
         lineJoin = .round
         strokeColor = UIColor(cgColor: casing)
-        let points = polyline.points()
-        for index in 0..<polyline.pointCount {
-            let point = point(for: points[index])
-            if index == 0 {
-                startPoint = point
-                path.move(to: point)
-            } else {
-                path.addLine(to: point)
+        let count = polyline.pointCount
+        if count >= 2 {
+            let points = polyline.points()
+            for index in 0..<count {
+                let point = point(for: points[index])
+                guard point.x.isFinite, point.y.isFinite else { continue }
+                if startPoint == nil {
+                    startPoint = point
+                    path.move(to: point)
+                } else {
+                    path.addLine(to: point)
+                }
             }
         }
     }
@@ -87,11 +91,17 @@ final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
     }
 
     private func localStroke(_ points: [GeoPoint]) -> Stroke? {
-        guard let first = points.first, points.count > 1 else { return nil }
+        guard let first = points.first, points.count > 1, !centerline.isEmpty else { return nil }
         let path = CGMutablePath()
         let firstPoint = point(for: MKMapPoint(first.coordinate))
+        guard firstPoint.x.isFinite, firstPoint.y.isFinite else { return nil }
         path.move(to: firstPoint)
-        for item in points.dropFirst() { path.addLine(to: point(for: MKMapPoint(item.coordinate))) }
+        for item in points.dropFirst() {
+            let pt = point(for: MKMapPoint(item.coordinate))
+            guard pt.x.isFinite, pt.y.isFinite else { continue }
+            path.addLine(to: pt)
+        }
+        guard !path.isEmpty else { return nil }
         var caps: [CGPoint] = []
         if firstPoint == startPoint { caps.append(firstPoint) }
         if path.currentPoint == centerline.currentPoint { caps.append(path.currentPoint) }
@@ -99,17 +109,20 @@ final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
     }
 
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
-        guard zoomScale > 0 else { return }
+        guard zoomScale.isFinite, zoomScale > 1e-6, !centerline.isEmpty else { return }
         let (bands, traveled) = paintLock.withLock { (self.bands, self.traveled) }
         render(mapRect: rect(for: mapRect), zoomScale: zoomScale, in: context, bands: bands, traveled: traveled)
     }
 
     private func render(mapRect: CGRect, zoomScale: MKZoomScale, in context: CGContext,
                         bands: [Band], traveled: Stroke?) {
-        let casingWidth = RouteStyleSpec.drivingCasingWidth / zoomScale
-        let fillWidth = RouteStyleSpec.drivingFillWidth / zoomScale
+        let safeZoom = max(zoomScale, 1e-6)
+        let casingWidth = RouteStyleSpec.drivingCasingWidth / safeZoom
+        let fillWidth = RouteStyleSpec.drivingFillWidth / safeZoom
+        guard casingWidth.isFinite, fillWidth.isFinite, casingWidth > 0, fillWidth > 0 else { return }
         let tile = mapRect.insetBy(dx: -casingWidth, dy: -casingWidth)
-        guard centerline.boundingBoxOfPath.insetBy(dx: -casingWidth, dy: -casingWidth).intersects(tile) else { return }
+        guard !tile.isNull, !tile.isEmpty,
+              centerline.boundingBoxOfPath.insetBy(dx: -casingWidth, dy: -casingWidth).intersects(tile) else { return }
         context.saveGState()
         context.setLineJoin(.round)
         context.setLineCap(.round)
@@ -118,22 +131,30 @@ final class SegmentedDrivingRouteRenderer: MKPolylineRenderer {
         context.addPath(centerline)
         context.strokePath()
 
-        // All fill uses exactly the same stroke mask, including its endpoint caps and joins.
-        // The extra half point on each painted edge is clipped by the mask.
-        context.addPath(centerline.copy(strokingWithWidth: fillWidth, lineCap: .round,
-                                        lineJoin: .round, miterLimit: 10))
-        context.clip()
-        context.setFillColor(RouteStyleSpec.drivingBlue.cgColor)
-        context.fill(tile)
-        context.setLineCap(.butt)
-        let bandWidth = fillWidth + 1 / zoomScale
-        context.setLineWidth(bandWidth)
-        for band in bands {
-            paint(band.stroke, color: band.color, in: context, tile: tile, width: bandWidth)
+        // Render the inner fill and traffic/traveled bands inside a tile-bounded transparency layer
+        // using `.sourceAtop` hardware raster masking instead of `CGPath.copy(strokingWithWidth:)`,
+        // avoiding multi-threaded stroke tessellation memory spikes on long routes.
+        context.beginTransparencyLayer(in: tile, auxiliaryInfo: nil)
+        context.setLineJoin(.round)
+        context.setLineCap(.round)
+        context.setLineWidth(fillWidth)
+        context.setStrokeColor(RouteStyleSpec.drivingBlue.cgColor)
+        context.addPath(centerline)
+        context.strokePath()
+
+        if !bands.isEmpty || traveled != nil {
+            context.setBlendMode(.sourceAtop)
+            context.setLineCap(.butt)
+            let bandWidth = fillWidth + 1 / safeZoom
+            context.setLineWidth(bandWidth)
+            for band in bands {
+                paint(band.stroke, color: band.color, in: context, tile: tile, width: bandWidth)
+            }
+            if let traveled {
+                paint(traveled, color: gray, in: context, tile: tile, width: bandWidth)
+            }
         }
-        if let traveled {
-            paint(traveled, color: gray, in: context, tile: tile, width: bandWidth)
-        }
+        context.endTransparencyLayer()
         context.restoreGState()
     }
 

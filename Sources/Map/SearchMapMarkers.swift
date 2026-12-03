@@ -141,7 +141,7 @@ final class SavedMapMarkers {
             return
         }
 
-        let collectionsByID = Dictionary(uniqueKeysWithValues: collections.map { ($0.id, $0) })
+        let collectionsByID = Dictionary(collections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var desired: [(SavedPin, GeoPoint, String, String, String)] = []
         for pin in pins {
             guard let point = pin.resolvedCoordinate else { continue }

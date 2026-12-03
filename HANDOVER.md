@@ -1,5 +1,13 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.3.3 (`1.5.6` build `17`) — In Progress
+
+- **Active branch:** `feature/v6-3-3-stability-search-experience` (branched from `feature/v6-3-2-google-traffic-road-intelligence` at `7c484067055dce2b2c669445c4179e96339b6651`).
+- **Tracking doc:** [docs/V6_3_3_STABILITY_SEARCH_EXPERIENCE.md](docs/V6_3_3_STABILITY_SEARCH_EXPERIENCE.md) (approved Grill Me decisions Q1–Q5, full P0–P3 crash audit, checkpoints, remaining tasks).
+- **Checkpoint 1 (Completed):** Fixed P0/P1 crash, OOM, geometry, and concurrency vectors (`SegmentedDrivingRouteRenderer` hardware `.sourceAtop` transparency layer replacing `CGPath.copy(strokingWithWidth:)`, `Dictionary(uniqueKeysWithValues:)` traps in `SavedMapMarkers` & `RouteFlow`, `MapGeometrySafety` region/edgePadding clamping, `Task.sleep` finite/clamped guards in `ExplorerView` & `NavigationScreen`, `InteractivePanel` bounds guards, `MapCanvas.dismantleUIView` teardown, `RoadGraph`/`OverpassRoadData` corrupted cache self-healing, non-finite numeric guards in `NavigationEventLog`/`RouteGeometryIndex`/`TransitNavigationTracker`/`OSRMRoutingProvider`) and added `Tests/V633CrashStabilityTests.swift`.
+- **Tests:** Windows local checks pending at release; iOS XCTest & Release Smoke pending CI.
+- **Next step:** Checkpoint 2 — Implement Search Camera Engine 3.0 & Search Experience 3.0 (`SearchIntent`, `SearchCameraController`, Outlier Detection 2.0, stable IDs, Hybrid Search 3.0, LRU cache, `V633SearchEngineAndCameraTests.swift`).
+
 ## V6.3.2 (1.5.5 build 16)
 
 - Active branch `feature/v6-3-2-google-traffic-road-intelligence` from `e0bf3ad66327214a204ddac55232512a5ac66ab4`.

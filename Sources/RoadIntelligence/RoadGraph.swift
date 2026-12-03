@@ -238,10 +238,13 @@ struct RoadGraph: Sendable {
     }
 
     func candidates(at point: GeoPoint, radius: Double) -> [RoadEdge] {
-        let latitude = radius / 110_000
+        guard radius.isFinite, radius >= 0 else { return [] }
+        let safeRadius = min(2_500, radius)
+        let latitude = safeRadius / 110_000
         let longitude = latitude / max(0.15, cos(point.latitude * .pi / 180))
         let lower = Cell(point.latitude - latitude, point.longitude - longitude)
         let upper = Cell(point.latitude + latitude, point.longitude + longitude)
+        guard lower.row <= upper.row, lower.column <= upper.column else { return [] }
         var seen = [Int64: Set<Int>]()
         var result = [RoadEdge]()
         for row in lower.row...upper.row {

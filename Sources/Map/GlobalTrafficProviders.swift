@@ -620,8 +620,12 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
         }
 
         let result = await request.task.value
-        guard !Task.isCancelled, cache[route.id]?.requestID == request.id else { return nil }
-        return result
+        guard !Task.isCancelled else { return nil }
+        if let cached = cache[route.id] {
+            if cached.requestID == request.id { return result ?? cached.snapshot }
+            return nil
+        }
+        return nil
     }
 
     private func refresh(route: RouteAlternative, requestID: UUID, now: Date) async -> RouteTrafficSnapshot? {
