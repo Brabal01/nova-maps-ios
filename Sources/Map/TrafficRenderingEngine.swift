@@ -7,6 +7,7 @@ enum TrafficSeverity: String, Codable, CaseIterable, Sendable, Hashable {
     case moderate
     case heavy
     case severe
+    case closed
     case unknown
 
     var rank: Int {
@@ -15,6 +16,7 @@ enum TrafficSeverity: String, Codable, CaseIterable, Sendable, Hashable {
         case .moderate: 1
         case .heavy: 2
         case .severe: 3
+        case .closed: 4
         }
     }
 
@@ -32,6 +34,8 @@ enum TrafficSeverity: String, Codable, CaseIterable, Sendable, Hashable {
             UIColor(red: 1.00, green: 0.23, blue: 0.19, alpha: 1.0)
         case .severe:
             UIColor(red: 0.62, green: 0.11, blue: 0.12, alpha: 1.0)
+        case .closed:
+            UIColor(red: 0.42, green: 0.05, blue: 0.08, alpha: 1.0)
         }
     }
 
@@ -40,6 +44,7 @@ enum TrafficSeverity: String, Codable, CaseIterable, Sendable, Hashable {
         case .normal, .unknown: "car.fill"
         case .moderate: "exclamationmark.triangle.fill"
         case .heavy, .severe: "exclamationmark.octagon.fill"
+        case .closed: "xmark.octagon.fill"
         }
     }
 }
@@ -75,6 +80,12 @@ struct TrafficSegment: Equatable, Identifiable, Sendable {
     let freeFlowSpeedMetersPerSecond: Double?
     let source: TrafficDataSource
     let timestamp: Date
+    let providerID: String
+    let coverageRegion: String?
+    let isMeasured: Bool
+    let confidence: Double
+    let directionBearingDegrees: Double?
+    let isClosure: Bool
 
     init(
         id: UUID = UUID(),
@@ -85,17 +96,38 @@ struct TrafficSegment: Equatable, Identifiable, Sendable {
         speedMetersPerSecond: Double? = nil,
         freeFlowSpeedMetersPerSecond: Double? = nil,
         source: TrafficDataSource = .structuredFeed,
-        timestamp: Date = Date()
+        timestamp: Date = Date(),
+        providerID: String = "structured",
+        coverageRegion: String? = nil,
+        isMeasured: Bool = true,
+        confidence: Double = 1.0,
+        directionBearingDegrees: Double? = nil,
+        isClosure: Bool = false
     ) {
         self.id = id
         self.startOffsetMeters = startOffsetMeters
         self.endOffsetMeters = endOffsetMeters
-        self.severity = severity
+        self.severity = isClosure ? .closed : severity
         self.delaySeconds = delaySeconds
         self.speedMetersPerSecond = speedMetersPerSecond
         self.freeFlowSpeedMetersPerSecond = freeFlowSpeedMetersPerSecond
         self.source = source
         self.timestamp = timestamp
+        self.providerID = providerID
+        self.coverageRegion = coverageRegion
+        self.isMeasured = isMeasured
+        self.confidence = confidence
+        self.directionBearingDegrees = directionBearingDegrees
+        self.isClosure = isClosure || severity == .closed
+    }
+
+    func hasEquivalentVisualContent(to other: TrafficSegment) -> Bool {
+        abs(startOffsetMeters - other.startOffsetMeters) < 1.0 &&
+            abs(endOffsetMeters - other.endOffsetMeters) < 1.0 &&
+            severity == other.severity &&
+            isClosure == other.isClosure &&
+            source == other.source &&
+            providerID == other.providerID
     }
 }
 
@@ -109,6 +141,8 @@ struct TrafficIncident: Equatable, Identifiable, Sendable {
 }
 
 struct RouteTrafficSnapshot: Equatable, Sendable {
+    static let defaultLifetime: TimeInterval = 300
+
     let routeID: UUID
     let segments: [TrafficSegment]
     let incidents: [TrafficIncident]
@@ -117,9 +151,62 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
     let source: TrafficDataSource
     let timestamp: Date
     let advisories: [String]
+    let providerID: String
+    let providerDisplayName: String
+    let regionCode: String?
+    let expiresAt: Date
+
+    init(
+        routeID: UUID,
+        segments: [TrafficSegment],
+        incidents: [TrafficIncident],
+        totalDelaySeconds: TimeInterval?,
+        coverage: TrafficCoverage,
+        source: TrafficDataSource,
+        timestamp: Date,
+        advisories: [String],
+        providerID: String = "apple-native",
+        providerDisplayName: String = "Apple MapKit",
+        regionCode: String? = nil,
+        expiresAt: Date? = nil
+    ) {
+        self.routeID = routeID
+        self.segments = segments
+        self.incidents = incidents
+        self.totalDelaySeconds = totalDelaySeconds
+        self.coverage = coverage
+        self.source = source
+        self.timestamp = timestamp
+        self.advisories = advisories
+        self.providerID = providerID
+        self.providerDisplayName = providerDisplayName
+        self.regionCode = regionCode
+        self.expiresAt = expiresAt ?? timestamp.addingTimeInterval(Self.defaultLifetime)
+    }
 
     var hasStructuredSegments: Bool {
         segments.contains { $0.severity.isCongested && $0.endOffsetMeters > $0.startOffsetMeters }
+    }
+
+    func isStale(at now: Date = Date()) -> Bool {
+        now > expiresAt
+    }
+
+    /// Compares visual and routing content while ignoring `timestamp` / `expiresAt` so identical data
+    /// never triggers unnecessary MKMapView overlay rebuilds (audit F-016).
+    func hasEquivalentVisualContent(to other: RouteTrafficSnapshot?) -> Bool {
+        guard let other else { return false }
+        guard routeID == other.routeID,
+              source == other.source,
+              coverage == other.coverage,
+              providerID == other.providerID,
+              totalDelaySeconds == other.totalDelaySeconds,
+              incidents == other.incidents,
+              advisories == other.advisories,
+              segments.count == other.segments.count else {
+            return false
+        }
+        return zip(segments, other.segments).allSatisfy { $0.hasEquivalentVisualContent(to: $1) }
     }
 
     var formattedDelay: String? {
@@ -135,9 +222,11 @@ protocol RouteTrafficProvider: Sendable {
 
 struct DefaultRouteTrafficProvider: RouteTrafficProvider {
     let allowDebugPreview: Bool
+    private let coordinator: GlobalTrafficCoordinator
 
-    init(allowDebugPreview: Bool = false) {
+    init(allowDebugPreview: Bool = false, coordinator: GlobalTrafficCoordinator = .shared) {
         self.allowDebugPreview = allowDebugPreview
+        self.coordinator = coordinator
     }
 
     func traffic(for route: RouteAlternative, mode: RouteMode) async -> RouteTrafficSnapshot? {
@@ -151,32 +240,7 @@ struct DefaultRouteTrafficProvider: RouteTrafficProvider {
         }
         #endif
 
-        // Apple MapKit exposes traffic-adjusted ETA and advisories on MKRoute, plus native road-level traffic
-        // via MKMapView.showsTraffic, but does not provide public per-segment traffic arrays on MKRoute.
-        // Never fabricate red/orange congestion segments when structured per-segment data is unavailable.
-        if route.providerMetadata.provider == .apple {
-            return RouteTrafficSnapshot(
-                routeID: route.id,
-                segments: [],
-                incidents: [],
-                totalDelaySeconds: nil,
-                coverage: .mapLayerOnly,
-                source: .appleNativeMapLayer,
-                timestamp: now,
-                advisories: advisories
-            )
-        }
-
-        return RouteTrafficSnapshot(
-            routeID: route.id,
-            segments: [],
-            incidents: [],
-            totalDelaySeconds: nil,
-            coverage: .none,
-            source: .none,
-            timestamp: now,
-            advisories: advisories
-        )
+        return await coordinator.traffic(for: route, mode: mode)
     }
 
     #if DEBUG
@@ -307,10 +371,13 @@ enum TrafficRouteSlicer {
 
     /// Slices route-matched congestion segments ahead of `traveledMeters` into contiguous, overlap-free polylines.
     /// Overlapping segments resolve deterministically by higher `TrafficSeverity.rank`.
+    /// When `minimumVisibleMeters` is provided (for zoomed-out views), adjacent verified congested spans within
+    /// `minimumVisibleMeters * 0.5` are aggregated cleanly without fabricating congestion outside verified zones.
     static func slice(
         polyline: [GeoPoint],
         segments: [TrafficSegment],
-        traveledMeters: Double = 0
+        traveledMeters: Double = 0,
+        minimumVisibleMeters: Double = 0
     ) -> [SlicedSegment] {
         let clean = sanitize(polyline)
         guard clean.count >= 2, !segments.isEmpty else { return [] }
@@ -371,6 +438,23 @@ enum TrafficRouteSlicer {
             } else {
                 merged.append(ClampedInterval(start: start, end: end, severity: winner.severity))
             }
+        }
+
+        // Optional zoom-out visual aggregation: merge tiny adjacent gaps between same-severity verified jams
+        // without extending past real outer start/end boundaries.
+        if minimumVisibleMeters > 10, merged.count > 1 {
+            let maxBridgeGap = minimumVisibleMeters * 0.45
+            var aggregated: [ClampedInterval] = []
+            for interval in merged {
+                if let last = aggregated.last,
+                   last.severity == interval.severity,
+                   interval.start - last.end <= maxBridgeGap {
+                    aggregated[aggregated.count - 1] = ClampedInterval(start: last.start, end: interval.end, severity: last.severity)
+                } else {
+                    aggregated.append(interval)
+                }
+            }
+            merged = aggregated
         }
 
         return merged.compactMap { interval in
