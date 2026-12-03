@@ -35,6 +35,22 @@ enum SavedPinReference: Codable, Equatable, Sendable {
         case .apple: nil
         }
     }
+
+    var isValid: Bool {
+        switch self {
+        case let .coordinate(point):
+            return Self.isFiniteValid(point)
+        case let .apple(rawID):
+            return !rawID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        case let .openPlace(_, id, point):
+            return !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && Self.isFiniteValid(point)
+        }
+    }
+
+    private static func isFiniteValid(_ point: GeoPoint) -> Bool {
+        point.latitude.isFinite && point.longitude.isFinite &&
+            abs(point.latitude) <= 90 && abs(point.longitude) <= 180
+    }
 }
 
 struct SavedCollection: Codable, Equatable, Identifiable, Sendable {
@@ -124,6 +140,12 @@ struct SavedPin: Codable, Equatable, Identifiable, Sendable {
         coordinate = try container.decodeIfPresent(GeoPoint.self, forKey: .coordinate) ?? reference.coordinateHint
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         provider = try container.decodeIfPresent(PlaceProviderKind.self, forKey: .provider)
+        guard reference.isValid else {
+            throw DecodingError.dataCorruptedError(forKey: .reference, in: container, debugDescription: "Invalid pin reference")
+        }
+        if let coord = coordinate, (!coord.latitude.isFinite || !coord.longitude.isFinite || abs(coord.latitude) > 90 || abs(coord.longitude) > 180) {
+            throw DecodingError.dataCorruptedError(forKey: .coordinate, in: container, debugDescription: "Invalid coordinate")
+        }
     }
 }
 
@@ -134,39 +156,206 @@ struct SavedLibraryArchive: Codable, Sendable {
     let pins: [SavedPin]
 }
 
+struct LocalLibraryPayload: Codable, Equatable, Sendable {
+    let pins: [SavedPin]
+    let collections: [SavedCollection]
+}
+
+enum LocalLibrarySchema {
+    static let currentVersion = 2
+    static let storeKey = "library.store.v2"
+    static let legacyPinsKey = "library.pins.v1"
+    static let legacyCollectionsKey = "library.collections.v1"
+    static let historyKey = "library.history.v1"
+    static let backupNamespace = "library.local"
+}
+
+enum LocalLibraryBackupError: Error, Equatable {
+    case backupNotFound
+    case corruptedBackup
+    case unsupportedFutureSchema(Int)
+}
+
 @MainActor @Observable
 final class LocalLibrary {
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     private(set) var pins: [SavedPin]
     private(set) var collections: [SavedCollection]
     private(set) var history: [String]
-    private static let pinsKey = "library.pins.v1"
-    private static let collectionsKey = "library.collections.v1"
-    private static let historyKey = "library.history.v1"
+    private(set) var healthState: PersistenceHealthState = .healthy
+    private(set) var backups: [BackupSnapshotMetadata] = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        history = defaults.stringArray(forKey: Self.historyKey) ?? []
-        if let data = defaults.data(forKey: Self.pinsKey) {
-            do {
-                pins = try JSONDecoder().decode([SavedPin].self, from: data)
-            } catch {
-                Diagnostics.persistence.error("Unable to decode the local pin library")
-                pins = []
+        history = defaults.stringArray(forKey: LocalLibrarySchema.historyKey) ?? []
+        pins = []
+        collections = []
+        loadInitialState()
+        backups = PersistenceBackupStore.listBackups(namespace: LocalLibrarySchema.backupNamespace, defaults: defaults)
+    }
+
+    private func loadInitialState() {
+        let decoder = Self.makeDecoder()
+
+        // 1. Prefer current versioned v2 envelope when present.
+        if let storeData = defaults.data(forKey: LocalLibrarySchema.storeKey) {
+            if let probe = try? decoder.decode(SchemaVersionProbe.self, from: storeData) {
+                if probe.schemaVersion > LocalLibrarySchema.currentVersion {
+                    let meta = PersistenceBackupStore.saveQuarantine(
+                        rawPayload: storeData,
+                        reason: .futureSchemaQuarantine,
+                        schemaVersion: probe.schemaVersion,
+                        namespace: LocalLibrarySchema.backupNamespace,
+                        defaults: defaults
+                    )
+                    healthState = .writeProtectedFutureSchema(
+                        foundVersion: probe.schemaVersion,
+                        supportedVersion: LocalLibrarySchema.currentVersion,
+                        backupID: meta.id
+                    )
+                    Diagnostics.persistence.error("LocalLibrary detected unsupported future schema version \(probe.schemaVersion, privacy: .public)")
+                    return
+                }
             }
-        } else {
-            pins = []
-        }
-        if let data = defaults.data(forKey: Self.collectionsKey) {
-            do {
-                collections = try JSONDecoder().decode([SavedCollection].self, from: data)
-            } catch {
-                Diagnostics.persistence.error("Unable to decode the local collections library")
-                collections = []
+
+            if let envelope = try? decoder.decode(VersionedStorageEnvelope<LocalLibraryPayload>.self, from: storeData) {
+                let sanitized = Self.sanitizeConsistency(pins: envelope.payload.pins, collections: envelope.payload.collections)
+                pins = sanitized.pins
+                collections = sanitized.collections
+                healthState = .healthy
+                return
             }
-        } else {
-            collections = []
+
+            // Corrupted v2 store: quarantine raw blob first and attempt partial item recovery.
+            let quarantine = PersistenceBackupStore.saveQuarantine(
+                rawPayload: storeData,
+                reason: .corruptionQuarantine,
+                schemaVersion: LocalLibrarySchema.currentVersion,
+                namespace: LocalLibrarySchema.backupNamespace,
+                defaults: defaults
+            )
+            if let recovered = Self.attemptPartialEnvelopeRecovery(from: storeData, decoder: decoder) {
+                let sanitized = Self.sanitizeConsistency(pins: recovered.pins, collections: recovered.collections)
+                pins = sanitized.pins
+                collections = sanitized.collections
+                healthState = .recoveredPartial(
+                    recoveredCount: sanitized.pins.count + sanitized.collections.count,
+                    droppedCount: recovered.droppedCount,
+                    backupID: quarantine.id
+                )
+                Diagnostics.persistence.error("LocalLibrary partially recovered \(sanitized.pins.count, privacy: .public) pins after corruption")
+            } else {
+                healthState = .writeProtectedCorrupted(backupID: quarantine.id)
+                Diagnostics.persistence.error("LocalLibrary entered write-protected mode due to unrecoverable corrupted store")
+            }
+            return
         }
+
+        // 2. Migrate legacy V1 keys (`library.pins.v1` + `library.collections.v1`) safely.
+        let legacyPinsData = defaults.data(forKey: LocalLibrarySchema.legacyPinsKey)
+        let legacyCollectionsData = defaults.data(forKey: LocalLibrarySchema.legacyCollectionsKey)
+        guard legacyPinsData != nil || legacyCollectionsData != nil else {
+            healthState = .healthy
+            return
+        }
+
+        // Preserve raw legacy payload in backup ring before attempting migration.
+        if let rawLegacyBackup = Self.makeLegacyBackupBlob(pinsData: legacyPinsData, collectionsData: legacyCollectionsData) {
+            _ = PersistenceBackupStore.saveBackup(
+                rawPayload: rawLegacyBackup,
+                reason: .preMigration,
+                schemaVersion: 1,
+                itemCount: 0,
+                collectionCount: nil,
+                namespace: LocalLibrarySchema.backupNamespace,
+                defaults: defaults
+            )
+        }
+
+        let legacyDecoder = JSONDecoder()
+        var decodedPins: [SavedPin] = []
+        var decodedCollections: [SavedCollection] = []
+        var totalDropped = 0
+        var pinsCorrupt = false
+        var collectionsCorrupt = false
+
+        if let legacyPinsData {
+            if let exact = try? legacyDecoder.decode([SavedPin].self, from: legacyPinsData) {
+                decodedPins = exact
+            } else {
+                let lossy = LossyArrayDecoder.decode(SavedPin.self, from: legacyPinsData, decoder: legacyDecoder)
+                if lossy.parsedAsArray {
+                    decodedPins = lossy.valid
+                    totalDropped += lossy.droppedCount
+                } else {
+                    pinsCorrupt = true
+                }
+            }
+        }
+
+        if let legacyCollectionsData {
+            if let exact = try? legacyDecoder.decode([SavedCollection].self, from: legacyCollectionsData) {
+                decodedCollections = exact
+            } else {
+                let lossy = LossyArrayDecoder.decode(SavedCollection.self, from: legacyCollectionsData, decoder: legacyDecoder)
+                if lossy.parsedAsArray {
+                    decodedCollections = lossy.valid
+                    totalDropped += lossy.droppedCount
+                } else {
+                    collectionsCorrupt = true
+                }
+            }
+        }
+
+        if pinsCorrupt || collectionsCorrupt {
+            let rawQuarantine = legacyPinsData ?? legacyCollectionsData ?? Data()
+            let quarantine = PersistenceBackupStore.saveQuarantine(
+                rawPayload: rawQuarantine,
+                reason: .corruptionQuarantine,
+                schemaVersion: 1,
+                namespace: LocalLibrarySchema.backupNamespace,
+                defaults: defaults
+            )
+            if !decodedPins.isEmpty || !decodedCollections.isEmpty {
+                let sanitized = Self.sanitizeConsistency(pins: decodedPins, collections: decodedCollections)
+                pins = sanitized.pins
+                collections = sanitized.collections
+                healthState = .recoveredPartial(
+                    recoveredCount: sanitized.pins.count + sanitized.collections.count,
+                    droppedCount: max(1, totalDropped),
+                    backupID: quarantine.id
+                )
+            } else {
+                healthState = .writeProtectedCorrupted(backupID: quarantine.id)
+                Diagnostics.persistence.error("LocalLibrary quarantined unparseable legacy pin blob; original data preserved")
+            }
+            return
+        }
+
+        let sanitized = Self.sanitizeConsistency(pins: decodedPins, collections: decodedCollections)
+        pins = sanitized.pins
+        collections = sanitized.collections
+
+        if totalDropped > 0 {
+            let rawQuarantine = legacyPinsData ?? legacyCollectionsData ?? Data()
+            let quarantine = PersistenceBackupStore.saveQuarantine(
+                rawPayload: rawQuarantine,
+                reason: .corruptionQuarantine,
+                schemaVersion: 1,
+                namespace: LocalLibrarySchema.backupNamespace,
+                defaults: defaults
+            )
+            healthState = .recoveredPartial(
+                recoveredCount: sanitized.pins.count + sanitized.collections.count,
+                droppedCount: totalDropped,
+                backupID: quarantine.id
+            )
+        } else {
+            healthState = .healthy
+        }
+
+        // Write migrated v2 store atomically; leave legacy keys untouched if encoding fails.
+        _ = persistStore(pins: pins, collections: collections)
     }
 
     func save(
@@ -178,10 +367,13 @@ final class LocalLibrary {
         collectionID: UUID? = nil,
         provider: PlaceProviderKind? = nil
     ) {
+        guard !healthState.isWriteProtected else { return }
+        guard reference.isValid else { return }
         let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
         let cleanNote = note.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(280)) }
         let normalizedNote = (cleanNote?.isEmpty == true) ? nil : cleanNote
-        let targetCollection = role == .favorite ? collectionID : nil
+        let validCollection = (role == .favorite && collectionID.map { id in collections.contains { $0.id == id } } == true)
+            ? collectionID : nil
         let updated = pins.filter {
             $0.role != role || (role == .favorite && $0.reference != reference)
         }
@@ -191,19 +383,21 @@ final class LocalLibrary {
             name: cleanName,
             role: role,
             note: normalizedNote,
-            collectionID: targetCollection,
+            collectionID: validCollection,
             coordinate: coordinate ?? reference.coordinateHint,
             createdAt: Date(),
             provider: provider
         )
-        persistPins([pin] + updated)
+        _ = persistStore(pins: [pin] + updated, collections: collections)
     }
 
     func updatePin(_ pin: SavedPin, name: String, note: String?, role: SavedPinRole, collectionID: UUID?) {
+        guard !healthState.isWriteProtected else { return }
         let cleanName = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
         let cleanNote = note.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(280)) }
         let normalizedNote = (cleanNote?.isEmpty == true) ? nil : cleanNote
-        let targetCollection = role == .favorite ? collectionID : nil
+        let validCollection = (role == .favorite && collectionID.map { id in collections.contains { $0.id == id } } == true)
+            ? collectionID : nil
 
         let updated = pins.compactMap { existing -> SavedPin? in
             if existing.id == pin.id {
@@ -213,7 +407,7 @@ final class LocalLibrary {
                     name: cleanName,
                     role: role,
                     note: normalizedNote,
-                    collectionID: targetCollection,
+                    collectionID: validCollection,
                     coordinate: existing.coordinate,
                     createdAt: existing.createdAt,
                     provider: existing.provider
@@ -224,7 +418,7 @@ final class LocalLibrary {
             }
             return existing
         }
-        persistPins(updated)
+        _ = persistStore(pins: updated, collections: collections)
     }
 
     func movePin(_ pin: SavedPin, toCollectionID collectionID: UUID?) {
@@ -232,7 +426,8 @@ final class LocalLibrary {
     }
 
     func remove(_ pin: SavedPin) {
-        persistPins(pins.filter { $0.id != pin.id })
+        guard !healthState.isWriteProtected else { return }
+        _ = persistStore(pins: pins.filter { $0.id != pin.id }, collections: collections)
     }
 
     @discardableResult
@@ -249,27 +444,31 @@ final class LocalLibrary {
             colorHex: colorHex,
             isVisibleOnMap: isVisibleOnMap
         )
-        persistCollections(collections + [collection])
+        guard !healthState.isWriteProtected else { return collection }
+        _ = persistStore(pins: pins, collections: collections + [collection])
         return collection
     }
 
     func updateCollection(_ collection: SavedCollection) {
+        guard !healthState.isWriteProtected else { return }
         let updated = collections.map { $0.id == collection.id ? collection : $0 }
-        persistCollections(updated)
+        _ = persistStore(pins: pins, collections: updated)
     }
 
     func toggleCollectionOnMap(_ collectionID: UUID) {
+        guard !healthState.isWriteProtected else { return }
         let updated = collections.map { item -> SavedCollection in
             guard item.id == collectionID else { return item }
             var copy = item
             copy.isVisibleOnMap.toggle()
             return copy
         }
-        persistCollections(updated)
+        _ = persistStore(pins: pins, collections: updated)
     }
 
     func deleteCollection(_ collection: SavedCollection) {
-        persistCollections(collections.filter { $0.id != collection.id })
+        guard !healthState.isWriteProtected else { return }
+        let nextCollections = collections.filter { $0.id != collection.id }
         let updatedPins = pins.map { pin -> SavedPin in
             guard pin.collectionID == collection.id else { return pin }
             return SavedPin(
@@ -284,7 +483,7 @@ final class LocalLibrary {
                 provider: pin.provider
             )
         }
-        persistPins(updatedPins)
+        _ = persistStore(pins: updatedPins, collections: nextCollections)
     }
 
     func collection(for id: UUID?) -> SavedCollection? {
@@ -304,91 +503,189 @@ final class LocalLibrary {
         }
     }
 
-    func exportArchiveData() throws -> Data {
-        let archive = SavedLibraryArchive(
-            version: 1,
-            exportedAt: Date(),
-            collections: collections,
-            pins: pins
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(archive)
-    }
+    // MARK: - Backups & Recovery
 
     @discardableResult
-    func importArchiveData(_ data: Data) throws -> (collectionsAdded: Int, pinsAdded: Int) {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let archive = try decoder.decode(SavedLibraryArchive.self, from: data)
-
-        var nextCollections = collections
-        var existingCollectionIDs = Set(collections.map(\.id))
-        var collectionsAdded = 0
-        for item in archive.collections where !existingCollectionIDs.contains(item.id) {
-            nextCollections.append(item)
-            existingCollectionIDs.insert(item.id)
-            collectionsAdded += 1
-        }
-        if collectionsAdded > 0 {
-            persistCollections(nextCollections)
-        }
-
-        var nextPins = pins
-        var pinsAdded = 0
-        for imported in archive.pins {
-            let exists = nextPins.contains { $0.reference == imported.reference && $0.role == imported.role }
-            guard !exists else { continue }
-            let validCollection = imported.collectionID.flatMap { existingCollectionIDs.contains($0) ? $0 : nil }
-            let pin = SavedPin(
-                id: UUID(),
-                reference: imported.reference,
-                name: imported.name,
-                role: imported.role,
-                note: imported.note,
-                collectionID: validCollection,
-                coordinate: imported.coordinate,
-                createdAt: imported.createdAt ?? Date(),
-                provider: imported.provider
-            )
-            nextPins.append(pin)
-            pinsAdded += 1
-        }
-        if pinsAdded > 0 {
-            persistPins(nextPins)
-        }
-        return (collectionsAdded, pinsAdded)
+    func createSafetyBackup(reason: BackupReason) -> BackupSnapshotMetadata? {
+        let encoder = Self.makeEncoder()
+        let envelope = VersionedStorageEnvelope(
+            schemaVersion: LocalLibrarySchema.currentVersion,
+            savedAt: Date(),
+            payload: LocalLibraryPayload(pins: pins, collections: collections)
+        )
+        guard let data = try? encoder.encode(envelope) else { return nil }
+        let meta = PersistenceBackupStore.saveBackup(
+            rawPayload: data,
+            reason: reason,
+            schemaVersion: LocalLibrarySchema.currentVersion,
+            itemCount: pins.count,
+            collectionCount: collections.count,
+            namespace: LocalLibrarySchema.backupNamespace,
+            defaults: defaults
+        )
+        refreshBackupList()
+        return meta
     }
+
+    func restoreBackup(id: UUID) throws {
+        guard let rawData = PersistenceBackupStore.loadBackupPayload(
+            id: id,
+            namespace: LocalLibrarySchema.backupNamespace,
+            defaults: defaults
+        ) else {
+            throw LocalLibraryBackupError.backupNotFound
+        }
+
+        let decoder = Self.makeDecoder()
+        if let probe = try? decoder.decode(SchemaVersionProbe.self, from: rawData),
+           probe.schemaVersion > LocalLibrarySchema.currentVersion {
+            throw LocalLibraryBackupError.unsupportedFutureSchema(probe.schemaVersion)
+        }
+
+        let restored: LocalLibraryPayload
+        if let envelope = try? decoder.decode(VersionedStorageEnvelope<LocalLibraryPayload>.self, from: rawData) {
+            restored = envelope.payload
+        } else if let legacy = try? JSONDecoder().decode(LocalLibraryPayload.self, from: rawData) {
+            restored = legacy
+        } else {
+            throw LocalLibraryBackupError.corruptedBackup
+        }
+
+        let sanitized = Self.sanitizeConsistency(pins: restored.pins, collections: restored.collections)
+        healthState = .healthy
+        _ = persistStore(pins: sanitized.pins, collections: sanitized.collections)
+        refreshBackupList()
+    }
+
+    /// Explicitly clears corrupted/unrecoverable active storage while keeping quarantine backup intact.
+    func acknowledgeAndResetCorruptedStorage() {
+        healthState = .healthy
+        _ = persistStore(pins: [], collections: [])
+        refreshBackupList()
+    }
+
+    func refreshBackupList() {
+        backups = PersistenceBackupStore.listBackups(namespace: LocalLibrarySchema.backupNamespace, defaults: defaults)
+    }
+
+    // MARK: - Search History
 
     func record(_ query: String) {
         let value = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
         guard !value.isEmpty else { return }
         let rest = history.filter { $0.compare(value, options: [.caseInsensitive, .diacriticInsensitive]) != .orderedSame }
         history = [value] + rest.prefix(11)
-        defaults.set(history, forKey: Self.historyKey)
+        defaults.set(history, forKey: LocalLibrarySchema.historyKey)
     }
 
     func clearHistory() {
         history = []
-        defaults.removeObject(forKey: Self.historyKey)
+        defaults.removeObject(forKey: LocalLibrarySchema.historyKey)
     }
 
-    private func persistPins(_ updated: [SavedPin]) {
+    // MARK: - Atomic Persistence
+
+    @discardableResult
+    func commitValidatedPayload(pins nextPins: [SavedPin], collections nextCollections: [SavedCollection]) -> Bool {
+        let sanitized = Self.sanitizeConsistency(pins: nextPins, collections: nextCollections)
+        return persistStore(pins: sanitized.pins, collections: sanitized.collections)
+    }
+
+    @discardableResult
+    private func persistStore(pins nextPins: [SavedPin], collections nextCollections: [SavedCollection]) -> Bool {
+        guard !healthState.isWriteProtected else { return false }
+        let encoder = Self.makeEncoder()
+        let envelope = VersionedStorageEnvelope(
+            schemaVersion: LocalLibrarySchema.currentVersion,
+            savedAt: Date(),
+            payload: LocalLibraryPayload(pins: nextPins, collections: nextCollections)
+        )
         do {
-            defaults.set(try JSONEncoder().encode(updated), forKey: Self.pinsKey)
-            pins = updated
+            let encoded = try encoder.encode(envelope)
+            defaults.set(encoded, forKey: LocalLibrarySchema.storeKey)
+            pins = nextPins
+            collections = nextCollections
+            return true
         } catch {
-            Diagnostics.persistence.error("Unable to encode the local pin library")
+            Diagnostics.persistence.error("Unable to encode the local library store")
+            return false
         }
     }
 
-    private func persistCollections(_ updated: [SavedCollection]) {
-        do {
-            defaults.set(try JSONEncoder().encode(updated), forKey: Self.collectionsKey)
-            collections = updated
-        } catch {
-            Diagnostics.persistence.error("Unable to encode the local collections library")
+    static func sanitizeConsistency(pins: [SavedPin], collections: [SavedCollection]) -> LocalLibraryPayload {
+        var seenCollectionIDs = Set<UUID>()
+        let uniqueCollections = collections.filter { seenCollectionIDs.insert($0.id).inserted }
+        var seenPinIDs = Set<UUID>()
+        var hasHome = false
+        var hasWork = false
+        var cleanedPins: [SavedPin] = []
+        cleanedPins.reserveCapacity(pins.count)
+
+        for pin in pins {
+            guard pin.reference.isValid, seenPinIDs.insert(pin.id).inserted else { continue }
+            if pin.role == .home {
+                if hasHome { continue }
+                hasHome = true
+            } else if pin.role == .work {
+                if hasWork { continue }
+                hasWork = true
+            }
+            let validCollectionID: UUID? = if pin.role == .favorite, let cid = pin.collectionID, seenCollectionIDs.contains(cid) {
+                cid
+            } else {
+                nil
+            }
+            cleanedPins.append(SavedPin(
+                id: pin.id,
+                reference: pin.reference,
+                name: pin.name,
+                role: pin.role,
+                note: pin.note,
+                collectionID: validCollectionID,
+                coordinate: pin.coordinate,
+                createdAt: pin.createdAt,
+                provider: pin.provider
+            ))
         }
+        return LocalLibraryPayload(pins: cleanedPins, collections: uniqueCollections)
+    }
+
+    private static func attemptPartialEnvelopeRecovery(
+        from data: Data,
+        decoder: JSONDecoder
+    ) -> (pins: [SavedPin], collections: [SavedCollection], droppedCount: Int)? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let payloadObj = root["payload"] as? [String: Any] else { return nil }
+        let rawPins = payloadObj["pins"] as? [Any] ?? []
+        let rawCollections = payloadObj["collections"] as? [Any] ?? []
+        let pinResult = LossyArrayDecoder.decodeArray(SavedPin.self, from: rawPins, decoder: decoder)
+        let colResult = LossyArrayDecoder.decodeArray(SavedCollection.self, from: rawCollections, decoder: decoder)
+        let totalRecovered = pinResult.valid.count + colResult.valid.count
+        guard totalRecovered > 0 else { return nil }
+        return (pinResult.valid, colResult.valid, pinResult.droppedCount + colResult.droppedCount)
+    }
+
+    private static func makeLegacyBackupBlob(pinsData: Data?, collectionsData: Data?) -> Data? {
+        var obj: [String: Any] = [:]
+        if let pinsData, let parsed = try? JSONSerialization.jsonObject(with: pinsData) {
+            obj["pins"] = parsed
+        }
+        if let collectionsData, let parsed = try? JSONSerialization.jsonObject(with: collectionsData) {
+            obj["collections"] = parsed
+        }
+        guard !obj.isEmpty, JSONSerialization.isValidJSONObject(obj) else { return pinsData ?? collectionsData }
+        return try? JSONSerialization.data(withJSONObject: obj)
+    }
+
+    static func makeEncoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    static func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
     }
 }

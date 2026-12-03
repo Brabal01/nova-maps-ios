@@ -34,12 +34,16 @@ struct SavedPlacesSheet: View {
         case newCollection
         case editCollection(SavedCollection)
         case editPin(SavedPin)
+        case importPreview(Data, LibraryImportPreview)
+        case backups
 
         var id: String {
             switch self {
             case .newCollection: "newCollection"
             case let .editCollection(c): "editCollection-\(c.id.uuidString)"
             case let .editPin(p): "editPin-\(p.id.uuidString)"
+            case let .importPreview(_, preview): "importPreview-\(preview.id.uuidString)"
+            case .backups: "backups"
             }
         }
     }
@@ -58,6 +62,7 @@ struct SavedPlacesSheet: View {
     @State private var isExporting = false
     @State private var isImporting = false
     @State private var transferAlertMessage: String?
+    @State private var confirmingStorageReset = false
 
     private var homePin: SavedPin? { library.pins.first { $0.role == .home } }
     private var workPin: SavedPin? { library.pins.first { $0.role == .work } }
@@ -102,6 +107,10 @@ struct SavedPlacesSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
+                if library.healthState != .healthy {
+                    recoveryBanner
+                        .padding(.horizontal, NovaLayout.gutter)
+                }
                 headerControls
                 if displayMode == .map && filter != .history {
                     mapPreview
@@ -179,6 +188,13 @@ struct SavedPlacesSheet: View {
                             } label: {
                                 Label("Import saved places", systemImage: "square.and.arrow.down")
                             }
+                            if !library.backups.isEmpty {
+                                Button {
+                                    activeSheet = .backups
+                                } label: {
+                                    Label("Restore from backup", systemImage: "clock.arrow.circlepath")
+                                }
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -199,6 +215,14 @@ struct SavedPlacesSheet: View {
                     CollectionEditorSheet(library: library, existing: collection)
                 case let .editPin(pin):
                     PinEditorSheet(library: library, pin: pin)
+                case let .importPreview(rawData, preview):
+                    ImportPreviewSheet(library: library, rawData: rawData, initialPreview: preview) { summary in
+                        transferAlertMessage = summary
+                    }
+                case .backups:
+                    BackupsSheet(library: library) { message in
+                        transferAlertMessage = message
+                    }
                 }
             }
             .fileExporter(isPresented: $isExporting, document: exportDocument, contentType: .json,
@@ -214,8 +238,10 @@ struct SavedPlacesSheet: View {
                     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
                     do {
                         let data = try Data(contentsOf: url)
-                        let summary = try library.importArchiveData(data)
-                        transferAlertMessage = String(localized: "Imported \(summary.pinsAdded) places and \(summary.collectionsAdded) collections.")
+                        let preview = try library.previewImport(data, mode: .merge)
+                        activeSheet = .importPreview(data, preview)
+                    } catch let error as LibraryImportError {
+                        transferAlertMessage = Self.localizedImportError(error)
                     } catch {
                         transferAlertMessage = String(localized: "Unable to import saved places.")
                     }
@@ -229,9 +255,91 @@ struct SavedPlacesSheet: View {
             } message: {
                 if let msg = transferAlertMessage { Text(msg) }
             }
+            .alert("Reset corrupted storage?", isPresented: $confirmingStorageReset) {
+                Button("Cancel", role: .cancel) {}
+                Button("Reset", role: .destructive) {
+                    library.acknowledgeAndResetCorruptedStorage()
+                }
+            } message: {
+                Text("A backup copy of your original raw data remains safely preserved. Active saved places will start fresh.")
+            }
         }
         .presentationDetents([.medium, .large])
         .tint(NovaPalette.accent)
+    }
+
+    private var recoveryBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: library.healthState.isWriteProtected ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
+                    .foregroundStyle(library.healthState.isWriteProtected ? NovaPalette.critical : NovaPalette.warning)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(recoveryBannerTitle)
+                        .font(.subheadline.weight(.bold))
+                    Text(recoveryBannerMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 8) {
+                if !library.backups.isEmpty {
+                    Button("Restore from backup") {
+                        activeSheet = .backups
+                    }
+                    .font(.caption.weight(.bold))
+                    .buttonStyle(.borderedProminent)
+                }
+                if case .writeProtectedCorrupted = library.healthState {
+                    Button("Reset storage", role: .destructive) {
+                        confirmingStorageReset = true
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .novaGlassCard(radius: 16)
+    }
+
+    private var recoveryBannerTitle: LocalizedStringKey {
+        switch library.healthState {
+        case .healthy: ""
+        case .recoveredPartial: "Partial recovery completed"
+        case .writeProtectedCorrupted: "Saved data protected"
+        case .writeProtectedFutureSchema: "Newer data format detected"
+        }
+    }
+
+    private var recoveryBannerMessage: LocalizedStringKey {
+        switch library.healthState {
+        case .healthy:
+            ""
+        case let .recoveredPartial(_, dropped, _):
+            "Recovered valid places and kept a backup of the original data (\(dropped) unreadable)."
+        case .writeProtectedCorrupted:
+            "Original data could not be read and is write-protected to prevent data loss."
+        case .writeProtectedFutureSchema:
+            "Your saved places were created by a newer version of Nova Maps and are write-protected."
+        }
+    }
+
+    private static func localizedImportError(_ error: LibraryImportError) -> String {
+        switch error {
+        case .archiveTooLarge:
+            return String(localized: "The archive exceeds the 5 MB safety limit.")
+        case .unsupportedSchemaVersion:
+            return String(localized: "This archive uses an unsupported schema version.")
+        case .tooManyItems:
+            return String(localized: "The archive exceeds the maximum item limit.")
+        case .invalidCoordinates:
+            return String(localized: "The archive contains invalid geographic coordinates.")
+        case .writeProtectedLibrary:
+            return String(localized: "Saved places are write-protected until restored or reset.")
+        case .invalidJSON, .noValidItems, .corruptedItemsRequireConfirmation, .encodingFailed:
+            return String(localized: "Unable to import saved places.")
+        }
     }
 
     private var headerControls: some View {
@@ -786,5 +894,154 @@ struct SavedLibraryDocument: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+@MainActor
+private struct ImportPreviewSheet: View {
+    let library: LocalLibrary
+    let rawData: Data
+    let initialPreview: LibraryImportPreview
+    let onCompleted: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var mode: LibraryImportMode = .merge
+    @State private var preview: LibraryImportPreview
+    @State private var allowCorruptedPartial = false
+    @State private var confirmingReplace = false
+
+    init(library: LocalLibrary, rawData: Data, initialPreview: LibraryImportPreview, onCompleted: @escaping (String) -> Void) {
+        self.library = library
+        self.rawData = rawData
+        self.initialPreview = initialPreview
+        self.onCompleted = onCompleted
+        _preview = State(initialValue: initialPreview)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Import mode") {
+                    Picker("Mode", selection: $mode) {
+                        Text("Merge").tag(LibraryImportMode.merge)
+                        Text("Replace all").tag(LibraryImportMode.replace)
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: mode) { _, newMode in
+                        if let updated = try? library.previewImport(rawData, mode: newMode) {
+                            preview = updated
+                        }
+                    }
+                    Text("An automatic backup of your current library is created before importing.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Preview") {
+                    LabeledContent("New places", value: "\(preview.newPinCount)")
+                    LabeledContent("New collections", value: "\(preview.newCollectionCount)")
+                    LabeledContent("Duplicates skipped", value: "\(preview.duplicatePinCount + preview.duplicateCollectionCount)")
+                    if preview.invalidItemCount > 0 {
+                        LabeledContent("Invalid items", value: "\(preview.invalidItemCount)")
+                            .foregroundStyle(NovaPalette.critical)
+                    }
+                }
+
+                if preview.invalidItemCount > 0 {
+                    Section("Corrupted items") {
+                        Toggle("Import valid items only", isOn: $allowCorruptedPartial)
+                        Text("Some entries in this archive are invalid and will be skipped.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Import preview")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Import") {
+                        if mode == .replace {
+                            confirmingReplace = true
+                        } else {
+                            performCommit()
+                        }
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(preview.invalidItemCount > 0 && !allowCorruptedPartial)
+                }
+            }
+            .alert("Replace all saved places?", isPresented: $confirmingReplace) {
+                Button("Cancel", role: .cancel) {}
+                Button("Replace all", role: .destructive) {
+                    performCommit()
+                }
+            } message: {
+                Text("Existing saved places will be replaced. An automatic backup is created first so you can restore anytime.")
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func performCommit() {
+        do {
+            let summary = try library.commitImport(preview, mode: mode, allowPartialCorruptedItems: allowCorruptedPartial)
+            onCompleted(String(localized: "Imported \(summary.pinsAdded) places and \(summary.collectionsAdded) collections."))
+        } catch {
+            onCompleted(String(localized: "Unable to import saved places."))
+        }
+        dismiss()
+    }
+}
+
+@MainActor
+private struct BackupsSheet: View {
+    let library: LocalLibrary
+    let onResult: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if library.backups.isEmpty {
+                    ContentUnavailableView("No backups available", systemImage: "clock.arrow.circlepath")
+                } else {
+                    ForEach(library.backups) { backup in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(backup.createdAt.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.subheadline.weight(.semibold))
+                                Text("\(backup.itemCount) places · \(backup.reason.rawValue)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Restore") {
+                                do {
+                                    try library.restoreBackup(id: backup.id)
+                                    onResult(String(localized: "Backup restored."))
+                                } catch {
+                                    onResult(String(localized: "Unable to restore backup."))
+                                }
+                                dismiss()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Restore from backup")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
