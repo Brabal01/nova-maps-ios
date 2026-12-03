@@ -91,16 +91,35 @@ struct ExplorerView: View {
             Text("Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.")
         }
         .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
-        .onChange(of: routes.session.selected?.id) { routes.refreshTraffic(settings: settings) }
-        .onChange(of: routes.session.alternatives.count) { routes.refreshTraffic(settings: settings) }
-        .onChange(of: settings.integrateTrafficIntoRoute) { routes.refreshTraffic(settings: settings) }
+        .onChange(of: routes.session.alternatives.map(\.id)) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
+        .onChange(of: settings.integrateTrafficIntoRoute) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
+        .onChange(of: routes.selectedTrafficSnapshot) { recordPlannerTraffic() }
+        .onChange(of: settings.appleNativeTrafficFallback) { recordPlannerTraffic() }
+        .task(id: routes.trafficExpiry) {
+            guard let expiry = routes.trafficExpiry else { return }
+            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) } catch { return }
+            guard !Task.isCancelled else { return }
+            routes.expireTraffic()
+            recordPlannerTraffic()
+        }
         .onChange(of: scenePhase) { _, value in
             navigation.setForeground(value != .background)
             location.setHeadingActive(!navigation.visible && value == .active)
         }
         .onChange(of: navigation.visible, initial: true) { _, active in
             location.setHeadingActive(!active && scenePhase == .active)
+            if active {
+                routes.pauseTraffic()
+            } else if routes.isOpen {
+                routes.refreshTraffic(settings: settings)
+            }
         }
+    }
+
+    private func recordPlannerTraffic() {
+        guard !navigation.visible, settings.integrateTrafficIntoRoute else { return }
+        navigation.log.recordTraffic(routes.selectedTrafficSnapshot,
+                                     showsAppleFallback: routes.trafficState(settings: settings) == .appleCorridorFallback)
     }
 
     private var explorer: some View {
@@ -157,6 +176,9 @@ struct ExplorerView: View {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             statusBanners
+                            if let availability = routes.trafficAvailability(settings: settings) {
+                                TrafficCoverageLabel(availability: availability)
+                            }
                             if let attribution = routes.trafficAttribution(settings: settings) {
                                 TrafficAttributionLabel(attribution: attribution)
                             }
@@ -275,7 +297,8 @@ struct ExplorerView: View {
             switch sheet {
             case .settings:
                 SettingsView(settings: settings, library: library, routes: routes.session.library,
-                             navigation: navigation.settings, road: navigation.road, log: navigation.log, onSimulation: prepareSimulation)
+                             navigation: navigation.settings, road: navigation.road, log: navigation.log,
+                             search: search, onSimulation: prepareSimulation)
             case .layers:
                 LayersView(settings: settings, navigation: navigation.settings)
             case .savedPlaces:

@@ -70,9 +70,9 @@ enum TrafficRenderState: String, Equatable, Encodable, Sendable {
     case noData
 
     static func resolve(integrated: Bool, appleFallback: Bool, provider: RoutingProviderKind,
-                        snapshot: RouteTrafficSnapshot?) -> Self {
+                        snapshot: RouteTrafficSnapshot?, now: Date = Date()) -> Self {
         guard integrated else { return .disabled }
-        if snapshot?.hasStructuredSegments == true { return .segmentedActive }
+        if snapshot?.hasMeasuredCongestion(at: now) == true { return .segmentedActive }
         if appleFallback && provider == .apple { return .appleCorridorFallback }
         return .noData
     }
@@ -155,6 +155,23 @@ struct TrafficIncident: Equatable, Identifiable, Sendable {
 struct RouteTrafficSnapshot: Equatable, Sendable {
     static let defaultLifetime: TimeInterval = 300
 
+    enum Unavailability: String, Equatable, Encodable, Sendable {
+        case appleMapOnly, noAdapter, providerFailure, noMatchingFlow
+    }
+
+    enum Availability: String, Equatable, Encodable, Sendable {
+        case unavailable, stale, partial, available
+
+        var title: String {
+            switch self {
+            case .unavailable: String(localized: "Route traffic unavailable")
+            case .stale: String(localized: "Route traffic out of date")
+            case .partial: String(localized: "Partial route traffic coverage")
+            case .available: String(localized: "Route traffic available")
+            }
+        }
+    }
+
     let routeID: UUID
     let segments: [TrafficSegment]
     let incidents: [TrafficIncident]
@@ -167,6 +184,10 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
     let providerDisplayName: String
     let regionCode: String?
     let expiresAt: Date
+    let observedAt: Date?
+    let coverageFraction: Double?
+    let receivedObservations: Int
+    let unavailability: Unavailability?
 
     init(
         routeID: UUID,
@@ -180,7 +201,11 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
         providerID: String = "apple-native",
         providerDisplayName: String = "Apple MapKit",
         regionCode: String? = nil,
-        expiresAt: Date? = nil
+        expiresAt: Date? = nil,
+        observedAt: Date? = nil,
+        coverageFraction: Double? = nil,
+        receivedObservations: Int = 0,
+        unavailability: Unavailability? = nil
     ) {
         self.routeID = routeID
         self.segments = segments
@@ -194,10 +219,38 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
         self.providerDisplayName = providerDisplayName
         self.regionCode = regionCode
         self.expiresAt = expiresAt ?? timestamp.addingTimeInterval(Self.defaultLifetime)
+        self.observedAt = observedAt
+        self.coverageFraction = coverageFraction
+        self.receivedObservations = receivedObservations
+        self.unavailability = unavailability
     }
 
-    var hasStructuredSegments: Bool {
-        guard !isStale() else { return false }
+    func availability(at now: Date = Date()) -> Availability {
+        guard source == .structuredFeed || source == .debugSimulation else { return .unavailable }
+        if isStale(at: now) { return .stale }
+        if segments.isEmpty { return .unavailable }
+        return coverage == .full ? .available : .partial
+    }
+
+    static func accepting(_ candidate: Self?, keeping current: Self?, routeID: UUID, now: Date = Date()) -> Self? {
+        let baseline = current?.routeID == routeID ? current : nil
+        guard let candidate, candidate.routeID == routeID else { return baseline }
+        if let baseline, baseline.source == .structuredFeed {
+            if candidate.source == .none { return baseline }
+            if !baseline.isStale(at: now), !baseline.segments.isEmpty, candidate.source == .structuredFeed,
+               candidate.segments.isEmpty { return baseline }
+            if candidate.providerID == baseline.providerID,
+               let older = candidate.observedAt, let newest = baseline.observedAt, older < newest {
+                return baseline
+            }
+        }
+        return candidate
+    }
+
+    var hasStructuredSegments: Bool { hasMeasuredCongestion(at: Date()) }
+
+    func hasMeasuredCongestion(at now: Date) -> Bool {
+        guard !isStale(at: now) else { return false }
         return segments.contains {
             $0.isMeasured && ($0.source == .structuredFeed || $0.source == .debugSimulation) &&
                 $0.severity.isCongested && $0.endOffsetMeters > $0.startOffsetMeters
@@ -205,7 +258,7 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
     }
 
     func isStale(at now: Date = Date()) -> Bool {
-        now > expiresAt
+        now >= expiresAt
     }
 
     /// Compares visual and routing content while ignoring `timestamp` / `expiresAt` so identical data
@@ -213,6 +266,7 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
     func hasEquivalentVisualContent(to other: RouteTrafficSnapshot?) -> Bool {
         guard let other else { return false }
         guard routeID == other.routeID,
+              availability() == other.availability(),
               source == other.source,
               coverage == other.coverage,
               providerID == other.providerID,
@@ -233,7 +287,7 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
 
     func attribution(showSegments: Bool, showIncidents: Bool, showDelay: Bool) -> String? {
         guard !isStale(),
-              (showSegments && hasStructuredSegments) ||
+              (showSegments && !segments.isEmpty) ||
                 (showIncidents && !incidents.isEmpty) || (showDelay && formattedDelay != nil) else { return nil }
         switch source {
         case .structuredFeed: return providerDisplayName
@@ -276,8 +330,8 @@ struct DefaultRouteTrafficProvider: RouteTrafficProvider {
         advisories: [String] = [],
         timestamp: Date = Date()
     ) -> RouteTrafficSnapshot {
-        let polyline = route.legs.flatMap(\.option.geometry)
-        let totalMeters = max(route.distance, TrafficRouteSlicer.polylineLength(polyline))
+        let legs = route.legs.map(\.option.geometry)
+        let totalMeters = legs.reduce(0) { $0 + TrafficRouteSlicer.polylineLength($1) }
         guard totalMeters >= 120 else {
             return RouteTrafficSnapshot(
                 routeID: route.id,
@@ -332,7 +386,7 @@ struct DefaultRouteTrafficProvider: RouteTrafficProvider {
         ]
 
         var incidents: [TrafficIncident] = []
-        if let anchor = TrafficRouteSlicer.point(atOffsetMeters: (heavyStart + heavyEnd) * 0.5, along: polyline) {
+        if let anchor = TrafficRouteSlicer.point(atOffsetMeters: (heavyStart + heavyEnd) * 0.5, alongLegs: legs) {
             incidents.append(
                 TrafficIncident(
                     id: "debug-incident-\(route.id.uuidString)",
@@ -374,6 +428,16 @@ enum TrafficRouteSlicer {
             total += clean[index - 1].distance(to: clean[index])
         }
         return total
+    }
+
+    static func point(atOffsetMeters offset: Double, alongLegs legs: [[GeoPoint]]) -> GeoPoint? {
+        var remaining = offset
+        for leg in legs {
+            let length = polylineLength(leg)
+            if remaining <= length { return point(atOffsetMeters: remaining, along: leg) }
+            remaining -= length
+        }
+        return legs.last?.last
     }
 
     static func point(atOffsetMeters offset: Double, along polyline: [GeoPoint]) -> GeoPoint? {

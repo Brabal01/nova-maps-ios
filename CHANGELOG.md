@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.5 build 16 — V6.3.2 Recovery
+
+- Added a one-time Road Intelligence choice before the first drive. Fixed backward traversal, protected STOP applicability and kept unchanged road-object annotations on the map across updates.
+- Added topology-based roundabout exit verification for eligible independent routes. The planner, navigation preview and voice share the resolved ordinal.
+- Kept fresh route-traffic snapshots through refresh errors and painted the same route legs in planning and guidance. Added measured coverage, expiry and provider diagnostics to Release.
+- Verified Google Places access boundaries and Czech flow sample formats. Google Places and a new Czech live flow feed remain unavailable in this build. See [recovery findings and physical acceptance](docs/V6_3_2_RECOVERY.md).
+
 ## 1.5.4 build 15 — V6.3.1 Navigation Polish
 
 - Fixed inflected Czech and additional international roundabout instructions. Planning and guidance use the canonical resolved maneuver. The icon shows a known exit number in the ring and uses a geometry-derived angle.

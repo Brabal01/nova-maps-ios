@@ -8,6 +8,7 @@ struct SettingsView: View {
     let navigation: NavigationSettings
     let road: NavigationRoadIntelligence
     let log: NavigationEventLog
+    let search: SearchEngine
     let onSimulation: (RouteMode) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var preferredProvider: RoutingProviderKind = RoutingSettingsStore.preferredProvider()
@@ -171,7 +172,7 @@ struct SettingsView: View {
                     sectionGroup("Advanced") {
                         NavigationLink {
                             NavigationDiagnosticsView(log: log, settings: settings, navigation: navigation, road: road,
-                                                      onSimulation: onSimulation)
+                                                      search: search, onSimulation: onSimulation)
                         } label: {
                             dashboardRow("Diagnostics", icon: "testtube.2", tint: .secondary, value: nil)
                         }

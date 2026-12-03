@@ -65,36 +65,61 @@ enum TrafficSegmentMatcher {
     static let maxHeadingDeltaDegrees: Double = 45.0
     static let minimumConfidence: Double = 0.60
 
+    struct Result {
+        var segments: [TrafficSegment] = []
+        var incidents: [TrafficIncident] = []
+        var observedAt: Date?
+        var expiresAt: Date?
+    }
+
+    private struct Edge {
+        let start: GeoPoint
+        let end: GeoPoint
+        let offset: Double
+        let length: Double
+        let bearing: Double
+        let leg: Int
+    }
+
     static func match(
         observations: [RawExternalTrafficObservation],
         onto polyline: [GeoPoint],
         routeStructureAtOffset: ((Double) -> RoadStructure?)? = nil,
         now: Date = Date()
-    ) -> (segments: [TrafficSegment], incidents: [TrafficIncident]) {
-        guard polyline.count >= 2, !observations.isEmpty else { return ([], []) }
+    ) -> Result {
+        match(observations: observations, ontoLegs: [polyline], routeStructureAtOffset: routeStructureAtOffset, now: now)
+    }
 
-        var cumulative: [Double] = [0]
-        var bearings: [Double] = []
-        cumulative.reserveCapacity(polyline.count)
-        bearings.reserveCapacity(polyline.count - 1)
-        for index in 1..<polyline.count {
-            let a = polyline[index - 1]
-            let b = polyline[index]
-            cumulative.append(cumulative[index - 1] + a.distance(to: b))
-            bearings.append(NavigationMath.bearing(a, b))
+    static func match(
+        observations: [RawExternalTrafficObservation],
+        ontoLegs legs: [[GeoPoint]],
+        routeStructureAtOffset: ((Double) -> RoadStructure?)? = nil,
+        now: Date = Date()
+    ) -> Result {
+        var result = Result()
+        guard !observations.isEmpty else { return result }
+
+        var edges: [Edge] = []
+        var totalLength = 0.0
+        for (leg, points) in legs.enumerated() {
+            for (a, b) in zip(points, points.dropFirst()) {
+                let length = a.distance(to: b)
+                guard length >= 0.25 else { continue }
+                edges.append(Edge(start: a, end: b, offset: totalLength, length: length,
+                                  bearing: NavigationMath.bearing(a, b), leg: leg))
+                totalLength += length
+            }
         }
-        let totalLength = cumulative.last ?? 0
-        guard totalLength >= 5 else { return ([], []) }
-
-        var matchedSegments: [TrafficSegment] = []
-        var matchedIncidents: [TrafficIncident] = []
+        guard totalLength >= 5 else { return result }
         var seenIncidentKeys = Set<String>()
 
         for obs in observations {
             // 1. Staleness & confidence guard
-            guard now.timeIntervalSince(obs.updatedAt) <= obs.maxAgeSeconds else { continue }
+            guard obs.maxAgeSeconds.isFinite, obs.maxAgeSeconds > 0 else { continue }
+            let validUntil = obs.updatedAt.addingTimeInterval(obs.maxAgeSeconds)
+            guard now < validUntil, obs.updatedAt <= now.addingTimeInterval(30) else { continue }
             guard obs.confidence >= minimumConfidence else { continue }
-            guard obs.severity.isCongested else { continue }
+            guard obs.severity != .unknown else { continue }
             guard !obs.coordinates.isEmpty else { continue }
 
             // 2. Determine observation bearing (explicit or derived from geometry)
@@ -110,28 +135,20 @@ enum TrafficSegmentMatcher {
             }
 
             // 3. Project observation points onto the route and check lateral distance + direction
-            var projectedOffsets: [Double] = []
-            var rejectedByDirection = false
-            var rejectedByParallelAmbiguity = false
+            var projections: [ProjectionHit] = []
 
             for point in obs.coordinates {
-                guard let proj = project(point, onto: polyline, cumulative: cumulative, bearings: bearings) else { continue }
+                guard let proj = project(point, onto: edges) else { continue }
                 guard proj.lateralDistance <= maxLateralDistanceMeters else { continue }
 
                 if let obsBearing = derivedBearing {
                     let headingDiff = abs(NavigationMath.delta(obsBearing, proj.segmentBearing))
-                    if headingDiff > maxHeadingDeltaDegrees {
-                        rejectedByDirection = true
-                        continue
-                    }
+                    if headingDiff > maxHeadingDeltaDegrees { continue }
                 }
 
                 // Parallel-road / grade-separation check: if a second distinct route segment is also within
                 // tight proximity at a very different offset with similar distance, treat as ambiguous.
-                if proj.isAmbiguousParallel {
-                    rejectedByParallelAmbiguity = true
-                    continue
-                }
+                if proj.isAmbiguousParallel { continue }
 
                 // Grade-separated structure mismatch (e.g., tunnel vs surface road or bridge vs underpass)
                 if let expectedStructure = obs.structureHint,
@@ -140,15 +157,16 @@ enum TrafficSegmentMatcher {
                     continue
                 }
 
-                projectedOffsets.append(proj.offset)
+                projections.append(proj)
             }
 
-            if rejectedByDirection && projectedOffsets.isEmpty { continue }
-            if rejectedByParallelAmbiguity && projectedOffsets.isEmpty { continue }
-            guard let minOff = projectedOffsets.min(), let maxOff = projectedOffsets.max() else { continue }
+            guard let first = projections.min(by: { $0.offset < $1.offset }),
+                  let last = projections.max(by: { $0.offset < $1.offset }),
+                  projections.allSatisfy({ $0.leg == first.leg }) else { continue }
 
-            let startOffset = max(0, minOff)
-            let endOffset = min(totalLength, maxOff)
+            let startOffset = first.offset
+            let endOffset = last.offset
+            let initialCount = result.segments.count + result.incidents.count
 
             // 4. Reject if observation polyline itself is much longer than its matched route span (e.g. crossing road)
             if obs.coordinates.count >= 2 {
@@ -160,8 +178,8 @@ enum TrafficSegmentMatcher {
             }
 
             // A point observation identifies an incident. Painting a span requires measured extent.
-            if obs.isMeasured, endOffset - startOffset >= 10 {
-              matchedSegments.append(
+            if obs.isMeasured, derivedBearing != nil, endOffset - startOffset >= 10 {
+              result.segments.append(
                 TrafficSegment(
                     startOffsetMeters: startOffset,
                     endOffsetMeters: endOffset,
@@ -181,14 +199,13 @@ enum TrafficSegmentMatcher {
               )
             }
 
-            if let title = obs.incidentTitle, !title.isEmpty,
-               let anchor = TrafficRouteSlicer.point(atOffsetMeters: (startOffset + endOffset) * 0.5, along: polyline) {
+            if let title = obs.incidentTitle, !title.isEmpty {
                 let key = "\(obs.providerID)|\(Int((startOffset / 100).rounded()))|\(obs.severity.rawValue)"
                 if seenIncidentKeys.insert(key).inserted {
-                    matchedIncidents.append(
+                    result.incidents.append(
                         TrafficIncident(
                             id: key,
-                            point: anchor,
+                            point: first.point,
                             title: title,
                             severity: obs.isClosure ? .closed : obs.severity,
                             delaySeconds: obs.delaySeconds,
@@ -197,9 +214,13 @@ enum TrafficSegmentMatcher {
                     )
                 }
             }
+            if result.segments.count + result.incidents.count > initialCount {
+                result.observedAt = max(result.observedAt ?? obs.updatedAt, obs.updatedAt)
+                result.expiresAt = min(result.expiresAt ?? validUntil, validUntil)
+            }
         }
 
-        return (matchedSegments, matchedIncidents)
+        return result
     }
 
     private struct ProjectionHit {
@@ -207,26 +228,22 @@ enum TrafficSegmentMatcher {
         let lateralDistance: Double
         let segmentBearing: Double
         let isAmbiguousParallel: Bool
+        let leg: Int
+        let point: GeoPoint
     }
 
-    private static func project(
-        _ point: GeoPoint,
-        onto polyline: [GeoPoint],
-        cumulative: [Double],
-        bearings: [Double]
-    ) -> ProjectionHit? {
+    private static func project(_ point: GeoPoint, onto edges: [Edge]) -> ProjectionHit? {
         var bestDist = Double.infinity
         var bestOffset = 0.0
         var bestBearing = 0.0
         var secondBestDist = Double.infinity
         var secondBestOffset = 0.0
+        var bestLeg = 0
+        var anchor = point
 
-        for index in 0..<(polyline.count - 1) {
-            let a = polyline[index]
-            let b = polyline[index + 1]
-            let proj = NavigationMath.project(point, from: a, to: b)
-            let segLen = cumulative[index + 1] - cumulative[index]
-            let off = cumulative[index] + proj.fraction * segLen
+        for edge in edges {
+            let proj = NavigationMath.project(point, from: edge.start, to: edge.end)
+            let off = edge.offset + proj.fraction * edge.length
 
             if proj.distance < bestDist {
                 if abs(off - bestOffset) > 60 {
@@ -235,7 +252,9 @@ enum TrafficSegmentMatcher {
                 }
                 bestDist = proj.distance
                 bestOffset = off
-                bestBearing = bearings[index]
+                bestBearing = edge.bearing
+                bestLeg = edge.leg
+                anchor = NavigationMath.interpolate(edge.start, edge.end, proj.fraction)
             } else if abs(off - bestOffset) > 60 && proj.distance < secondBestDist {
                 secondBestDist = proj.distance
                 secondBestOffset = off
@@ -250,7 +269,8 @@ enum TrafficSegmentMatcher {
             offset: bestOffset,
             lateralDistance: bestDist,
             segmentBearing: bestBearing,
-            isAmbiguousParallel: ambiguous
+            isAmbiguousParallel: ambiguous,
+            leg: bestLeg, point: anchor
         )
     }
 
@@ -328,7 +348,7 @@ protocol RegionalTrafficAdapter: Sendable {
     var displayName: String { get }
     var requiresUserKey: Bool { get }
     func supports(countries: [String]) -> Bool
-    func fetchObservations(for polyline: [GeoPoint], countries: [String]) async throws -> [RawExternalTrafficObservation]
+    func fetchObservations(for legs: [[GeoPoint]], countries: [String]) async throws -> [RawExternalTrafficObservation]
 }
 
 /// Keyless German federal motorway open-data adapter (Autobahn GmbH des Bundes, DL-DE-BY-2.0).
@@ -348,8 +368,8 @@ struct AutobahnOpenTrafficProvider: RegionalTrafficAdapter {
         countries.contains("DE")
     }
 
-    func fetchObservations(for polyline: [GeoPoint], countries: [String]) async throws -> [RawExternalTrafficObservation] {
-        guard supports(countries: countries), polyline.count >= 2 else { return [] }
+    func fetchObservations(for legs: [[GeoPoint]], countries: [String]) async throws -> [RawExternalTrafficObservation] {
+        guard supports(countries: countries), legs.contains(where: { $0.count >= 2 }) else { return [] }
         // Only query Autobahn endpoints when route is in Germany and has reasonable length
         guard let listURL = URL(string: "https://verkehr.autobahn.de/o/autobahn/") else { return [] }
         var req = URLRequest(url: listURL)
@@ -426,9 +446,9 @@ struct TomTomTrafficProvider: RegionalTrafficAdapter {
         keyProvider() != nil
     }
 
-    func fetchObservations(for polyline: [GeoPoint], countries: [String]) async throws -> [RawExternalTrafficObservation] {
-        guard let apiKey = keyProvider(), !apiKey.isEmpty, polyline.count >= 2 else { return [] }
-        let totalMeters = TrafficRouteSlicer.polylineLength(polyline)
+    func fetchObservations(for legs: [[GeoPoint]], countries: [String]) async throws -> [RawExternalTrafficObservation] {
+        guard let apiKey = keyProvider(), !apiKey.isEmpty else { return [] }
+        let totalMeters = legs.reduce(0) { $0 + TrafficRouteSlicer.polylineLength($1) }
         guard totalMeters >= 100 else { return [] }
 
         // Sample up to 5 evenly spaced points along the route to respect free-tier daily quotas (2,500 req/day).
@@ -439,7 +459,7 @@ struct TomTomTrafficProvider: RegionalTrafficAdapter {
 
         for fraction in sampleFractions {
             try Task.checkCancellation()
-            guard let point = TrafficRouteSlicer.point(atOffsetMeters: totalMeters * fraction, along: polyline) else { continue }
+            guard let point = TrafficRouteSlicer.point(atOffsetMeters: totalMeters * fraction, alongLegs: legs) else { continue }
             guard var components = URLComponents(string: "https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json") else { continue }
             components.queryItems = [
                 URLQueryItem(name: "point", value: "\(point.latitude),\(point.longitude)"),
@@ -466,10 +486,12 @@ struct TomTomTrafficProvider: RegionalTrafficAdapter {
     static func parseFlowSegment(_ data: Data, regionCode: String?, now: Date = Date()) -> RawExternalTrafficObservation? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let flow = root["flowSegmentData"] as? [String: Any] else { return nil }
-        let currentKmh = flow["currentSpeed"] as? Double ?? 0
-        let freeFlowKmh = flow["freeFlowSpeed"] as? Double ?? 0
+        let currentKmh = flow["currentSpeed"] as? Double
+        let freeFlowKmh = flow["freeFlowSpeed"] as? Double
         let confidence = flow["confidence"] as? Double ?? 0
         let roadClosure = flow["roadClosure"] as? Bool ?? false
+        guard roadClosure || (currentKmh.map { $0.isFinite && $0 >= 0 } == true &&
+                              freeFlowKmh.map { $0.isFinite && $0 > 0 } == true) else { return nil }
         let currentTravelTime = flow["currentTravelTime"] as? Double
         let freeFlowTravelTime = flow["freeFlowTravelTime"] as? Double
         let delay: TimeInterval? = if let c = currentTravelTime, let f = freeFlowTravelTime, c > f { c - f } else { nil }
@@ -484,9 +506,10 @@ struct TomTomTrafficProvider: RegionalTrafficAdapter {
         }
         guard !coords.isEmpty else { return nil }
 
-        let currentMps = currentKmh / 3.6
-        let freeFlowMps = freeFlowKmh / 3.6
-        let severity = TrafficSegmentMatcher.severity(currentSpeed: currentMps, freeFlowSpeed: freeFlowMps, isClosure: roadClosure)
+        let currentMps = currentKmh.map { $0 / 3.6 }
+        let freeFlowMps = freeFlowKmh.map { $0 / 3.6 }
+        let severity = TrafficSegmentMatcher.severity(currentSpeed: currentMps ?? 0, freeFlowSpeed: freeFlowMps ?? 0,
+                                                       isClosure: roadClosure)
 
         return RawExternalTrafficObservation(
             providerID: "tomtom-user-key",
@@ -524,6 +547,7 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
     private struct CacheEntry {
         let snapshot: RouteTrafficSnapshot
         let storedAt: Date
+        let requestID: UUID
     }
 
     private struct InFlight {
@@ -580,24 +604,36 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
     func traffic(for route: RouteAlternative, mode: RouteMode) async -> RouteTrafficSnapshot? {
         guard mode == .driving else { return nil }
         let now = clock()
-        if let entry = cache[route.id], now.timeIntervalSince(entry.storedAt) < cacheTTL, !entry.snapshot.isStale(at: now) {
+        if let entry = cache[route.id], now.timeIntervalSince(entry.storedAt) < cacheTTL {
             return entry.snapshot
         }
+        let request: InFlight
         if let existing = inFlight[route.id] {
-            return await existing.task.value
+            request = existing
+        } else {
+            let id = UUID()
+            let task = Task<RouteTrafficSnapshot?, Never> {
+                await self.refresh(route: route, requestID: id, now: now)
+            }
+            request = InFlight(id: id, task: task)
+            inFlight[route.id] = request
         }
 
-        let task = Task<RouteTrafficSnapshot?, Never> {
-            await self.fetchFresh(for: route, now: now)
-        }
-        let id = UUID()
-        inFlight[route.id] = InFlight(id: id, task: task)
-        let result = await task.value
-        guard inFlight[route.id]?.id == id else { return nil }
+        let result = await request.task.value
+        guard !Task.isCancelled, cache[route.id]?.requestID == request.id else { return nil }
+        return result
+    }
+
+    private func refresh(route: RouteAlternative, requestID: UUID, now: Date) async -> RouteTrafficSnapshot? {
+        let candidate = await fetchFresh(for: route, now: now)
+        guard !Task.isCancelled, inFlight[route.id]?.id == requestID else { return nil }
         inFlight.removeValue(forKey: route.id)
+        let result = RouteTrafficSnapshot.accepting(candidate, keeping: cache[route.id]?.snapshot, routeID: route.id, now: clock())
         if let result {
-            if cache.count > 16 { cache.removeAll() }
-            cache[route.id] = CacheEntry(snapshot: result, storedAt: clock())
+            if cache.count >= 16, let oldest = cache.min(by: { $0.value.storedAt < $1.value.storedAt }) {
+                cache.removeValue(forKey: oldest.key)
+            }
+            cache[route.id] = CacheEntry(snapshot: result, storedAt: clock(), requestID: requestID)
         }
         return result
     }
@@ -610,26 +646,39 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
                 routeID: route.id, segments: [], incidents: [], totalDelaySeconds: nil,
                 coverage: isApple ? .mapLayerOnly : .none, source: isApple ? .appleNativeMapLayer : .none,
                 timestamp: now, advisories: advisories, providerID: isApple ? "apple-native" : "none",
-                providerDisplayName: isApple ? "Apple MapKit" : "Unavailable"
+                providerDisplayName: isApple ? "Apple MapKit" : "Unavailable",
+                unavailability: isApple ? .appleMapOnly : .noAdapter
             )
         }
-        let polyline = route.legs.flatMap(\.option.geometry)
+        let legs = route.legs.map(\.option.geometry)
+        let polyline = legs.flatMap { $0 }
         let countries = GlobalRegionEngine.traversedCountries(along: polyline)
         let regionCode = countries.first
+        let length = legs.reduce(0) { $0 + TrafficRouteSlicer.polylineLength($1) }
 
         var allSegments: [TrafficSegment] = []
         var allIncidents: [TrafficIncident] = []
         var activeProviderIDs: [String] = []
         var activeProviderNames: [String] = []
+        var observationsReceived = 0
+        var observedAt: Date?
+        var expiresAt: Date?
+        var unavailability = RouteTrafficSnapshot.Unavailability.noAdapter
 
-        for adapter in adapters {
-            guard adapter.supports(countries: countries) else { continue }
-            if let cooldown = cooldownUntilByProvider[adapter.providerID], now < cooldown { continue }
+        for adapter in adapters where adapter.supports(countries: countries) {
+            if let cooldown = cooldownUntilByProvider[adapter.providerID], clock() < cooldown {
+                if unavailability == .noAdapter { unavailability = .providerFailure }
+                continue
+            }
             do {
-                let observations = try await adapter.fetchObservations(for: polyline, countries: countries)
+                let observations = try await adapter.fetchObservations(for: legs, countries: countries)
                 try Task.checkCancellation()
-                let matched = TrafficSegmentMatcher.match(observations: observations, onto: polyline, now: now)
-                if !matched.segments.isEmpty || !matched.incidents.isEmpty {
+                observationsReceived += observations.count
+                unavailability = .noMatchingFlow
+                let matched = TrafficSegmentMatcher.match(observations: observations, ontoLegs: legs, now: clock())
+                if let time = matched.observedAt, let expiry = matched.expiresAt {
+                    observedAt = max(observedAt ?? time, time)
+                    expiresAt = min(expiresAt ?? expiry, expiry)
                     allSegments.append(contentsOf: matched.segments)
                     allIncidents.append(contentsOf: matched.incidents)
                     activeProviderIDs.append(adapter.providerID)
@@ -637,29 +686,44 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
                 }
             } catch TrafficProviderError.rateLimited(let retryAfter) {
                 let backoff = retryAfter ?? 180
+                if unavailability == .noAdapter { unavailability = .providerFailure }
                 cooldownUntilByProvider[adapter.providerID] = clock().addingTimeInterval(backoff)
             } catch is CancellationError {
                 return nil
             } catch {
+                if unavailability == .noAdapter { unavailability = .providerFailure }
                 cooldownUntilByProvider[adapter.providerID] = clock().addingTimeInterval(60)
             }
         }
 
-        if !allSegments.isEmpty || !allIncidents.isEmpty {
+        let obtainedAt = clock()
+        if let expiresAt, expiresAt > obtainedAt {
+            allSegments.sort { $0.startOffsetMeters < $1.startOffsetMeters }
+            var covered = 0.0
+            var previousEnd = 0.0
+            for segment in allSegments {
+                covered += max(0, segment.endOffsetMeters - max(previousEnd, segment.startOffsetMeters))
+                previousEnd = max(previousEnd, segment.endOffsetMeters)
+            }
+            let coverage: TrafficCoverage = allSegments.isEmpty ? .none : (length - covered < 1 ? .full : .partial)
             let totalDelay = allSegments.compactMap(\.delaySeconds).reduce(0, +)
             return RouteTrafficSnapshot(
                 routeID: route.id,
                 segments: allSegments,
                 incidents: allIncidents,
                 totalDelaySeconds: totalDelay > 0 ? totalDelay : nil,
-                coverage: .partial,
+                coverage: coverage,
                 source: .structuredFeed,
-                timestamp: now,
+                timestamp: obtainedAt,
                 advisories: advisories,
                 providerID: activeProviderIDs.joined(separator: "+"),
                 providerDisplayName: activeProviderNames.joined(separator: " · "),
                 regionCode: regionCode,
-                expiresAt: now.addingTimeInterval(240)
+                expiresAt: expiresAt,
+                observedAt: observedAt,
+                coverageFraction: length > 0 ? min(1, covered / length) : nil,
+                receivedObservations: observationsReceived,
+                unavailability: allSegments.isEmpty ? .noMatchingFlow : nil
             )
         }
 
@@ -670,12 +734,14 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
             totalDelaySeconds: nil,
             coverage: .none,
             source: .none,
-            timestamp: now,
+            timestamp: obtainedAt,
             advisories: advisories,
             providerID: "none",
             providerDisplayName: "Unavailable",
             regionCode: regionCode,
-            expiresAt: now.addingTimeInterval(300)
+            expiresAt: obtainedAt.addingTimeInterval(300),
+            receivedObservations: observationsReceived,
+            unavailability: unavailability
         )
     }
 }

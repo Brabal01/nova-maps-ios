@@ -61,6 +61,8 @@ struct RouteGeometryIndex {
         let segments: Range<Int>
         let maneuvers: [NavigationManeuver]
         let totalTime: TimeInterval
+        let paintStart: Double
+        let paintLength: Double
     }
 
     private struct Cell: Hashable {
@@ -82,12 +84,14 @@ struct RouteGeometryIndex {
         var legs: [Leg] = []
         var grid: [Cell: [Int]] = [:]
         var offset: Double = 0
+        var paintOffset: Double = 0
 
         for leg in route.legs {
             let first = segments.count
             let start = offset
             var rawSegments: [(a: GeoPoint, b: GeoPoint, start: Double, length: Double, bearing: Double)] = []
             var originalIndexToOffset: [Int: Double] = [0: offset]
+            var paintLength = 0.0
 
             for (pointIdx, (a, b)) in zip(leg.option.geometry, leg.option.geometry.dropFirst()).enumerated() {
                 let length = a.distance(to: b)
@@ -95,6 +99,7 @@ struct RouteGeometryIndex {
                     originalIndexToOffset[pointIdx + 1] = offset
                     continue
                 }
+                paintLength += length
                 let count = max(1, Int(ceil(length / 145)))
                 for part in 0..<count {
                     let p = NavigationMath.interpolate(a, b, Double(part) / Double(count))
@@ -148,7 +153,9 @@ struct RouteGeometryIndex {
                 indexOffsets: originalIndexToOffset, routeID: route.id,
                 legIndex: leg.index, finalLeg: legs.count == route.legs.count - 1
             )
-            legs.append(Leg(route: leg, from: start, to: offset, segments: range, maneuvers: maneuvers, totalTime: legDuration))
+            legs.append(Leg(route: leg, from: start, to: offset, segments: range, maneuvers: maneuvers, totalTime: legDuration,
+                            paintStart: paintOffset, paintLength: paintLength))
+            paintOffset += paintLength
         }
 
         guard !legs.isEmpty else { return nil }
@@ -320,6 +327,12 @@ struct RouteGeometryIndex {
             confidence: .topologyVerified
         )
         return verified
+    }
+
+    func paintOffset(at offset: Double) -> Double {
+        guard let leg = legs.first(where: { $0.to >= offset }) ?? legs.last, leg.to > leg.from else { return 0 }
+        let fraction = min(1, max(0, (offset - leg.from) / (leg.to - leg.from)))
+        return leg.paintStart + fraction * leg.paintLength
     }
 
     func position(at offset: Double) -> GeoPoint? {

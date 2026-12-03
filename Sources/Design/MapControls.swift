@@ -53,6 +53,19 @@ struct PanelHandle: View {
     }
 }
 
+struct TrafficCoverageLabel: View {
+    let availability: RouteTrafficSnapshot.Availability
+
+    var body: some View {
+        Label(availability.title, systemImage: availability == .available ? "car.fill" : "info.circle")
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .novaGlassPill()
+            .accessibilityIdentifier("routeTrafficAvailability")
+    }
+}
+
 struct TrafficAttributionLabel: View {
     let attribution: String
 

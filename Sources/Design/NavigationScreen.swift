@@ -39,6 +39,7 @@ struct NavigationScreen: View {
     @State private var cachedFullPaths: [[GeoPoint]] = []
     @State private var traveledID = UUID()
     @State private var activeTraffic: RouteTrafficSnapshot?
+    @State private var trafficDisplayTime = Date()
     @State private var trafficRefreshTask: Task<Void, Never>?
     @State private var topHudHeight: CGFloat = 110
     @State private var bottomBarHeight: CGFloat = 96
@@ -172,8 +173,20 @@ struct NavigationScreen: View {
             startTrafficLoop()
             redraw(force: true)
         }
-        .onChange(of: mapSettings.appleNativeTrafficFallback) { redraw(force: true) }
+        .onChange(of: mapSettings.appleNativeTrafficFallback) {
+            recordActiveTraffic()
+            redraw(force: true)
+        }
         .onChange(of: mapSettings.showTrafficIncidents) { redraw(force: true) }
+        .onChange(of: mapSettings.showTrafficDelays) { redraw(force: true) }
+        .task(id: activeTraffic?.expiresAt) {
+            guard let snapshot = activeTraffic, snapshot.source == .structuredFeed || snapshot.source == .debugSimulation else { return }
+            do { try await Task.sleep(for: .seconds(max(0, snapshot.expiresAt.timeIntervalSinceNow))) } catch { return }
+            guard !Task.isCancelled else { return }
+            trafficDisplayTime = Date()
+            recordActiveTraffic()
+            redraw(force: true)
+        }
         .onChange(of: session.geometryOffset) { redraw(force: false) }
         .onChange(of: session.offer?.route.id) { redraw(force: true) }
         .onChange(of: session.settings.value) { session.settingsChanged() }
@@ -361,6 +374,9 @@ struct NavigationScreen: View {
 
             if session.log.showLiveOverlay, let progress = session.progress {
                 liveDiagnosticsBar(progress)
+            }
+            if session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute {
+                TrafficCoverageLabel(availability: activeTraffic?.availability(at: max(trafficDisplayTime, Date())) ?? .unavailable)
             }
             if mapSettings.integrateTrafficIntoRoute,
                let attribution = activeTraffic?.attribution(showSegments: true,
@@ -872,7 +888,8 @@ struct NavigationScreen: View {
                              label: "remaining", highlight: true)
                 metricColumn(value: mapSettings.units.navigationDistance(meters: progress.remainingDistance, locale: locale),
                              label: "distance")
-                if mapSettings.showTrafficDelays, let delayText = activeTraffic?.formattedDelay {
+                if mapSettings.integrateTrafficIntoRoute, mapSettings.showTrafficDelays,
+                   let delayText = activeTraffic?.formattedDelay {
                     HStack(spacing: 3) {
                         Image(systemName: "car.2.fill")
                             .font(.caption2.weight(.bold))
@@ -1141,7 +1158,7 @@ struct NavigationScreen: View {
         TrafficRenderState.resolve(
             integrated: session.guided && session.mode == .driving && mapSettings.integrateTrafficIntoRoute,
             appleFallback: mapSettings.appleNativeTrafficFallback,
-            provider: session.activeProvider, snapshot: activeTraffic
+            provider: session.activeProvider, snapshot: activeTraffic, now: max(trafficDisplayTime, Date())
         )
     }
 
@@ -1153,7 +1170,10 @@ struct NavigationScreen: View {
         trafficRefreshTask?.cancel()
         trafficRefreshTask = nil
         guard session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute,
-              let route = session.activeRoute else { return }
+              let route = session.activeRoute else {
+            activeTraffic = nil
+            return
+        }
         trafficRefreshTask = Task {
             await fetchActiveTraffic()
             // Audit F-016: Do not run a periodic 90s polling loop when no structured traffic adapter
@@ -1185,11 +1205,18 @@ struct NavigationScreen: View {
         let snapshot = await provider.traffic(for: route, mode: session.mode)
         guard !Task.isCancelled, session.routeID == route.id, mapSettings.integrateTrafficIntoRoute else { return }
         // Audit F-016: Ignore timestamp-only changes so identical traffic data never forces a map redraw.
-        let visuallyUnchanged = snapshot?.hasEquivalentVisualContent(to: activeTraffic) ?? (activeTraffic == nil)
-        activeTraffic = snapshot
+        let accepted = RouteTrafficSnapshot.accepting(snapshot, keeping: activeTraffic, routeID: route.id)
+        let visuallyUnchanged = accepted?.hasEquivalentVisualContent(to: activeTraffic) ?? (activeTraffic == nil)
+        activeTraffic = accepted
+        trafficDisplayTime = Date()
+        recordActiveTraffic()
         if !visuallyUnchanged {
             redraw(force: true)
         }
+    }
+
+    private func recordActiveTraffic() {
+        session.log.recordTraffic(activeTraffic, showsAppleFallback: navigationTrafficState == .appleCorridorFallback)
     }
 
     private func redraw(force: Bool) {
@@ -1217,7 +1244,11 @@ struct NavigationScreen: View {
             // Cache the static full route polyline per routeID so GPS ticks only slice the traveled segment.
             if cachedRouteID != session.routeID || cachedFullPaths.isEmpty {
                 cachedRouteID = session.routeID
-                cachedFullPaths = geometry.paths(from: 0, through: geometry.length)
+                if session.mode == .driving, let route = session.activeRoute {
+                    cachedFullPaths = route.legs.map(\.option.geometry)
+                } else {
+                    cachedFullPaths = geometry.paths(from: 0, through: geometry.length)
+                }
             }
             let style: RouteMapContent.Path.Style
             switch session.mode {
@@ -1232,7 +1263,7 @@ struct NavigationScreen: View {
             if style == .driving {
                 let segments = navigationTrafficState == .segmentedActive ? activeTraffic?.segments ?? [] : []
                 content.drivingPaint[session.routeID] = DrivingRoutePaint.make(
-                    legs: cachedFullPaths, segments: segments, traveledMeters: offset
+                    legs: cachedFullPaths, segments: segments, traveledMeters: geometry.paintOffset(at: offset)
                 )
             } else {
                 let traveled = geometry.paths(from: 0, through: offset)

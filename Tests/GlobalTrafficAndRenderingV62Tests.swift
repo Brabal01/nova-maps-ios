@@ -65,6 +65,50 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         XCTAssertEqual(openSnapshot?.segments.map(\.severity), [.heavy])
     }
 
+    func testRouteTrafficRefreshKeepsValidSnapshotWhenProviderReturnsEmpty() async throws {
+        let now = Date()
+        let adapter = OnceMeasuredTrafficAdapter(now: now)
+        let coordinator = GlobalTrafficCoordinator(adapters: [adapter], cacheTTL: 0, clock: { now })
+        let route = makeRoute(polyline: sampleNorthboundRoute(), provider: .osrm)
+        let initialValue = await coordinator.traffic(for: route, mode: .driving)
+        let initial = try XCTUnwrap(initialValue)
+        XCTAssertEqual(initial.availability(at: now), .partial)
+        XCTAssertEqual(initial.expiresAt, now.addingTimeInterval(30))
+        XCTAssertEqual(initial.receivedObservations, 1)
+        XCTAssertEqual(initial.segments.map(\.severity), [.heavy])
+
+        let refresh = await coordinator.traffic(for: route, mode: .driving)
+        XCTAssertEqual(refresh, initial)
+        XCTAssertEqual(refresh?.availability(at: now.addingTimeInterval(30)), .stale)
+
+        await coordinator.invalidateAll()
+        let cleared = await coordinator.traffic(for: route, mode: .driving)
+        XCTAssertEqual(cleared?.source, TrafficDataSource.none)
+        XCTAssertEqual(cleared?.availability(at: now), .unavailable)
+    }
+
+    func testMeasuredFreeFlowOnSecondLegDoesNotPaintGap() throws {
+        let now = Date()
+        let first = Array(sampleNorthboundRoute().prefix(2))
+        let second = [
+            GeoPoint(latitude: 49.598, longitude: 17.25)!,
+            GeoPoint(latitude: 49.599, longitude: 17.25)!,
+            GeoPoint(latitude: 49.600, longitude: 17.25)!
+        ]
+        let gap = RawExternalTrafficObservation(providerID: "test",
+            coordinates: [GeoPoint(latitude: 49.595, longitude: 17.25)!], severity: .heavy,
+            isMeasured: false, updatedAt: now, incidentTitle: "Gap")
+        let measured = RawExternalTrafficObservation(providerID: "test",
+            coordinates: [second[1], second[2]], bearingDegrees: 0, severity: .normal, updatedAt: now)
+        let match = TrafficSegmentMatcher.match(observations: [gap, measured], ontoLegs: [first, second], now: now)
+        XCTAssertTrue(match.incidents.isEmpty)
+        let segment = try XCTUnwrap(match.segments.first)
+        XCTAssertEqual(segment.severity, .normal)
+        XCTAssertEqual(segment.startOffsetMeters,
+                       TrafficRouteSlicer.polylineLength(first) + second[0].distance(to: second[1]), accuracy: 1)
+        XCTAssertTrue(DrivingRoutePaint.make(legs: [first, second], segments: match.segments).allSatisfy { $0.congestion.isEmpty })
+    }
+
     func testStaleTrafficObservationsAreDropped() {
         let polyline = sampleNorthboundRoute()
         let now = Date()
@@ -370,6 +414,24 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
     }
 }
 
+private actor OnceMeasuredTrafficAdapter: RegionalTrafficAdapter {
+    nonisolated let providerID = "once-measured"
+    nonisolated let displayName = "Once measured"
+    nonisolated let requiresUserKey = false
+    private let now: Date
+    private var hasReturned = false
+
+    init(now: Date) { self.now = now }
+    nonisolated func supports(countries: [String]) -> Bool { true }
+
+    func fetchObservations(for legs: [[GeoPoint]], countries: [String]) async throws -> [RawExternalTrafficObservation] {
+        guard !hasReturned, let polyline = legs.first, polyline.count > 2 else { return [] }
+        hasReturned = true
+        return [RawExternalTrafficObservation(providerID: providerID, coordinates: [polyline[1], polyline[2]],
+                                               bearingDegrees: 0, severity: .heavy, updatedAt: now, maxAgeSeconds: 30)]
+    }
+}
+
 private struct MeasuredTrafficAdapter: RegionalTrafficAdapter {
     let providerID = "measured-test"
     let displayName = "Measured test"
@@ -377,8 +439,8 @@ private struct MeasuredTrafficAdapter: RegionalTrafficAdapter {
 
     func supports(countries: [String]) -> Bool { true }
 
-    func fetchObservations(for polyline: [GeoPoint], countries: [String]) async throws -> [RawExternalTrafficObservation] {
-        guard polyline.count > 2 else { return [] }
+    func fetchObservations(for legs: [[GeoPoint]], countries: [String]) async throws -> [RawExternalTrafficObservation] {
+        guard let polyline = legs.first, polyline.count > 2 else { return [] }
         return [
             RawExternalTrafficObservation(providerID: providerID, coordinates: [polyline[1], polyline[2]],
                                           bearingDegrees: 0, severity: .heavy, confidence: 1, updatedAt: Date())

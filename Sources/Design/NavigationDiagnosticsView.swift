@@ -7,6 +7,7 @@ struct NavigationDiagnosticsView: View {
     var settings: MapSettings? = nil
     let navigation: NavigationSettings
     let road: NavigationRoadIntelligence
+    let search: SearchEngine
     let onSimulation: (RouteMode) -> Void
     @State private var document: Report?
     @State private var exporting = false
@@ -47,6 +48,24 @@ struct NavigationDiagnosticsView: View {
                     .disabled(log.entries.isEmpty)
             }
 
+            Section("Search provider") {
+                if let settings {
+                    LabeledContent("Search provider") { Text(settings.searchProvider.title) }
+                }
+                LabeledContent("Google Places") { Text("Unavailable") }
+                LabeledContent("Last search results", value: search.places.count.formatted())
+                let providers = Set(search.places.map(\.provider))
+                if !providers.isEmpty {
+                    LabeledContent("Result providers", value: providers.map(\.displayName).sorted().joined(separator: ", "))
+                }
+                if settings?.searchProvider == .photonOSM, providers == [.appleMaps] {
+                    LabeledContent("Provider fallback", value: PlaceProviderKind.appleMaps.displayName)
+                }
+                if case .failed = search.state {
+                    Text("Search request failed").foregroundStyle(.secondary)
+                }
+            }
+
             Section("Road intelligence") {
                 let objects = road.objectDiagnostics
                 LabeledContent("Use OpenStreetMap road data") {
@@ -71,6 +90,27 @@ struct NavigationDiagnosticsView: View {
                         Text(roundabout.exit.map { $0.formatted() } ?? "—")
                     }
                     LabeledContent("Exit evidence") { Text(roundaboutEvidence(roundabout)) }
+                }
+            }
+
+            if let traffic = log.lastTraffic {
+                Section("Route traffic") {
+                    LabeledContent("Active provider", value: traffic.provider)
+                    LabeledContent("Traffic availability", value: traffic.availability.title)
+                    if let coverage = traffic.coverage {
+                        LabeledContent("Measured route coverage", value: coverage.formatted(.percent.precision(.fractionLength(0))))
+                    }
+                    LabeledContent("Received traffic observations", value: traffic.received.formatted())
+                    LabeledContent("Matched traffic segments", value: traffic.matched.formatted())
+                    if let observedAt = traffic.observedAt {
+                        LabeledContent("Traffic observation time") { Text(observedAt, style: .relative) }
+                    }
+                    if let reason = traffic.reason {
+                        LabeledContent("Traffic data reason") { Text(trafficReason(reason)) }
+                    }
+                    LabeledContent("Apple Native Traffic fallback") {
+                        Text(LocalizedStringKey(traffic.showsAppleFallback ? "On" : "Off"))
+                    }
                 }
             }
 
@@ -101,6 +141,15 @@ struct NavigationDiagnosticsView: View {
         }
         .alert("Unable to export the navigation report", isPresented: $exportFailed) {
             Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func trafficReason(_ reason: RouteTrafficSnapshot.Unavailability) -> LocalizedStringKey {
+        switch reason {
+        case .appleMapOnly: "Apple provides map-layer traffic here"
+        case .noAdapter: "No eligible traffic provider"
+        case .providerFailure: "Traffic provider request failed"
+        case .noMatchingFlow: "No measured traffic matched this route"
         }
     }
 

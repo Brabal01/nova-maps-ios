@@ -16,6 +16,12 @@ The Maps Demo Key provides no-cost prototyping for selected web services. It req
 
 The existing user-initiated **Open in Google Maps** action remains available. Official Maps URLs open a place or search externally without a project, key or billing and return no place data to Nova Maps. [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started)
 
+## V6.3.2 practical verification
+
+A request to the documented Places Text Search endpoint for cafés in Olomouc with a field mask and no credentials returned HTTP 403 `PERMISSION_DENIED` and zero result objects. The documented Maps URL for Olomouc returned HTTP 200 with an HTML page. The standalone probe in `%TEMP%/nova-maps-v6-3-2-places-probe.ps1` accepts a developer-owned Demo Key through `NOVA_MAPS_GOOGLE_DEMO_KEY` for a private, no-billing positive test. It prints counts and status and keeps credentials and result fields out of its output. Google requires an eligible personal Google account and acceptance of Demo Project terms to issue that key. The prototype was exercised without credentials. [Text Search](https://developers.google.com/maps/documentation/places/web-service/text-search) · [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) · [Demo Key](https://developers.google.com/maps/demo-key)
+
+With the production constraints retained, the missing dependency is explicit provider authorization for a credential-free, billing-free iOS integration. The authorization must cover autocomplete, search, place fields including photos/reviews when offered, display beside Apple MapKit, and any transient retention and attribution rules. The Kite and Vela software licenses do not supply that authorization. No GPL source was incorporated into Nova Maps.
+
 ## Future provider review
 
 Use the existing provider interface and keep Google results license-isolated. Review the current permitted display, attribution, caching, raw-data access and fallback terms before activation. Activate a Google setting or default only after a supported route satisfies the requirements and the integration passes the search and device acceptance checks.

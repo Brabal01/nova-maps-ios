@@ -1,8 +1,7 @@
 import MapKit
 import UIKit
 
-/// Paint for one continuous route leg. The provider and navigation use different
-/// offsets where the ends of two legs are disconnected. Neither path draws that gap.
+/// Paint for one continuous route leg. Route-relative offsets exclude gaps between legs.
 struct DrivingRoutePaint: Equatable {
     let congestion: [TrafficRouteSlicer.SlicedSegment]
     let traveled: [GeoPoint]
@@ -10,18 +9,13 @@ struct DrivingRoutePaint: Equatable {
     static func make(legs: [[GeoPoint]], segments: [TrafficSegment], traveledMeters: Double = 0) -> [Self] {
         var providerOffset = 0.0
         var traveledRemaining = traveledMeters
-        var previousEnd: GeoPoint?
         return legs.map { points in
-            if let previousEnd, let first = points.first {
-                providerOffset += previousEnd.distance(to: first)
-            }
             let length = TrafficRouteSlicer.polylineLength(points)
             let paint = Self(
                 congestion: TrafficRouteSlicer.slice(polyline: points, segments: segments,
                                                      routeStartOffset: providerOffset),
                 traveled: TrafficRouteSlicer.prefix(of: points, through: traveledRemaining)
             )
-            previousEnd = points.last ?? previousEnd
             providerOffset += length
             traveledRemaining -= length
             return paint

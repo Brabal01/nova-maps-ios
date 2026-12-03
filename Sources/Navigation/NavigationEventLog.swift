@@ -51,7 +51,36 @@ final class NavigationEventLog {
         let routingSource: RouteManeuver.Source
     }
 
+    struct TrafficObservation: Equatable, Encodable {
+        let provider: String
+        let availability: RouteTrafficSnapshot.Availability
+        let coverage: Double?
+        let received: Int
+        let matched: Int
+        let observedAt: Date?
+        let reason: RouteTrafficSnapshot.Unavailability?
+        let showsAppleFallback: Bool
+
+        init(snapshot: RouteTrafficSnapshot, showsAppleFallback: Bool) {
+            provider = snapshot.providerID
+            availability = snapshot.availability()
+            coverage = snapshot.coverageFraction
+            received = snapshot.receivedObservations
+            matched = snapshot.segments.count
+            observedAt = snapshot.observedAt
+            reason = snapshot.unavailability
+            self.showsAppleFallback = showsAppleFallback
+        }
+    }
+
     private(set) var lastRoundabout: RoundaboutObservation?
+    private(set) var lastTraffic: TrafficObservation?
+
+    func recordTraffic(_ snapshot: RouteTrafficSnapshot?, showsAppleFallback: Bool) {
+        guard let snapshot else { return }
+        let observation = TrafficObservation(snapshot: snapshot, showsAppleFallback: showsAppleFallback)
+        if lastTraffic != observation { lastTraffic = observation }
+    }
 
     var enabled = false {
         didSet { if !enabled { entries.removeAll() } }
@@ -123,6 +152,7 @@ final class NavigationEventLog {
             let routeRendering: RouteRenderDiagnostics
             let roadObjects: NavigationRoadIntelligence.ObjectDiagnostics?
             let roundabout: RoundaboutObservation?
+            let traffic: TrafficObservation?
             let events: [Entry]
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
@@ -131,6 +161,6 @@ final class NavigationEventLog {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(Report(version: version, build: build, anonymized: true,
                                          routeRendering: renderDiagnostics, roadObjects: roadObjects,
-                                         roundabout: lastRoundabout, events: entries))
+                                         roundabout: lastRoundabout, traffic: lastTraffic, events: entries))
     }
 }

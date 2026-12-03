@@ -23,6 +23,26 @@ final class RouteFlow {
     private(set) var loadingRecord = false
     private(set) var openedSavedID: UUID?
     private(set) var trafficByRoute: [UUID: RouteTrafficSnapshot] = [:]
+    private var trafficDisplayTime = Date()
+
+    var trafficExpiry: Date? {
+        trafficByRoute.values.filter {
+            ($0.source == .structuredFeed || $0.source == .debugSimulation) && $0.expiresAt > trafficDisplayTime
+        }.map(\.expiresAt).min()
+    }
+
+    var selectedTrafficSnapshot: RouteTrafficSnapshot? {
+        guard let id = session.selected?.id else { return nil }
+        return trafficByRoute[id]
+    }
+
+    func expireTraffic() { trafficDisplayTime = Date() }
+
+    func trafficAvailability(settings: MapSettings) -> RouteTrafficSnapshot.Availability? {
+        guard isOpen, settings.integrateTrafficIntoRoute, session.draft.mode == .driving,
+              let selected = session.selected else { return nil }
+        return trafficByRoute[selected.id]?.availability(at: max(trafficDisplayTime, Date())) ?? .unavailable
+    }
 
     @ObservationIgnored private var addressTask: Task<Void, Never>?
     @ObservationIgnored private var referenceTask: Task<Void, Never>?
@@ -60,7 +80,8 @@ final class RouteFlow {
         guard isOpen, session.draft.mode == .driving, let route = session.selected else { return .disabled }
         return TrafficRenderState.resolve(integrated: settings?.integrateTrafficIntoRoute ?? true,
                                           appleFallback: settings?.appleNativeTrafficFallback ?? false,
-                                          provider: route.providerMetadata.provider, snapshot: trafficByRoute[route.id])
+                                          provider: route.providerMetadata.provider, snapshot: trafficByRoute[route.id],
+                                          now: max(trafficDisplayTime, Date()))
     }
 
     var activeTrafficSource: TrafficDataSource {
@@ -79,14 +100,21 @@ final class RouteFlow {
         return unique.isEmpty ? nil : unique.joined(separator: " · ")
     }
 
-    func refreshTraffic(settings: MapSettings) {
+    func pauseTraffic() {
         trafficTask?.cancel()
+        trafficTask = nil
+    }
+
+    func refreshTraffic(settings: MapSettings) {
+        pauseTraffic()
         guard isOpen, settings.integrateTrafficIntoRoute,
               session.draft.mode == .driving, !session.alternatives.isEmpty else {
             trafficByRoute = [:]
             return
         }
         let routes = session.alternatives
+        let routeIDs = Set(routes.map(\.id))
+        trafficByRoute = trafficByRoute.filter { routeIDs.contains($0.key) }
         let mode = session.draft.mode
         #if DEBUG
         let debugPreview = settings.debugTrafficPreview
@@ -95,15 +123,22 @@ final class RouteFlow {
         #endif
         let provider = DefaultRouteTrafficProvider(allowDebugPreview: debugPreview)
         trafficTask = Task { [weak self] in
-            var snapshots: [UUID: RouteTrafficSnapshot] = [:]
+            var shouldPoll = debugPreview
             for route in routes {
-                guard !Task.isCancelled else { return }
-                if let snapshot = await provider.traffic(for: route, mode: mode) {
-                    snapshots[route.id] = snapshot
-                }
+                if await GlobalTrafficCoordinator.shared.hasStructuredAdapter(for: route) { shouldPoll = true }
             }
-            guard !Task.isCancelled, let self else { return }
-            self.trafficByRoute = snapshots
+            repeat {
+                for route in routes {
+                    guard !Task.isCancelled else { return }
+                    let snapshot = await provider.traffic(for: route, mode: mode)
+                    guard !Task.isCancelled, let self else { return }
+                    self.trafficByRoute[route.id] = RouteTrafficSnapshot.accepting(snapshot, keeping: self.trafficByRoute[route.id],
+                                                                                 routeID: route.id)
+                    self.trafficDisplayTime = Date()
+                }
+                guard shouldPoll else { return }
+                do { try await Task.sleep(for: .seconds(90)) } catch { return }
+            } while !Task.isCancelled
         }
     }
 

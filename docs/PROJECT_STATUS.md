@@ -1,5 +1,12 @@
 # Project status
 
+## V6.3.2 (`1.5.5` build `16`)
+
+- Branch `feature/v6-3-2-google-traffic-road-intelligence` from `e0bf3ad`. See [recovery checkpoints and iPhone 14 acceptance](V6_3_2_RECOVERY.md).
+- **Local checks.** Swift syntax comparison, Czech/English localization parity, Git whitespace and build-script syntax checks passed on Windows. The iOS XCTest targets and simulator scenarios remain unrun.
+- **Fast IPA Build.** Awaiting Release compile and IPA validation.
+- **Device acceptance.** V6.3.2 iPhone 14 checks are pending. The owner reported V6.3.1 field issues. The exact previously installed artifact could not be established.
+
 ## V6.3.1 (`1.5.4` build `15`)
 
 - Branch `feature/v6-3-1-google-places-navigation-polish` from `e61210e`.

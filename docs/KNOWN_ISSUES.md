@@ -1,5 +1,11 @@
 # Known issues & verified limitations
 
+## V6.3.2 (`1.5.5` build `16`)
+
+- The default Apple route has native map-layer traffic where available. Current permissions do not establish on-route matching with independently measured traffic. Czech flow from ŘSD/NDIC requires a subscriber agreement and live coverage validation. Existing optional TomTom data can inform an eligible independent route when a directed measurement matches.
+- Google Places Text Search needs a credential, and the published billing-free Demo Key is prototype-only. A production integration within Nova Maps' requirements remains blocked. [Google Places policy](GOOGLE_PLACES_INTEGRATION_POLICY.md)
+- Overpass returned an HTTP 502 capacity response for a production Olomouc tile probe. Device diagnostics distinguish tile availability, graph matching and map annotations. iPhone 14 field acceptance is pending. [Recovery report](V6_3_2_RECOVERY.md)
+
 ## V6.3.1 (`1.5.4` build `15`)
 
 - Google Places UI Kit requires a billing-enabled Cloud project and an app API key. The consumer web interfaces examined do not provide an authorized developer data feed. [Integration decision](GOOGLE_PLACES_INTEGRATION_POLICY.md)
