@@ -196,17 +196,49 @@ enum ManeuverResolver {
     }
 
     static func extractRoadName(from instruction: String) -> String? {
-        let patterns = [
-            #"(?:onto|on|toward)\s+([^.,;]+)"#,
-            #"(?:na ulici|na silnici|na|do ulice|do|směrem na)\s+([^.,;]+)"#,
-            #"—\s*([^.,;]+)"#
+        let trimmed = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // Strip leading roundabout/maneuver clauses so Czech "Na kruhovém objezdu pokračujte na Vejdovského"
+        // never matches the initial "Na " preposition.
+        let leadingClauses = [
+            #"^\s*(?:na\s+kruhov[ée]m\s+objezdu|vje[dď]te\s+na\s+kruhov[ýy]\s+objezd|vyje[dď]te\s+z\s+kruhov[ée]ho\s+objezdu|na\s+rondelu)\s*,?\s*"#,
+            #"^\s*(?:at\s+the\s+roundabout|enter\s+the\s+roundabout|exit\s+the\s+roundabout|in\s+the\s+roundabout)\s*,?\s*"#,
+            #"^\s*(?:im\s+kreisverkehr|am\s+kreisverkehr|au\s+rond-point|en\s+la\s+rotonda|alla\s+rotonda|na\s+rondzie)\s*,?\s*"#
         ]
+        var cleaned = trimmed
+        for clause in leadingClauses {
+            cleaned = cleaned.replacingOccurrences(of: clause, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+
+        // Prefer the LAST destination preposition match so compound instructions ("Take the 1st exit onto X")
+        // yield only the pure street name "X".
+        let patterns = [
+            #"—\s*([^.,;]+)$"#,
+            #"(?:^|\s)(?:onto|toward|towards|into)\s+([^.,;]+)"#,
+            #"(?:^|\s)(?:na\s+ulici|na\s+silnici|do\s+ulice|směrem\s+na|směrem\s+do)\s+([^.,;]+)"#,
+            #"(?:^|\s)(?:na|do)\s+([^.,;]+)"#,
+            #"(?:^|\s)(?:on|sur|vers|auf|nach|in\s+richtung|en|hacia|via|su)\s+([^.,;]+)"#
+        ]
+
+        let forbiddenTokens = [
+            "pokračujte", "pokracujte", "continue", "odbočte", "odbocte", "turn",
+            "kruhovém", "kruhovem", "kruhový", "kruhovy", "roundabout", "rondelu",
+            "použijte", "pouzijte", "výjezd", "vyjezd", "exit", "take", "enter", "head"
+        ]
+
         for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-               let match = regex.firstMatch(in: instruction, range: NSRange(instruction.startIndex..., in: instruction)),
-               let range = Range(match.range(at: 1), in: instruction) {
-                let candidate = instruction[range].trimmingCharacters(in: .whitespacesAndNewlines)
-                if candidate.count >= 2 && candidate.count <= 60 { return candidate }
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+            let matches = regex.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned))
+            for match in matches.reversed() {
+                guard let range = Range(match.range(at: 1), in: cleaned) else { continue }
+                let candidate = cleaned[range].trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+                guard candidate.count >= 2 && candidate.count <= 60 else { continue }
+                let folded = candidate.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                let words = Set(folded.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+                if words.isDisjoint(with: forbiddenTokens) {
+                    return candidate
+                }
             }
         }
         return nil

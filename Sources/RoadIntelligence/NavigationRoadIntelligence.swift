@@ -9,6 +9,7 @@ struct RoadDrivingInfo: Equatable {
 
     let origin: RoadOrigin
     let roadName: String?
+    let roadRef: String?
     let structure: RoadStructure?
     let limit: RoadSpeedLimit?
     let upcoming: UpcomingLimit?
@@ -98,7 +99,10 @@ final class NavigationRoadIntelligence {
                                 tile: graph.tile, direction: match.direction)
         let enforcement = cameraEvents(graph: graph, match: match, way: way, options: options, guided: guided, permitted: permitted)
         let locale = Bundle.main.preferredLocalizations.first ?? "en"
-        details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), structure: way.structure(),
+        let roadRef = way.tags["ref"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? way.tags["int_ref"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), roadRef: roadRef,
+                                  structure: way.structure(),
                                   limit: limit, upcoming: upcoming, toll: toll(on: way, direction: match.direction),
                                   overspeed: alerts.overspeed, camera: enforcement.camera, average: enforcement.average)
         if alert { return .overspeed }
@@ -256,6 +260,10 @@ final class NavigationRoadIntelligence {
         guard !way.tags.keys.contains(where: { $0.hasPrefix("toll") && $0.contains(":conditional") }) else { return false }
         return (way.tags["toll:motorcar:\(suffix)"] ?? way.tags["toll:motorcar"] ?? way.tags["toll:\(suffix)"] ?? way.tags["toll"]) == "yes"
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 #if DEBUG

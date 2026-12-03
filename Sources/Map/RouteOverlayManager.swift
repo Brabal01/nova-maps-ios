@@ -7,6 +7,7 @@ struct RouteMapMarker: Equatable {
         case start, finish, stop(Int), candidate, nearby(UUID), roadCamera, transitStop
         case routeBubble(routeID: UUID, duration: String, subtitle: String?, isSelected: Bool)
         case trafficIncident(severity: TrafficSeverity, delayText: String?)
+        case maneuverStreetLabel(name: String, roadRef: String?)
     }
 
     let point: GeoPoint
@@ -585,6 +586,16 @@ final class RouteOverlayManager {
             bubble.accessibilityIdentifier = "routeMapBubble"
             return bubble
         }
+        if case let .maneuverStreetLabel(name, roadRef) = annotation.descriptor.kind {
+            let reuse = "NovaStreetLabel"
+            let labelView = map.dequeueReusableAnnotationView(withIdentifier: reuse) as? StreetLabelAnnotationView
+                ?? StreetLabelAnnotationView(annotation: annotation, reuseIdentifier: reuse)
+            labelView.annotation = annotation
+            labelView.configure(name: name, roadRef: roadRef)
+            labelView.accessibilityLabel = roadRef.map { "\($0), \(name)" } ?? name
+            labelView.accessibilityIdentifier = "maneuverStreetMapLabel"
+            return labelView
+        }
         let reuse = "NovaRoutePin"
         let marker = map.dequeueReusableAnnotationView(withIdentifier: reuse) as? MKMarkerAnnotationView
             ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: reuse)
@@ -625,7 +636,7 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: severity.symbolName)
             marker.displayPriority = .required
             marker.titleVisibility = delayText != nil ? .visible : .adaptive
-        case .routeBubble:
+        case .routeBubble, .maneuverStreetLabel:
             break
         }
         marker.accessibilityLabel = annotation.title
@@ -822,5 +833,102 @@ final class RouteBubbleAnnotationView: MKAnnotationView {
             subtitleLabel.textColor = .secondaryLabel
             pointer.fillColor = bg.cgColor
         }
+    }
+}
+
+/// Compact collision-aware contextual street label displayed on the map near an upcoming maneuver.
+@MainActor
+final class StreetLabelAnnotationView: MKAnnotationView {
+    private let pill = UIView()
+    private let stack = UIStackView()
+    private let refBadge = UILabel()
+    private let nameLabel = UILabel()
+
+    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        setup()
+    }
+
+    @available(*, unavailable)
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup() {
+        canShowCallout = false
+        displayPriority = .defaultHigh
+        collisionMode = .rectangle
+        isAccessibilityElement = true
+
+        pill.layer.cornerCurve = .continuous
+        pill.layer.cornerRadius = 10
+        pill.layer.shadowColor = UIColor.black.cgColor
+        pill.layer.shadowOpacity = 0.22
+        pill.layer.shadowRadius = 5
+        pill.layer.shadowOffset = CGSize(width: 0, height: 2)
+        pill.translatesAutoresizingMaskIntoConstraints = false
+
+        refBadge.font = .systemFont(ofSize: 10.5, weight: .black)
+        refBadge.textColor = .black
+        refBadge.backgroundColor = UIColor(red: 0.99, green: 0.82, blue: 0.14, alpha: 1.0)
+        refBadge.layer.cornerRadius = 4
+        refBadge.layer.masksToBounds = true
+        refBadge.textAlignment = .center
+
+        nameLabel.font = .systemFont(ofSize: 12, weight: .bold)
+        nameLabel.lineBreakMode = .byTruncatingTail
+
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 5
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(refBadge)
+        stack.addArrangedSubview(nameLabel)
+
+        pill.addSubview(stack)
+        addSubview(pill)
+
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: pill.topAnchor, constant: 4),
+            stack.bottomAnchor.constraint(equalTo: pill.bottomAnchor, constant: -4),
+            stack.leadingAnchor.constraint(equalTo: pill.leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(equalTo: pill.trailingAnchor, constant: -8),
+            pill.topAnchor.constraint(equalTo: topAnchor),
+            pill.leadingAnchor.constraint(equalTo: leadingAnchor),
+            pill.trailingAnchor.constraint(equalTo: trailingAnchor),
+            pill.bottomAnchor.constraint(equalTo: bottomAnchor),
+            pill.widthAnchor.constraint(lessThanOrEqualToConstant: 190)
+        ])
+    }
+
+    func configure(name: String, roadRef: String?) {
+        nameLabel.text = name
+        if let roadRef, !roadRef.isEmpty {
+            refBadge.text = " \(roadRef) "
+            refBadge.isHidden = false
+        } else {
+            refBadge.isHidden = true
+        }
+        applyColors()
+        setNeedsLayout()
+        layoutIfNeeded()
+        let fitted = systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        bounds = CGRect(origin: .zero, size: fitted)
+        centerOffset = CGPoint(x: 0, y: -fitted.height * 0.7)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        applyColors()
+    }
+
+    private func applyColors() {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        pill.backgroundColor = dark
+            ? UIColor(red: 0.12, green: 0.13, blue: 0.16, alpha: 0.94)
+            : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.95)
+        pill.layer.borderWidth = 1.0
+        pill.layer.borderColor = (dark ? UIColor.white.withAlphaComponent(0.18) : UIColor.black.withAlphaComponent(0.12)).cgColor
+        nameLabel.textColor = .label
     }
 }

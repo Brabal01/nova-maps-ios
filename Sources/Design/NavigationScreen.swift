@@ -41,12 +41,15 @@ struct NavigationScreen: View {
     @State private var simulator = NavigationSimulation()
     #endif
 
+    /// Current road name ONLY from verified current-road matching (OSM RoadGraph / road ref).
+    /// Never falls back to the upcoming maneuver's instruction or next-road name (V6.2 Milestone 7.1).
     private var currentRoadTitle: String? {
-        if session.roadOptions.showRoadName, let name = session.road.details?.roadName, !name.isEmpty {
+        guard session.roadOptions.showRoadName else { return nil }
+        if let name = session.road.details?.roadName?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
             return name
         }
-        if session.guided, let road = session.progress?.current?.roadName, !road.isEmpty {
-            return road
+        if let ref = session.road.details?.roadRef?.trimmingCharacters(in: .whitespacesAndNewlines), !ref.isEmpty {
+            return ref
         }
         return nil
     }
@@ -187,6 +190,21 @@ struct NavigationScreen: View {
            session.roadOptions.cameraEnabled(camera.kind) {
             content.markers.append(.init(point: camera.point, title: camera.kind.title, kind: .roadCamera))
         }
+        if session.roadOptions.showRoadName,
+           session.validInstructions,
+           let current = session.progress?.current,
+           let dist = session.progress?.maneuverDistance,
+           dist >= 30 && dist <= 900,
+           let targetRoad = current.roadName, !targetRoad.isEmpty,
+           targetRoad != currentRoadTitle {
+            content.markers.append(
+                RouteMapMarker(
+                    point: current.location,
+                    title: targetRoad,
+                    kind: .maneuverStreetLabel(name: targetRoad, roadRef: current.roadRef)
+                )
+            )
+        }
         return content
     }
 
@@ -198,13 +216,27 @@ struct NavigationScreen: View {
 
     private var cameraFrame: NavigationCameraFrame? {
         guard scenePhase == .active, let frame = session.frame else { return nil }
-        return NavigationCameraFrame(point: frame.position, heading: frame.heading, speed: frame.speed,
-                                     maneuverDistance: session.progress?.maneuverDistance, walking: session.mode == .walking,
-                                     follows: camera == .following, pitch: pitch,
-                                     autoZoom: session.settings.value.automaticZoom,
-                                     fresh: ![.gpsUnavailable, .paused, .arrived].contains(session.state),
-                                     renderMotion: scenePhase == .active,
-                                     mode: session.mode)
+        let speed = frame.speed
+        let isStationary = (speed ?? 0) < 0.65
+        let gpsLost = session.state == .gpsUnavailable
+        return NavigationCameraFrame(
+            point: frame.position,
+            heading: frame.heading,
+            speed: speed,
+            maneuverDistance: session.progress?.maneuverDistance,
+            walking: session.mode == .walking,
+            follows: camera == .following,
+            pitch: pitch,
+            autoZoom: session.settings.value.automaticZoom,
+            fresh: ![.gpsUnavailable, .paused, .arrived].contains(session.state),
+            renderMotion: scenePhase == .active,
+            mode: session.mode,
+            topOverlayInset: topHudHeight,
+            bottomOverlayInset: bottomBarHeight,
+            upcomingManeuverKind: session.progress?.current?.kind,
+            isStationary: isStationary,
+            gpsSignalLost: gpsLost
+        )
     }
 
     // MARK: - Compact Adaptive Top Maneuver HUD
