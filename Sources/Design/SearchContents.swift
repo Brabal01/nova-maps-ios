@@ -12,6 +12,7 @@ struct SearchContents: View {
     let onSuggestion: (PlaceSuggestion) -> Void
     let onResult: (PlaceResult) -> Void
     let onSavedPin: (SavedPin) -> Void
+    var onRecentPlace: ((RecentPlaceEntry) -> Void)? = nil
     let onShowResults: () -> Void
     let onRetry: () -> Void
 
@@ -140,6 +141,70 @@ struct SearchContents: View {
 
     private var browse: some View {
         VStack(alignment: .leading, spacing: 14) {
+            let quickShortcuts = library.pins.filter { $0.role == .home || $0.role == .work }
+            if !quickShortcuts.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(quickShortcuts) { pin in
+                        Button { onSavedPin(pin) } label: {
+                            HStack(spacing: 7) {
+                                Image(systemName: pin.role.symbol)
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 26, height: 26)
+                                    .background(pinRoleTint(pin.role).gradient, in: Circle())
+                                savedPinTitle(pin)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .novaGlassCard(radius: 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !library.recentPlaces.isEmpty, let onRecentPlace {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        header("Recent places")
+                        Spacer()
+                        Button("Clear") { library.clearRecentPlaces() }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(NovaPalette.accent)
+                    }
+                    VStack(spacing: 0) {
+                        let places = Array(library.recentPlaces.prefix(5))
+                        ForEach(places) { entry in
+                            HStack(spacing: 6) {
+                                row(title: Text(entry.title), subtitle: entry.subtitle, icon: "mappin.and.ellipse", tint: NovaPalette.accent) {
+                                    onRecentPlace(entry)
+                                }
+                                Button {
+                                    library.removeRecentPlace(id: entry.id)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.tertiary)
+                                        .frame(width: 28, height: 28)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove")
+                            }
+                            if entry.id != places.last?.id {
+                                Divider().padding(.leading, 46)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .novaGlassCard(radius: 20)
+                }
+            }
+
             if !library.history.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -152,8 +217,20 @@ struct SearchContents: View {
                     VStack(spacing: 0) {
                         let recentItems = Array(library.history.prefix(6))
                         ForEach(recentItems, id: \.self) { query in
-                            row(title: Text(query), subtitle: nil, icon: "clock.arrow.circlepath", tint: .secondary) {
-                                onSubmit(query)
+                            HStack(spacing: 6) {
+                                row(title: Text(query), subtitle: nil, icon: "clock.arrow.circlepath", tint: .secondary) {
+                                    onSubmit(query)
+                                }
+                                Button {
+                                    library.removeHistoryItem(query)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.tertiary)
+                                        .frame(width: 28, height: 28)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove")
                             }
                             if query != recentItems.last {
                                 Divider().padding(.leading, 46)

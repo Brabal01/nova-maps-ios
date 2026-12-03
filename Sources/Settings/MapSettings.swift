@@ -90,8 +90,8 @@ enum PlaceProviderPreference: String, CaseIterable, Codable, Sendable {
 
     var subtitle: LocalizedStringKey {
         switch self {
-        case .automaticHybrid: "Apple Maps search enriched with verified OpenStreetMap, Wikimedia, and Wikidata details."
-        case .appleMaps: "Apple Maps search and details only, without external enrichment."
+        case .automaticHybrid: "Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication."
+        case .appleMaps: "Apple Maps search and details only."
         case .photonOSM: "OpenStreetMap search via Photon with automatic Apple Maps fallback."
         }
     }
@@ -101,12 +101,14 @@ enum POIProviderMode: String, CaseIterable, Codable, Sendable {
     case automaticHybrid
     case appleOnly
     case openDataOnly
+    case off
 
     var title: LocalizedStringKey {
         switch self {
         case .automaticHybrid: "Automatic hybrid"
         case .appleOnly: "Apple Maps"
         case .openDataOnly: "OpenStreetMap"
+        case .off: "Off"
         }
     }
 }

@@ -161,12 +161,41 @@ struct LocalLibraryPayload: Codable, Equatable, Sendable {
     let collections: [SavedCollection]
 }
 
+struct RecentPlaceEntry: Codable, Equatable, Identifiable, Sendable {
+    let id: UUID
+    let title: String
+    let subtitle: String?
+    let point: GeoPoint
+    let provider: PlaceProviderKind
+    let externalID: PlaceIdentifier?
+    let visitedAt: Date
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        subtitle: String? = nil,
+        point: GeoPoint,
+        provider: PlaceProviderKind = .appleMaps,
+        externalID: PlaceIdentifier? = nil,
+        visitedAt: Date = Date()
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.point = point
+        self.provider = provider
+        self.externalID = externalID
+        self.visitedAt = visitedAt
+    }
+}
+
 enum LocalLibrarySchema {
     static let currentVersion = 2
     static let storeKey = "library.store.v2"
     static let legacyPinsKey = "library.pins.v1"
     static let legacyCollectionsKey = "library.collections.v1"
     static let historyKey = "library.history.v1"
+    static let recentPlacesKey = "library.recentPlaces.v1"
     static let backupNamespace = "library.local"
 }
 
@@ -182,12 +211,19 @@ final class LocalLibrary {
     private(set) var pins: [SavedPin]
     private(set) var collections: [SavedCollection]
     private(set) var history: [String]
+    private(set) var recentPlaces: [RecentPlaceEntry]
     private(set) var healthState: PersistenceHealthState = .healthy
     private(set) var backups: [BackupSnapshotMetadata] = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         history = defaults.stringArray(forKey: LocalLibrarySchema.historyKey) ?? []
+        if let rawRecent = defaults.data(forKey: LocalLibrarySchema.recentPlacesKey),
+           let decoded = try? Self.makeDecoder().decode([RecentPlaceEntry].self, from: rawRecent) {
+            recentPlaces = decoded
+        } else {
+            recentPlaces = []
+        }
         pins = []
         collections = []
         loadInitialState()
@@ -578,9 +614,55 @@ final class LocalLibrary {
         defaults.set(history, forKey: LocalLibrarySchema.historyKey)
     }
 
+    func removeHistoryItem(_ query: String) {
+        history.removeAll { $0.compare(query, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        defaults.set(history, forKey: LocalLibrarySchema.historyKey)
+    }
+
+    func recordRecentPlace(
+        title: String,
+        subtitle: String?,
+        point: GeoPoint,
+        provider: PlaceProviderKind = .appleMaps,
+        externalID: PlaceIdentifier? = nil
+    ) {
+        let cleanTitle = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(140))
+        guard !cleanTitle.isEmpty else { return }
+        // Respect provider storage terms: store only permitted identifier + title/coordinate snapshot.
+        let rest = recentPlaces.filter { existing in
+            let sameTitle = existing.title.compare(cleanTitle, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            return !(sameTitle && existing.point.distance(to: point) < 40)
+        }
+        let entry = RecentPlaceEntry(
+            title: cleanTitle,
+            subtitle: subtitle,
+            point: point,
+            provider: provider,
+            externalID: externalID
+        )
+        recentPlaces = [entry] + rest.prefix(9)
+        if let data = try? Self.makeEncoder().encode(recentPlaces) {
+            defaults.set(data, forKey: LocalLibrarySchema.recentPlacesKey)
+        }
+    }
+
+    func removeRecentPlace(id: UUID) {
+        recentPlaces.removeAll { $0.id == id }
+        if let data = try? Self.makeEncoder().encode(recentPlaces) {
+            defaults.set(data, forKey: LocalLibrarySchema.recentPlacesKey)
+        }
+    }
+
+    func clearRecentPlaces() {
+        recentPlaces = []
+        defaults.removeObject(forKey: LocalLibrarySchema.recentPlacesKey)
+    }
+
     func clearHistory() {
         history = []
+        recentPlaces = []
         defaults.removeObject(forKey: LocalLibrarySchema.historyKey)
+        defaults.removeObject(forKey: LocalLibrarySchema.recentPlacesKey)
     }
 
     // MARK: - Atomic Persistence

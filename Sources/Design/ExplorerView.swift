@@ -630,6 +630,7 @@ struct ExplorerView: View {
             SearchContents(search: search, library: library, map: map, units: settings.units,
                            offline: connectivity.isOffline, onSubmit: submit, onCategory: searchCategory,
                            onSuggestion: searchSuggestion, onResult: selectSearchPlace, onSavedPin: openSavedPin,
+                           onRecentPlace: openRecentPlace,
                            onShowResults: showSearchResultsOnMap,
                            onRetry: { repeatSearch(area: false) })
         }
@@ -1033,9 +1034,17 @@ struct ExplorerView: View {
     }
 
     private func selectSearchPlace(_ place: PlaceResult) {
+        library.recordRecentPlace(title: place.title, subtitle: place.shortAddress, point: place.point,
+                                  provider: place.provider, externalID: place.externalID)
         selectionCoordinator.bindBatch(search.places, selectedID: place.id)
         pick(MapSelection(point: place.point, item: place.item, searchResultID: place.id,
                           provider: place.provider, externalID: place.externalID))
+    }
+
+    private func openRecentPlace(_ entry: RecentPlaceEntry) {
+        selectionCoordinator.clearBatch()
+        pick(MapSelection(point: entry.point, name: entry.title, provider: entry.provider,
+                          externalID: entry.externalID))
     }
 
     private func pick(_ place: MapSelection, focus: Bool = true) {

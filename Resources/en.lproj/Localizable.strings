@@ -669,3 +669,31 @@
 "%lld lanes" = "%lld lanes";
 "%lld lanes, use lane %@" = "%lld lanes, use lane %@";
 "Fallback routing could not apply all avoidance preferences (highways/tolls)." = "Fallback routing could not apply all avoidance preferences (highways/tolls).";
+
+/* V6.3 Search Experience 2.0, Compass, Maneuver Preview & Settings */
+"North Up" = "North Up";
+"Heading Up" = "Heading Up";
+"Course Up" = "Course Up";
+"Map orientation" = "Map orientation";
+"Default orientation by mode" = "Default orientation by mode";
+"Map browsing" = "Map browsing";
+"Walking navigation" = "Walking navigation";
+"Driving navigation" = "Driving navigation";
+"Cycling navigation" = "Cycling navigation";
+"You can switch orientation at any time with a single tap on the map compass button. In North Up mode, rotating your phone moves only the blue location heading cone, never the map." = "You can switch orientation at any time with a single tap on the map compass button. In North Up mode, rotating your phone moves only the blue location heading cone, never the map.";
+"Back to navigation" = "Back to navigation";
+"Swipe to browse steps" = "Swipe to browse steps";
+"Previous result" = "Previous result";
+"Next result" = "Next result";
+"Recent places" = "Recent places";
+"Remove" = "Remove";
+"Supermarkets" = "Supermarkets";
+"Pharmacies" = "Pharmacies";
+"Sights" = "Sights";
+"ATMs" = "ATMs";
+"Google Places" = "Google Places";
+"Planned for V6.3.1" = "Planned for V6.3.1";
+"Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication." = "Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication.";
+"Apple Maps search and details only." = "Apple Maps search and details only.";
+"Apple Native Translucent Fallback + Open Regional Feeds" = "Apple Native Translucent Fallback + Open Regional Feeds";
+"Driving routes render as a solid blue line by default. Structured per-segment traffic colors the full route width independently of surrounding roads. Enabling Apple Native Traffic fallback switches uncovered driving routes to a continuous translucent blue fill so native MapKit traffic can show through (MapKit also shows traffic on surrounding roads in this mode)." = "Driving routes render as a solid blue line by default. Structured per-segment traffic colors the full route width independently of surrounding roads. Enabling Apple Native Traffic fallback switches uncovered driving routes to a continuous translucent blue fill so native MapKit traffic can show through (MapKit also shows traffic on surrounding roads in this mode).";

@@ -669,3 +669,31 @@
 "%lld lanes" = "%lld jízdních pruhů";
 "%lld lanes, use lane %@" = "%lld jízdních pruhů, použijte pruh %@";
 "Fallback routing could not apply all avoidance preferences (highways/tolls)." = "Záložní poskytovatel trasy nemohl uplatnit všechna omezení (dálnice/mýtné).";
+
+/* V6.3 Search Experience 2.0, Compass, Maneuver Preview & Settings */
+"North Up" = "Sever nahoře";
+"Heading Up" = "Směr telefonu";
+"Course Up" = "Směr jízdy";
+"Map orientation" = "Orientace mapy";
+"Default orientation by mode" = "Výchozí orientace podle režimu";
+"Map browsing" = "Prohlížení mapy";
+"Walking navigation" = "Pěší navigace";
+"Driving navigation" = "Automobilová navigace";
+"Cycling navigation" = "Cyklistická navigace";
+"You can switch orientation at any time with a single tap on the map compass button. In North Up mode, rotating your phone moves only the blue location heading cone, never the map." = "Orientaci mapy můžete kdykoli přepnout jediným klepnutím na kompas. V režimu Sever nahoře otáčení telefonu otáčí pouze modrý směrový kužel, nikoliv mapu.";
+"Back to navigation" = "Zpět k navigaci";
+"Swipe to browse steps" = "Přejeďte pro další pokyny";
+"Previous result" = "Předchozí výsledek";
+"Next result" = "Další výsledek";
+"Recent places" = "Nedávná místa";
+"Remove" = "Odstranit";
+"Supermarkets" = "Supermarkety";
+"Pharmacies" = "Lékárny";
+"Sights" = "Památky";
+"ATMs" = "Bankomaty";
+"Google Places" = "Google Places";
+"Planned for V6.3.1" = "Plánováno pro V6.3.1";
+"Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication." = "Kombinuje výsledky Apple Maps a Photon / OpenStreetMap s globálním řazením a bezpečnou deduplikací.";
+"Apple Maps search and details only." = "Pouze vyhledávání a detaily Apple Maps.";
+"Apple Native Translucent Fallback + Open Regional Feeds" = "Nativní průsvitný fallback Apple + otevřené regionální zdroje";
+"Driving routes render as a solid blue line by default. Structured per-segment traffic colors the full route width independently of surrounding roads. Enabling Apple Native Traffic fallback switches uncovered driving routes to a continuous translucent blue fill so native MapKit traffic can show through (MapKit also shows traffic on surrounding roads in this mode)." = "Automobilová trasa se ve výchozím nastavení vykresluje jako plná modrá čára. Strukturovaná segmentová doprava přebarvuje celou šířku trasy nezávisle na okolí. Zapnutí nativního dopravního fallbacku Apple přepne nepokryté úseky na souvislou průsvitnou modrou výplň (MapKit v tomto režimu zobrazuje také dopravu na okolních komunikacích).";

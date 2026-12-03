@@ -450,6 +450,8 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
 
         if case .category = query {
             switch settings.poiProvider {
+            case .off:
+                return []
             case .appleOnly:
                 return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
             case .openDataOnly:
@@ -528,6 +530,8 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
 
     func nearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) async throws -> [PlaceResult] {
         switch settings.poiProvider {
+        case .off:
+            return []
         case .openDataOnly:
             do {
                 let results = try await photon.nearby(category, center: center, radius: radius)

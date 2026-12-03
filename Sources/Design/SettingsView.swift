@@ -46,6 +46,13 @@ struct SettingsView: View {
                                          value: Text(settings.units.title))
                         }
                         Divider().padding(.leading, 56)
+                        NavigationLink {
+                            MapOrientationSettingsView(settings: settings)
+                        } label: {
+                            dashboardRow("Map orientation", icon: "safari.fill", tint: .indigo,
+                                         value: Text(settings.walkingOrientation.title))
+                        }
+                        Divider().padding(.leading, 56)
                         HStack(spacing: 12) {
                             iconBadge("iphone.radiowaves.left.and.right", tint: .teal)
                             Toggle("Haptic feedback", isOn: $settings.haptics)
@@ -616,6 +623,11 @@ private struct DataProvidersSettingsView: View {
                 Text(settings.searchProvider.subtitle)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                LabeledContent("Google Places") {
+                    Text("Planned for V6.3.1")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Section("Points of Interest") {
@@ -663,5 +675,43 @@ private struct DataProvidersSettingsView: View {
             }
         }
         .navigationTitle("Data providers")
+    }
+}
+
+@MainActor
+private struct MapOrientationSettingsView: View {
+    @Bindable var settings: MapSettings
+
+    var body: some View {
+        Form {
+            Section("Default orientation by mode") {
+                Picker("Map browsing", selection: $settings.browseOrientation) {
+                    Text(MapOrientationMode.northUp.title).tag(MapOrientationMode.northUp)
+                    Text(MapOrientationMode.headingUp.title).tag(MapOrientationMode.headingUp)
+                }
+                Picker("Walking navigation", selection: $settings.walkingOrientation) {
+                    Text(MapOrientationMode.northUp.title).tag(MapOrientationMode.northUp)
+                    Text(MapOrientationMode.headingUp.title).tag(MapOrientationMode.headingUp)
+                }
+                Picker("Driving navigation", selection: $settings.drivingOrientation) {
+                    Text(MapOrientationMode.courseUp.title).tag(MapOrientationMode.courseUp)
+                    Text(MapOrientationMode.northUp.title).tag(MapOrientationMode.northUp)
+                }
+                Picker("Cycling navigation", selection: $settings.cyclingOrientation) {
+                    Text(MapOrientationMode.courseUp.title).tag(MapOrientationMode.courseUp)
+                    Text(MapOrientationMode.northUp.title).tag(MapOrientationMode.northUp)
+                }
+                Picker("Free Drive", selection: $settings.freeDriveOrientation) {
+                    Text(MapOrientationMode.courseUp.title).tag(MapOrientationMode.courseUp)
+                    Text(MapOrientationMode.northUp.title).tag(MapOrientationMode.northUp)
+                }
+            }
+            Section {
+                Text("You can switch orientation at any time with a single tap on the map compass button. In North Up mode, rotating your phone moves only the blue location heading cone, never the map.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Map orientation")
     }
 }
