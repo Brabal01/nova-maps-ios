@@ -1,5 +1,13 @@
 # Project status
 
+## V6.1 Foundation & Release Safety (`1.5.1` build `12`, In Verification)
+
+`feature/v6-1-foundation-release-safety` branches from V6 (`b5e82b2`). It implements Safe Persistence (`PersistenceGuard`, versioned `LocalLibrary` & `RouteLibrary`, partial recovery, 5-backup ring + protected quarantine, downgrade protection), Secure Transactional Import/Export (`LibraryImportExport`, 5 MB / 5,000 pins / 200 collections limits, preview sheet, Merge/Replace, backup restore), Temporary POI Enrichment Safety (`PlaceEnrichmentPolicy.isTemporarilySuspended = true`, `externalPlaceEnrichmentEnabled = false`), CI/CD reconstruction (`feature/**`, `pull_request`, `NovaMaps-ReleaseSmoke` under `SideStore`, `validate-ipa.py`, `analyze-test-results.py` flaky detection, `release-manifest.json` Verified vs UNVERIFIED gating), and 24 new unit regression tests (`PersistenceSafetyAndImportTests`, `POIDataSafetyTests`). See [V6.1 Foundation & Release Safety](V6_1_FOUNDATION_RELEASE_SAFETY.md).
+
+- **Local Windows checks:** Localization 1:1 EN/CS parity verified (0 duplicates, 0 diffs).
+- **GitHub Actions CI (Xcode 27.2, Debug + Release `SideStore` smoke + IPA validation):** Triggered on push to `feature/v6-1-foundation-release-safety`.
+- **Physical iPhone 14 checks:** Pending SideStore / LiveContainer installation of `NovaMaps-v1.5.1-SideStore.ipa` and live upgrade persistence verification.
+
 ## V6 Integrated Traffic Rendering, Keyless Hybrid Search & Smart Saved Places (`1.5.0` build `11`, In Verification)
 
 `feature/v6-google-places-smart-search-traffic` branches from V5.2 (`0ae8c5b`). It delivers the P0 Integrated Traffic Rendering Engine (`TrafficRenderingEngine`, `TrafficRouteSlicer`, `.trafficSegment`, `.selectedTrafficCorridor`, independent surrounding-road vs active-route traffic toggles), keyless hybrid search and enrichment (`HybridPlaceSearchProvider`, `PhotonPlaceSearchProvider`, `OpeningHoursParser`, `PlaceEnrichmentService` with strict `PlaceEntityMatcher` over OSM Overpass + Wikidata/Wikipedia + Wikimedia Commons attributed photos, zero paid APIs/keys/scraping), Place Details 2.0, backward-compatible Saved Places collections (custom colors/icons, map display, notes, JSON import/export), zoom-adaptive Smart POI markers, dedicated Traffic & Data Providers settings, V6 unit tests (`TrafficRenderingEngineTests`, `OpenDataSearchAndLibraryTests`), and `docs/V7_PUBLIC_TRANSPORT_READINESS.md`.

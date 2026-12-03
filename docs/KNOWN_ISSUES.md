@@ -1,4 +1,10 @@
-# Known issues & verified limitations (V5)
+# Known issues & verified limitations (V6.1)
+
+## V6.1 (`1.5.1` build `12`)
+
+- **Real-time per-segment traffic data in Release (Deferred to V6.2):** Public Apple `MKRoute` does not expose per-segment congestion arrays. Release V6/V6.1 uses Apple MapKit's native traffic layer inside a translucent blue corridor fallback without fabricating congestion segments. Real per-segment traffic data integration is tracked for **V6.2 — Route Rendering & Traffic 2.0**.
+- **External POI enrichment temporarily suspended (F-004 / F-005 — Deferred to V6.4):** Automatic OpenStreetMap Overpass / Wikidata / Wikimedia Commons place-detail enrichment is intentionally paused in V6.1 (`PlaceEnrichmentPolicy.isTemporarilySuspended = true`) to prevent misattributed business details (e.g., Hotel vs. Restaurant sharing a name) and unconsented external requests. Apple Maps and Photon search + native details continue working normally.
+- **Physical SideStore upgrade check pending:** Automated Release IPA validation confirms bundle structure, `PrivacyInfo.xcprivacy`, localizations, ARM64 architecture, and absence of Debug fixtures, but does not replace live SideStore/LiveContainer installation and upgrade verification on a physical iPhone 14.
 
 ## V5.1
 

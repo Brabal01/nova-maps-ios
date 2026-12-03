@@ -1,4 +1,11 @@
-# Nova Maps — Cross-AI Handover (`feature/v6-google-places-smart-search-traffic`)
+# Nova Maps — Cross-AI Handover (`feature/v6-1-foundation-release-safety`)
+
+## V6.1 (`1.5.1` build `12`)
+
+- **Branch:** `feature/v6-1-foundation-release-safety` (branched from `feature/v6-google-places-smart-search-traffic` at `b5e82b2`).
+- **Scope:** Foundation & Release Safety addressing independent audit findings **F-003** (safe persistence & backups), **F-019** (transactional validated import/export), **F-004 & F-005** (temporary hard suspension of unverified external POI enrichment until V6.4), **F-011** (Release `SideStore` simulator smoke tests & strict IPA validation), and **F-023** (`feature/**` & `pull_request` CI triggers + Verified vs UNVERIFIED IPA gating).
+- **Documentation:** See [docs/V6_1_FOUNDATION_RELEASE_SAFETY.md](docs/V6_1_FOUNDATION_RELEASE_SAFETY.md), [ROADMAP.md](ROADMAP.md) (V6.1 → V13), and [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+- **Next milestone:** **V6.2 — Route Rendering & Traffic 2.0** (real per-segment traffic data source for Release, traffic segment visual tuning, continuous walking route).
 
 ## V6 (`1.5.0` build `11`)
 

@@ -1,5 +1,11 @@
 # Build and install
 
+## V6.1 Foundation & Release Safety (`1.5.1` build `12`)
+
+- **Automatic CI triggers:** Pushes and Pull Requests to `main` and any `feature/**` branch automatically trigger **iOS build** (skipping macOS runs on docs-only edits via `paths-ignore`).
+- **Release IPA validation:** `scripts/build-ipa.sh` invokes `scripts/validate-ipa.py` on `NovaMaps-v1.5.1-SideStore.ipa` (verifying single `.app`, `arm64`, iOS `18.0`, `cz.novamaps.ios`, version/build match, EN+CS localizations, `PrivacyInfo.xcprivacy`, `audio`+`location` background modes, zero Debug fixture strings in executable, zero unexpected entitlements/signatures, ZIP CRC, and SHA-256).
+- **Verified vs UNVERIFIED distribution gate:** `NovaMaps-SideStore-Verified` (containing `NovaMaps-v1.5.1-SideStore.ipa` + `release-manifest.json`) is published only after IPA validation, Debug tests, Release `SideStore` smoke tests (`scripts/test-release-smoke.sh`), and the flaky-free gate all succeed. If any test gate fails, only an explicitly marked `NovaMaps-SideStore-Diagnostic-UNVERIFIED` diagnostic artifact is uploaded.
+
 ## V4.1 verification
 
 Select `feature/v4-1-navigation-accuracy`. Use `verify_full=true` for both configurations and `smoke_apple=true` for the optional live guidance test. Set `guidance_smoke_only=true` for a standalone pass that skips device packaging and general simulator tests. The arm64 SideStore package is `NovaMaps-v1.3.1-SideStore.ipa`.

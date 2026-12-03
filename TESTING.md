@@ -1,5 +1,11 @@
 # Test plan
 
+## V6.1 Foundation & Release Safety (`1.5.1` build `12`)
+
+- **New unit suites:** `PersistenceSafetyAndImportTests` (19 scenarios covering F-003 corruption quarantine, partial recovery, legacy v1 migration, downgrade protection, Home/Work/collection integrity, `RouteLibrary` corruption guard, and F-019 import limits, invalid coordinates, schema rejection, atomic partial confirmation, exact deduplication, and replace-backup-restore) and `POIDataSafetyTests` (5 scenarios verifying F-004/F-005 temporary hard suspension of unverified external enrichment with zero network calls while preserving Apple/Photon search and native details).
+- **Release (`SideStore`) simulator smoke tests:** `NovaMaps-ReleaseSmoke` scheme runs `UITests/ReleaseSmokeTests.swift` against the actual `SideStore` Release configuration via `bash scripts/test-release-smoke.sh` (zero Debug fixtures, zero retries).
+- **Flaky-test reporting & Release quality gate:** `scripts/analyze-test-results.py` parses simulator test logs, publishes failed and retried-flaky test tables to GitHub Step Summary, and blocks `NovaMaps-SideStore-Verified` publication if any test fails or retries.
+
 ## V4.1 guidance accuracy
 
 The main CI runs the existing regression suite, new maneuver, values and diagnostics cases, and labeled right/left simulator screenshots. Optional `smoke_apple=true` runs actual `MKDirections` requests on a simulator after the regression suite. It records counts, classification summaries and confidence conflicts without persisting Apple geometry or original instruction text. Fields from a live route do not prove which real-world maneuver the driver reached. Follow the [supervised iPhone test plan](docs/V4_1_NAVIGATION_ACCURACY.md#practical-verification).
