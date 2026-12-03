@@ -65,8 +65,8 @@ struct RouteRenderDiagnostics: Equatable, Encodable, Sendable {
 enum RouteStyleSpec {
     static let drivingFillWidth: CGFloat = 8.5
     static let drivingCasingWidth: CGFloat = 13.0
-    static let hollowCorridorOuterWidth: CGFloat = 13.0
-    static let hollowCorridorInnerCutWidth: CGFloat = 7.8
+    static let translucentCorridorOuterWidth: CGFloat = 13.0
+    static let translucentCorridorFillWidth: CGFloat = 8.5
     static let walkingFillWidth: CGFloat = 7.5
     static let walkingCasingWidth: CGFloat = 11.0
     static let cyclingFillWidth: CGFloat = 7.5
@@ -76,26 +76,35 @@ enum RouteStyleSpec {
     static let alternativeFillWidth: CGFloat = 6.0
     static let alternativeCasingWidth: CGFloat = 9.5
 
-    static let drivingBlue = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 1.0)
-    static let drivingCasingBlue = UIColor(red: 0.01, green: 0.28, blue: 0.72, alpha: 0.92)
+    static let drivingBlue = UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) // #007AFF
+    static let drivingCasingBlue = UIColor(red: 0.0, green: 0.30, blue: 0.78, alpha: 0.94)
+    static let drivingTranslucentFallbackBlue = UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 0.64)
     static let walkingCyan = UIColor(red: 0.055, green: 0.647, blue: 0.914, alpha: 1.0) // #0EA5E9
     static let walkingCasingCyan = UIColor(red: 0.012, green: 0.412, blue: 0.631, alpha: 0.88) // #0369A1
     static let cyclingEmerald = UIColor(red: 0.06, green: 0.72, blue: 0.50, alpha: 1.0)
     static let cyclingCasingEmerald = UIColor(red: 0.02, green: 0.42, blue: 0.30, alpha: 0.65)
 }
 
-/// Renders an active driving route as a true hollow corridor (crisp outer rails + 100% transparent center)
-/// so native Apple MapKit traffic underneath shines through cleanly at every zoom level (fixes audit F-002).
-final class HollowRouteCorridorRenderer: MKOverlayPathRenderer {
+/// Renders an opt-in Apple Native Traffic fallback route with a crisp outer border and a continuous
+/// semi-translucent blue inner fill (replacing the V6.2 hollow two-rail corridor so the route always
+/// reads as a single bold navigation line while still allowing strong native traffic hints through).
+final class TranslucentTrafficCorridorRenderer: MKOverlayPathRenderer {
     let outerColor: UIColor
+    let innerFillColor: UIColor
     let outerWidth: CGFloat
-    let innerCutWidth: CGFloat
+    let innerFillWidth: CGFloat
 
-    init(polyline: MKPolyline, outerColor: UIColor, outerWidth: CGFloat = RouteStyleSpec.hollowCorridorOuterWidth,
-         innerCutWidth: CGFloat = RouteStyleSpec.hollowCorridorInnerCutWidth) {
+    init(
+        polyline: MKPolyline,
+        outerColor: UIColor,
+        innerFillColor: UIColor = RouteStyleSpec.drivingTranslucentFallbackBlue,
+        outerWidth: CGFloat = RouteStyleSpec.translucentCorridorOuterWidth,
+        innerFillWidth: CGFloat = RouteStyleSpec.translucentCorridorFillWidth
+    ) {
         self.outerColor = outerColor
+        self.innerFillColor = innerFillColor
         self.outerWidth = outerWidth
-        self.innerCutWidth = innerCutWidth
+        self.innerFillWidth = innerFillWidth
         super.init(overlay: polyline)
         self.lineCap = .round
         self.lineJoin = .round
@@ -121,12 +130,12 @@ final class HollowRouteCorridorRenderer: MKOverlayPathRenderer {
         guard let cgPath = path else { return }
         let safeZoom = max(zoomScale, 1e-6)
         let scaledOuter = outerWidth / safeZoom
-        let scaledInner = innerCutWidth / safeZoom
+        let scaledInner = innerFillWidth / safeZoom
 
         context.saveGState()
         context.beginTransparencyLayer(auxiliaryInfo: nil)
 
-        // 1. Stroke the crisp outer blue (or white-on-imagery) rails
+        // 1. Stroke the crisp outer casing border
         context.addPath(cgPath)
         context.setStrokeColor(outerColor.cgColor)
         context.setLineWidth(scaledOuter)
@@ -134,11 +143,12 @@ final class HollowRouteCorridorRenderer: MKOverlayPathRenderer {
         context.setLineJoin(.round)
         context.strokePath()
 
-        // 2. Punch out the full inner width with `.clear` so native MapKit traffic is 100% unobstructed
+        // 2. Replace the inner band cleanly with a continuous semi-translucent blue fill (never hollow)
         context.addPath(cgPath)
-        context.setBlendMode(.clear)
+        context.setBlendMode(.copy)
+        context.setStrokeColor(innerFillColor.cgColor)
         context.setLineWidth(scaledInner)
-        context.setLineCap(.butt)
+        context.setLineCap(.round)
         context.setLineJoin(.round)
         context.strokePath()
 
@@ -463,14 +473,14 @@ final class RouteOverlayManager {
 
         let imageryContrast = lastMapStyle != .standard
 
-        // Custom vector renderers for true hollow corridor (F-002) and road closures
+        // Custom vector renderers for opt-in translucent Apple traffic corridor and road closures
         switch line.path.style {
         case .selectedTrafficCorridor:
             let railColor = imageryContrast
                 ? UIColor.white.withAlphaComponent(0.90)
                 : RouteStyleSpec.drivingCasingBlue
             diagnostics.renderersCreated += 1
-            return HollowRouteCorridorRenderer(polyline: line.line, outerColor: railColor)
+            return TranslucentTrafficCorridorRenderer(polyline: line.line, outerColor: railColor)
         case .trafficSegment(.closed):
             diagnostics.renderersCreated += 1
             return ClosureTrafficOverlayRenderer(polyline: line.line, baseWidth: RouteStyleSpec.drivingFillWidth)

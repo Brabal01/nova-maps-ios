@@ -59,7 +59,7 @@ final class RouteFlow {
     func trafficState(settings: MapSettings?) -> TrafficRenderState {
         guard isOpen, session.draft.mode == .driving, let route = session.selected else { return .disabled }
         guard settings?.integrateTrafficIntoRoute ?? true else { return .disabled }
-        let allowAppleFallback = settings?.appleNativeTrafficFallback ?? true
+        let allowAppleFallback = settings?.appleNativeTrafficFallback ?? false
         guard let snapshot = trafficByRoute[route.id] else {
             return (route.providerMetadata.provider == .apple && allowAppleFallback) ? .appleCorridorFallback : .noData
         }
@@ -125,7 +125,7 @@ final class RouteFlow {
                 }
             } else {
                 let snapshot = trafficByRoute[route.id]
-                let allowAppleFallback = settings?.appleNativeTrafficFallback ?? true
+                let allowAppleFallback = settings?.appleNativeTrafficFallback ?? false
                 let style: RouteMapContent.Path.Style
                 switch session.draft.mode {
                 case .walking: style = .walking

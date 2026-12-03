@@ -174,19 +174,20 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         XCTAssertNotEqual(snapA?.routeID, snapB?.routeID)
     }
 
-    // MARK: - Pixel-Level Hollow Corridor Verification (F-002 & F-012)
+    // MARK: - Pixel-Level Translucent Corridor Verification (V6.3 B1 Solid Route Hotfix)
 
-    func testHollowRouteCorridorRendererHasTransparentCenterAndOpaqueOuterRails() throws {
+    func testTranslucentTrafficCorridorRendererHasContinuousTranslucentBlueFillAndOpaqueOuterBorder() throws {
         let coords = [
             CLLocationCoordinate2D(latitude: 49.5900, longitude: 17.2500),
             CLLocationCoordinate2D(latitude: 49.5920, longitude: 17.2500)
         ]
         let polyline = MKPolyline(coordinates: coords, count: coords.count)
-        let renderer = HollowRouteCorridorRenderer(
+        let renderer = TranslucentTrafficCorridorRenderer(
             polyline: polyline,
             outerColor: RouteStyleSpec.drivingCasingBlue,
+            innerFillColor: RouteStyleSpec.drivingTranslucentFallbackBlue,
             outerWidth: 14.0,
-            innerCutWidth: 8.0
+            innerFillWidth: 8.5
         )
 
         // Render straight horizontal test stroke into a deterministic 60x60 RGBA bitmap
@@ -218,11 +219,13 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
             pixels[(y * width + x) * 4 + 3]
         }
 
-        // Center of the route (y = 30) MUST be completely transparent (alpha == 0) so Apple native traffic shines through!
-        XCTAssertEqual(alphaAt(x: 30, y: 30), 0, "Hollow corridor center must be transparent (F-002)")
-        // Outer rails at y = 24 and y = 36 (offset 6px from center, inside [4..7] rail band) MUST be opaque!
-        XCTAssertGreaterThan(alphaAt(x: 30, y: 24), 150, "Top corridor rail must be visible")
-        XCTAssertGreaterThan(alphaAt(x: 30, y: 36), 150, "Bottom corridor rail must be visible")
+        // Center of the route (y = 30) MUST have continuous translucent blue fill (never hollow alpha == 0).
+        let centerAlpha = alphaAt(x: 30, y: 30)
+        XCTAssertGreaterThan(centerAlpha, 120, "Translucent fallback center must have visible blue fill")
+        XCTAssertLessThan(centerAlpha, 220, "Translucent fallback center must remain semi-translucent")
+        // Outer border at y = 24 and y = 36 MUST remain crisp and opaque.
+        XCTAssertGreaterThan(alphaAt(x: 30, y: 24), 180, "Top corridor border must be visible")
+        XCTAssertGreaterThan(alphaAt(x: 30, y: 36), 180, "Bottom corridor border must be visible")
     }
 
     // MARK: - Full-Width Traffic, Solid Walking Route, F-014, F-015, F-016

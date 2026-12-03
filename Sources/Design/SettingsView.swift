@@ -505,7 +505,7 @@ private struct TrafficSettingsView: View {
             return "TomTom Traffic (User Key) + Open Regional Feeds"
         }
         if settings.appleNativeTrafficFallback {
-            return "Apple Native Corridor Fallback + Open Regional Feeds"
+            return "Apple Native Translucent Fallback + Open Regional Feeds"
         }
         return "Open Regional Feeds only (no global segment feed)"
     }
@@ -518,7 +518,7 @@ private struct TrafficSettingsView: View {
                     .accessibilityIdentifier("appleTrafficFallbackToggle")
                 Toggle("Show traffic incidents", isOn: $settings.showTrafficIncidents)
                 Toggle("Show traffic delays", isOn: $settings.showTrafficDelays)
-                Text("Structured per-segment traffic colors the full route width independently of surrounding roads. When structured data is unavailable, Apple Native Traffic fallback opens a transparent corridor so native MapKit traffic shows through (MapKit also shows traffic on surrounding roads in this mode). You can turn this fallback off at any time.")
+                Text("Driving routes render as a solid blue line by default. Structured per-segment traffic colors the full route width independently of surrounding roads. Enabling Apple Native Traffic fallback switches uncovered driving routes to a continuous translucent blue fill so native MapKit traffic can show through (MapKit also shows traffic on surrounding roads in this mode).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
