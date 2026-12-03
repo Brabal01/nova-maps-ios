@@ -49,6 +49,22 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         XCTAssertEqual(snapshot?.hasStructuredSegments, false)
     }
 
+    func testAppleGeometryCannotReachEligibleTrafficAdapter() async {
+        let coordinator = GlobalTrafficCoordinator(adapters: [MeasuredTrafficAdapter()])
+        let points = sampleNorthboundRoute()
+        let apple = makeRoute(polyline: points, provider: .apple)
+        let open = makeRoute(polyline: points, provider: .osrm)
+        let appleEligible = await coordinator.hasStructuredAdapter(for: apple)
+        let openEligible = await coordinator.hasStructuredAdapter(for: open)
+        let appleSnapshot = await coordinator.traffic(for: apple, mode: .driving)
+        let openSnapshot = await coordinator.traffic(for: open, mode: .driving)
+        XCTAssertFalse(appleEligible)
+        XCTAssertTrue(openEligible)
+        XCTAssertEqual(appleSnapshot?.source, .appleNativeMapLayer)
+        XCTAssertTrue(appleSnapshot?.segments.isEmpty == true)
+        XCTAssertEqual(openSnapshot?.segments.map(\.severity), [.heavy])
+    }
+
     func testStaleTrafficObservationsAreDropped() {
         let polyline = sampleNorthboundRoute()
         let now = Date()
@@ -147,10 +163,8 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
             incidentTitle: "Road closed"
         )
         let matched = TrafficSegmentMatcher.match(observations: [sameDirJam, closure], onto: polyline, now: now)
-        XCTAssertEqual(matched.segments.count, 2)
-        XCTAssertTrue(matched.segments.contains { $0.severity == .heavy })
-        XCTAssertTrue(matched.segments.contains { $0.severity == .closed && $0.isClosure })
-        XCTAssertEqual(matched.incidents.count, 1)
+        XCTAssertEqual(matched.segments.map(\.severity), [.heavy])
+        XCTAssertEqual(matched.incidents.map(\.severity), [.closed])
     }
 
     func testCrossBorderRouteDetectsBothCountriesAndInvalidatesOnRouteChange() async {
@@ -230,7 +244,7 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
 
     // MARK: - Full-Width Traffic, Solid Walking Route, F-014, F-015, F-016
 
-    func testTrafficSegmentMatchesFullSelectedRouteWidthAndWalkingRouteIsContinuousSolid() {
+    func testWalkingRouteIsContinuousSolid() {
         let manager = RouteOverlayManager()
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let delegate = V62OverlayDelegate(manager: manager)
@@ -240,7 +254,6 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         let content = RouteMapContent(
             paths: [
                 .init(id: UUID(), geometry: [polyline], style: .selected),
-                .init(id: UUID(), geometry: [polyline], style: .trafficSegment(.heavy)),
                 .init(id: UUID(), geometry: [polyline], style: .walking),
                 .init(id: UUID(), geometry: [Array(polyline.prefix(2))], style: .traveled)
             ],
@@ -254,9 +267,6 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
             if let polyRenderer = manager.renderer(for: overlay) as? MKPolylineRenderer {
                 if polyRenderer.strokeColor == RouteStyleSpec.walkingCyan {
                     XCTAssertNil(polyRenderer.lineDashPattern, "Walking route must be continuous solid with zero dashes")
-                }
-                if polyRenderer.strokeColor == TrafficSeverity.heavy.overlayColor {
-                    XCTAssertEqual(polyRenderer.lineWidth, RouteStyleSpec.drivingFillWidth, accuracy: 0.01)
                 }
             }
         }
@@ -357,6 +367,22 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         }
         XCTAssertEqual(placements.count, 2)
         XCTAssertEqual(placements.first { $0.routeID == idB }?.anchor, routeB[1])
+    }
+}
+
+private struct MeasuredTrafficAdapter: RegionalTrafficAdapter {
+    let providerID = "measured-test"
+    let displayName = "Measured test"
+    let requiresUserKey = false
+
+    func supports(countries: [String]) -> Bool { true }
+
+    func fetchObservations(for polyline: [GeoPoint], countries: [String]) async throws -> [RawExternalTrafficObservation] {
+        guard polyline.count > 2 else { return [] }
+        return [
+            RawExternalTrafficObservation(providerID: providerID, coordinates: [polyline[1], polyline[2]],
+                                          bearingDegrees: 0, severity: .heavy, confidence: 1, updatedAt: Date())
+        ]
     }
 }
 

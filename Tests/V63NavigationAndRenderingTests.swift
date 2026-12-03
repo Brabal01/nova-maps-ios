@@ -23,7 +23,7 @@ final class V63NavigationAndRenderingTests: XCTestCase {
         XCTAssertTrue(reloaded.appleNativeTrafficFallback, "Explicit user opt-in must be preserved")
     }
 
-    func testSelectedRouteUsesSolidBlueFillAndFullWidthTrafficAndContinuousWalkingLine() {
+    func testSelectedRouteUsesSolidBlueFillAndContinuousWalkingLine() {
         let manager = RouteOverlayManager()
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
         let coords = [
@@ -32,27 +32,22 @@ final class V63NavigationAndRenderingTests: XCTestCase {
         ]
         let content = RouteMapContent(paths: [
             .init(id: UUID(), geometry: [coords], style: .selected),
-            .init(id: UUID(), geometry: [coords], style: .trafficSegment(.heavy)),
             .init(id: UUID(), geometry: [coords], style: .walking)
         ])
         manager.update(on: map, content: content, mapStyle: .standard, provider: .apple,
                        trafficState: .segmentedActive, trafficSource: .structuredFeed)
 
         var selectedFillWidth: CGFloat?
-        var trafficWidth: CGFloat?
         var walkingHasDashes = false
         for overlay in map.overlays {
             guard let renderer = manager.renderer(for: overlay) as? MKPolylineRenderer else { continue }
             if renderer.strokeColor == RouteStyleSpec.drivingBlue {
                 selectedFillWidth = renderer.lineWidth
-            } else if renderer.strokeColor == TrafficSeverity.heavy.overlayColor {
-                trafficWidth = renderer.lineWidth
             } else if renderer.strokeColor == RouteStyleSpec.walkingCyan {
                 walkingHasDashes = (renderer.lineDashPattern?.isEmpty == false)
             }
         }
         XCTAssertEqual(selectedFillWidth, RouteStyleSpec.drivingFillWidth)
-        XCTAssertEqual(trafficWidth, RouteStyleSpec.drivingFillWidth)
         XCTAssertFalse(walkingHasDashes, "Walking route must remain continuous solid cyan")
     }
 
@@ -191,38 +186,94 @@ final class V63NavigationAndRenderingTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(maneuvers.count, 2)
 
         var controller = ManeuverPreviewController()
-        let t0 = Date()
+        let t0 = ContinuousClock().now
         let previewed = controller.stepForward(maneuvers: maneuvers, routeID: routeID, now: t0)
         XCTAssertNotNil(previewed)
         XCTAssertTrue(controller.isPreviewing)
 
-        // Driving stationary: NO inactivity timeout after 30s
+        // A stopped car beside the actual turn can continue reviewing the route.
         XCTAssertNil(ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
             state: controller.state, mode: .driving, speed: 0.0,
-            realManeuverDistance: 400, realManeuverKind: .right, now: t0.addingTimeInterval(30)
+            realManeuverDistance: 8, realManeuverKind: .right, gpsAccuracy: 5,
+            isApproaching: false, now: t0.advanced(by: .seconds(60))
         ))
-        // Driving moving: 15s inactivity triggers auto-return
         XCTAssertEqual(ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
             state: controller.state, mode: .driving, speed: 12.0,
-            realManeuverDistance: 400, realManeuverKind: .right, now: t0.addingTimeInterval(16)
+            realManeuverDistance: 400, realManeuverKind: .right, gpsAccuracy: 5,
+            isApproaching: true, now: t0.advanced(by: .seconds(30))
         ), .inactivityTimeout)
-        // Driving imminent <= 150m triggers auto-return immediately
+        XCTAssertFalse(controller.observeApproach(maneuverID: s0.id, distance: 100, accuracy: 5, now: t0))
+        let approaching = controller.observeApproach(maneuverID: s0.id, distance: 89, accuracy: 5,
+                                                     now: t0.advanced(by: .seconds(1)))
+        XCTAssertTrue(approaching)
+        controller.setInteracting(true, now: t0.advanced(by: .seconds(2)))
         XCTAssertEqual(ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
             state: controller.state, mode: .driving, speed: 10.0,
-            realManeuverDistance: 120, realManeuverKind: .right, now: t0.addingTimeInterval(2)
+            realManeuverDistance: 89, realManeuverKind: .right, gpsAccuracy: 5,
+            isApproaching: approaching, now: t0.advanced(by: .seconds(2))
         ), .imminentManeuver)
-        // Walking: no inactivity timeout, returns at <= 40m
         XCTAssertNil(ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
-            state: controller.state, mode: .walking, speed: 1.3,
-            realManeuverDistance: 90, realManeuverKind: .right, now: t0.addingTimeInterval(60)
+            state: controller.state, mode: .driving, speed: 12,
+            realManeuverDistance: 400, realManeuverKind: .right, gpsAccuracy: 5,
+            isApproaching: true, now: t0.advanced(by: .seconds(60))
         ))
+        controller.setInteracting(false, now: t0.advanced(by: .seconds(60)))
         XCTAssertEqual(ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
-            state: controller.state, mode: .walking, speed: 1.3,
-            realManeuverDistance: 35, realManeuverKind: .right, now: t0.addingTimeInterval(2)
+            state: controller.state, mode: .walking, speed: 1.5,
+            realManeuverDistance: 35, realManeuverKind: .right, gpsAccuracy: 5,
+            isApproaching: true, now: t0.advanced(by: .seconds(120))
         ), .imminentManeuver)
+        XCTAssertNil(ManeuverPreviewAutoReturnPolicy.inactivityDeadline(state: controller.state, mode: .walking, speed: 1.5))
+        XCTAssertEqual(ManeuverPreviewAutoReturnPolicy.inactivityDeadline(state: controller.state, mode: .cycling, speed: 5),
+                       t0.advanced(by: .seconds(105)))
 
         // Route recalculation immediately invalidates preview
         XCTAssertEqual(controller.validate(routeID: UUID(), maneuvers: maneuvers), .routeRecalculated)
         XCTAssertFalse(controller.isPreviewing)
+    }
+
+    func testTenFastSwipesAndBoundaryInteractionKeepLatestPreview() {
+        let routeID = UUID()
+        let point = GeoPoint(latitude: 49, longitude: 17)!
+        let maneuvers = (0...10).map { index in
+            let step = RouteManeuver(instruction: "At the roundabout, take the second exit", notice: nil,
+                                     distance: 100, geometry: [point], source: .appleDirections)
+            return ManeuverResolver.resolve(
+                step, routeID: routeID, legIndex: 0, stepIndex: index, location: point,
+                offset: Double(index * 100), shape: .init(angle: nil, circle: false),
+                endsLeg: false, finalLeg: false
+            )
+        }
+        var controller = ManeuverPreviewController()
+        let start = ContinuousClock().now
+        for index in 1...10 {
+            let time = start.advanced(by: .milliseconds(index * 100))
+            controller.setInteracting(true, now: time)
+            let next = controller.stepForward(maneuvers: maneuvers, routeID: routeID, now: time)
+            controller.setInteracting(false, now: time)
+            XCTAssertEqual(next?.id, maneuvers[index].id)
+            XCTAssertEqual(next?.roundabout, maneuvers[index].roundabout)
+        }
+        let boundary = start.advanced(by: .seconds(29))
+        XCTAssertEqual(controller.stepForward(maneuvers: maneuvers, routeID: routeID, now: boundary)?.id,
+                       maneuvers[10].id)
+        XCTAssertEqual(ManeuverPreviewAutoReturnPolicy.inactivityDeadline(state: controller.state, mode: .driving, speed: 10),
+                       boundary.advanced(by: .seconds(30)))
+        XCTAssertEqual(controller.stepBackward(maneuvers: maneuvers, routeID: routeID, now: boundary)?.id,
+                       maneuvers[9].id)
+        XCTAssertEqual(controller.validate(routeID: UUID(), maneuvers: maneuvers), .routeRecalculated)
+    }
+
+    func testPanelDragKeepsScrolledContentAndHorizontalCarouselIndependent() {
+        let downward = CGSize(width: 8, height: 55)
+        let carousel = CGSize(width: 70, height: 8)
+        XCTAssertFalse(PanelDrag.canResize(downward, fromScroll: true, atTop: false))
+        XCTAssertTrue(PanelDrag.canResize(downward, fromScroll: true, atTop: true))
+        XCTAssertFalse(PanelDrag.canResize(carousel, fromScroll: true, atTop: true))
+        XCTAssertEqual(PanelDrag.detent(heights: [0, 250, 480], current: 1, translation: 10, projected: 20), 1)
+        XCTAssertEqual(PanelDrag.detent(heights: [0, 250, 480], current: 1, translation: 60, projected: 230), 0)
+        XCTAssertEqual(PanelDrag.detent(heights: [0, 250, 480], current: 0, translation: -60, projected: -300), 1)
+        XCTAssertNil(ManeuverSwipe.step(translation: downward, predicted: downward))
+        XCTAssertEqual(ManeuverSwipe.step(translation: carousel, predicted: carousel), -1)
     }
 }

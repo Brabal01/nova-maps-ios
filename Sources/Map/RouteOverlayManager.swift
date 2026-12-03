@@ -20,14 +20,12 @@ struct RouteMapMarker: Equatable {
 struct RouteMapContent: Equatable {
     struct Path: Equatable {
         enum Style: Equatable {
-            case selected, selectedTrafficCorridor, alternative, partial, traveled, walking, cycling, transit(hexColor: String?)
-            case trafficSegment(TrafficSeverity)
+            case selected, driving, selectedTrafficCorridor, alternative, partial, traveled, walking, cycling, transit(hexColor: String?)
 
             var zRank: Int {
                 switch self {
                 case .alternative: 0
-                case .partial, .selected, .selectedTrafficCorridor, .cycling, .walking, .transit: 1
-                case .trafficSegment: 2
+                case .partial, .selected, .driving, .selectedTrafficCorridor, .cycling, .walking, .transit: 1
                 case .traveled: 3
                 }
             }
@@ -40,6 +38,7 @@ struct RouteMapContent: Equatable {
 
     var paths: [Path] = []
     var markers: [RouteMapMarker] = []
+    var drivingPaint: [UUID: [DrivingRoutePaint]] = [:]
 }
 
 struct RouteRenderDiagnostics: Equatable, Encodable, Sendable {
@@ -158,56 +157,6 @@ final class TranslucentTrafficCorridorRenderer: MKOverlayPathRenderer {
     }
 }
 
-/// Renders a verified road closure segment across the full inner route width with a crisp hazard stripe.
-final class ClosureTrafficOverlayRenderer: MKOverlayPathRenderer {
-    let baseWidth: CGFloat
-
-    init(polyline: MKPolyline, baseWidth: CGFloat = RouteStyleSpec.drivingFillWidth) {
-        self.baseWidth = baseWidth
-        super.init(overlay: polyline)
-        self.strokeColor = TrafficSeverity.closed.overlayColor
-        self.lineWidth = baseWidth
-        self.lineCap = .butt
-        self.lineJoin = .round
-    }
-
-    override func createPath() {
-        guard let polyline = overlay as? MKPolyline, polyline.pointCount >= 2 else {
-            path = nil
-            return
-        }
-        let mutable = CGMutablePath()
-        let pts = polyline.points()
-        mutable.move(to: point(for: pts[0]))
-        for idx in 1..<polyline.pointCount {
-            mutable.addLine(to: point(for: pts[idx]))
-        }
-        path = mutable
-    }
-
-    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
-        guard let cgPath = path else { return }
-        let safeZoom = max(zoomScale, 1e-6)
-        let width = baseWidth / safeZoom
-
-        context.saveGState()
-        context.addPath(cgPath)
-        context.setStrokeColor(TrafficSeverity.closed.overlayColor.cgColor)
-        context.setLineWidth(width)
-        context.setLineCap(.butt)
-        context.setLineJoin(.round)
-        context.strokePath()
-
-        context.addPath(cgPath)
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.88).cgColor)
-        context.setLineWidth(max(1.5 / safeZoom, width * 0.34))
-        context.setLineCap(.butt)
-        context.setLineDash(phase: 0, lengths: [6.0 / safeZoom, 6.0 / safeZoom])
-        context.strokePath()
-        context.restoreGState()
-    }
-}
-
 final class RouteMarkerAnnotation: NSObject, MKAnnotation {
     let descriptor: RouteMapMarker
     let coordinate: CLLocationCoordinate2D
@@ -227,6 +176,7 @@ final class RouteOverlayManager {
         let path: RouteMapContent.Path
         let line: MKPolyline
         let isCasing: Bool
+        let legIndex: Int
     }
 
     private var content = RouteMapContent()
@@ -234,6 +184,8 @@ final class RouteOverlayManager {
     private var lineRegistry: [ObjectIdentifier: DrawnLine] = [:]
     private var annotations: [RouteMarkerAnnotation] = []
     private var lastMapStyle: MapStyle = .standard
+    private var drivingPaint: [UUID: [DrivingRoutePaint]] = [:]
+    private var mapTraits = UITraitCollection()
     private(set) var diagnostics = RouteRenderDiagnostics()
 
     var overlayAccessibilitySummary: String {
@@ -248,6 +200,7 @@ final class RouteOverlayManager {
                 reason: String? = nil) {
         let styleChanged = mapStyle != lastMapStyle
         lastMapStyle = mapStyle
+        mapTraits = map.traitCollection
 
         if let provider {
             diagnostics.activeProvider = provider.rawValue
@@ -257,6 +210,8 @@ final class RouteOverlayManager {
 
         let pathsChanged = content.paths != newContent.paths
         let hasDesync = detectDesync(on: map)
+        let oldPaint = drivingPaint
+        drivingPaint = newContent.drivingPaint
 
         if pathsChanged || styleChanged || hasDesync {
             let effectiveReason: String
@@ -273,6 +228,14 @@ final class RouteOverlayManager {
                 effectiveReason = "route-update"
             }
             reconcilePaths(on: map, newPaths: newContent.paths, forceRebuild: styleChanged || hasDesync, reason: effectiveReason)
+        }
+        if oldPaint != drivingPaint {
+            for entry in lines where entry.path.style == .driving {
+                let paint = paint(for: entry, in: drivingPaint)
+                guard self.paint(for: entry, in: oldPaint) != paint,
+                      let renderer = map.renderer(for: entry.line) as? SegmentedDrivingRouteRenderer else { continue }
+                renderer.update(from: paint)
+            }
         }
 
         if content.markers != newContent.markers {
@@ -334,7 +297,7 @@ final class RouteOverlayManager {
     }
 
     /// Registers all overlay metadata BEFORE calling `map.addOverlays` so synchronous `renderer(for:)` lookups
-    /// always succeed on the first MapKit callback. Preserves deterministic z-ordering (alternatives < active < traffic < traveled).
+    /// always succeed on the first MapKit callback. Preserves deterministic z-ordering (alternatives < active < traveled).
     private func reconcilePaths(on map: MKMapView, newPaths: [RouteMapContent.Path],
                                 forceRebuild: Bool, reason: String) {
         let dedupedNew = deduplicatePaths(newPaths)
@@ -375,7 +338,7 @@ final class RouteOverlayManager {
         var invalidSegments = 0
         for path in orderedNew {
             if !requiresOrderedRebuild && oldByID[path.id] == path { continue }
-            for rawSegment in path.geometry {
+            for (legIndex, rawSegment) in path.geometry.enumerated() {
                 let sanitized = Self.sanitize(rawSegment)
                 if sanitized.count < 2 {
                     invalidSegments += 1
@@ -384,10 +347,10 @@ final class RouteOverlayManager {
                 let coordinates = sanitized.map(\.coordinate)
                 if needsCasing(path.style) {
                     let casing = MKPolyline(coordinates: coordinates, count: coordinates.count)
-                    added.append(DrawnLine(path: path, line: casing, isCasing: true))
+                    added.append(DrawnLine(path: path, line: casing, isCasing: true, legIndex: legIndex))
                 }
                 let fill = MKPolyline(coordinates: coordinates, count: coordinates.count)
-                added.append(DrawnLine(path: path, line: fill, isCasing: false))
+                added.append(DrawnLine(path: path, line: fill, isCasing: false, legIndex: legIndex))
             }
         }
         diagnostics.invalidGeometrySegments += invalidSegments
@@ -423,10 +386,7 @@ final class RouteOverlayManager {
             total + path.geometry.reduce(0) { $0 + $1.count }
         }
         diagnostics.registeredOverlayCount = lineRegistry.count
-        diagnostics.trafficSegmentCount = paths.reduce(0) { count, path in
-            if case .trafficSegment = path.style { return count + 1 }
-            return count
-        }
+        diagnostics.trafficSegmentCount = drivingPaint.values.flatMap { $0 }.reduce(0) { $0 + $1.congestion.count }
         let registeredIDs = Set(lineRegistry.keys)
         diagnostics.activeOverlayCount = map.overlays.reduce(0) { count, overlay in
             count + (registeredIDs.contains(ObjectIdentifier(overlay as AnyObject)) ? 1 : 0)
@@ -458,7 +418,7 @@ final class RouteOverlayManager {
     private func needsCasing(_ style: RouteMapContent.Path.Style) -> Bool {
         switch style {
         case .selected, .alternative, .cycling, .walking, .transit: return true
-        case .selectedTrafficCorridor, .partial, .traveled, .trafficSegment: return false
+        case .driving, .selectedTrafficCorridor, .partial, .traveled: return false
         }
     }
 
@@ -474,17 +434,19 @@ final class RouteOverlayManager {
 
         let imageryContrast = lastMapStyle != .standard
 
-        // Custom vector renderers for opt-in translucent Apple traffic corridor and road closures
+        // Custom vector renderers for opt-in translucent Apple traffic corridor and segmented driving routes
         switch line.path.style {
+        case .driving:
+            diagnostics.renderersCreated += 1
+            let renderer = SegmentedDrivingRouteRenderer(polyline: line.line, imagery: imageryContrast, traits: mapTraits)
+            renderer.update(from: paint(for: line, in: drivingPaint), invalidate: false)
+            return renderer
         case .selectedTrafficCorridor:
             let railColor = imageryContrast
                 ? UIColor.white.withAlphaComponent(0.90)
                 : RouteStyleSpec.drivingCasingBlue
             diagnostics.renderersCreated += 1
             return TranslucentTrafficCorridorRenderer(polyline: line.line, outerColor: railColor)
-        case .trafficSegment(.closed):
-            diagnostics.renderersCreated += 1
-            return ClosureTrafficOverlayRenderer(polyline: line.line, baseWidth: RouteStyleSpec.drivingFillWidth)
         default:
             break
         }
@@ -504,14 +466,8 @@ final class RouteOverlayManager {
                 renderer.strokeColor = RouteStyleSpec.drivingBlue
                 renderer.lineWidth = RouteStyleSpec.drivingFillWidth
             }
-        case .selectedTrafficCorridor:
+        case .driving, .selectedTrafficCorridor:
             break
-        case let .trafficSegment(severity):
-            // Full inner-width congestion band rendered directly above `.selected` fill inside its outer casing.
-            renderer.lineCap = .butt
-            renderer.lineJoin = .round
-            renderer.strokeColor = severity.overlayColor
-            renderer.lineWidth = RouteStyleSpec.drivingFillWidth
         case .cycling:
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
@@ -576,6 +532,11 @@ final class RouteOverlayManager {
         }
         diagnostics.renderersCreated += 1
         return renderer
+    }
+
+    private func paint(for line: DrawnLine, in layers: [UUID: [DrivingRoutePaint]]) -> DrivingRoutePaint? {
+        guard let paints = layers[line.path.id], paints.indices.contains(line.legIndex) else { return nil }
+        return paints[line.legIndex]
     }
 
     nonisolated static func color(fromHex raw: String) -> UIColor? {
@@ -681,7 +642,7 @@ final class RouteOverlayManager {
         for entry in lines where !entry.isCasing {
             let distance = distanceToLine(at: tap, line: entry.line, map: map)
             switch entry.path.style {
-            case .selected, .selectedTrafficCorridor, .cycling, .transit, .walking, .trafficSegment:
+            case .selected, .driving, .selectedTrafficCorridor, .cycling, .transit, .walking:
                 selectedDistance = min(selectedDistance, distance)
             case .alternative:
                 alternatives[entry.path.id] = min(alternatives[entry.path.id] ?? .infinity, distance)

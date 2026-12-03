@@ -6,6 +6,30 @@ import XCTest
 final class RoundaboutLaneAndRoadObjectsV62Tests: XCTestCase {
     // MARK: - Roundabout Intelligence (Milestone 8)
 
+    func testAppleRoundaboutInstructionsAcrossLanguages() {
+        let point = GeoPoint(latitude: 49.5919, longitude: 17.2721)!
+        let instructions: [(String, Int?)] = [
+            ("Z kruhového objezdu vyjeďte druhým výjezdem na Silnice 55", 2),
+            ("Z kruhového objezdu vyjeďte 3. výjezdem", 3),
+            ("Take the fourth exit at the roundabout", 4),
+            ("Im Kreisverkehr die zweite Ausfahrt nehmen", 2),
+            ("Au rond-point, prenez la 3e sortie", 3),
+            ("En la rotonda, toma la segunda salida", 2),
+            ("Enter the roundabout", nil)
+        ]
+        for (instruction, exit) in instructions {
+            let step = RouteManeuver(instruction: instruction, notice: nil, distance: 130,
+                                     geometry: [point], source: .appleDirections)
+            let maneuver = ManeuverResolver.resolve(
+                step, routeID: UUID(), legIndex: 0, stepIndex: 0,
+                location: point, offset: 130, shape: .init(angle: nil, circle: false),
+                endsLeg: false, finalLeg: false
+            )
+            XCTAssertEqual(maneuver.kind, .roundabout, instruction)
+            XCTAssertEqual(maneuver.roundabout?.exitNumber, exit, instruction)
+        }
+    }
+
     func testOlomoucVejdovskehoFirstExitRegressionScenario() {
         // Olomouc Vejdovského approach: 130m ahead, 1st exit onto Vejdovského, short right arc (no 105° circle)
         let olomoucPoint = GeoPoint(latitude: 49.5919, longitude: 17.2721)!

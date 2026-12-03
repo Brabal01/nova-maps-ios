@@ -33,7 +33,8 @@ struct RoundaboutIconView: View {
 
                 // 3. Convert relative exit angle (0°=up/straight, +90°=right, -90°=left) to Canvas radians
                 // Canvas angles: 0 rad = right (+X), +pi/2 = down (+Y), -pi/2 = up (-Y)
-                let exitCanvasDeg = details.exitAngleDegrees - 90.0
+                let exitCanvasDeg = details.exitAngleDegrees.map { $0 - 90.0 }
+                let arcEnd = exitCanvasDeg ?? (details.drivingSide.isRoundaboutClockwise ? 315.0 : -135.0)
                 let startCanvasDeg = 90.0 // bottom entry
 
                 var arcPath = Path()
@@ -46,13 +47,14 @@ struct RoundaboutIconView: View {
                     center: CGPoint(x: cx, y: cy),
                     radius: radius,
                     startAngle: .degrees(startCanvasDeg),
-                    endAngle: .degrees(exitCanvasDeg),
+                    endAngle: .degrees(arcEnd),
                     clockwise: pathClockwiseFlag
                 )
                 context.stroke(arcPath, with: .color(foregroundColor),
                                style: StrokeStyle(lineWidth: strokeW, lineCap: .round))
 
                 // 4. Exit arm extending outward from ring at exitCanvasDeg + arrowhead
+                guard let exitCanvasDeg else { return }
                 let rad = exitCanvasDeg * .pi / 180.0
                 let ux = cos(rad)
                 let uy = sin(rad)

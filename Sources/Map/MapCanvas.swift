@@ -123,8 +123,7 @@ struct MapCanvas: UIViewRepresentable {
         // Surrounding-road traffic (`settings.traffic`) is strictly independent when structured segments are active.
         // Only enable MapKit's native map-wide traffic layer when surrounding-road traffic is ON, or when the
         // explicit Apple Native Traffic corridor fallback toggle is ON and no structured segments cover the route.
-        let needsAppleCorridorTraffic = routeTrafficState == .appleCorridorFallback && settings.appleNativeTrafficFallback
-        let traffic = settings.traffic || needsAppleCorridorTraffic
+        let traffic = routeTrafficState.showsNativeTraffic(surrounding: settings.traffic)
         if map.showsTraffic != traffic { map.showsTraffic = traffic }
         if map.showsUserLocation != showLocation { map.showsUserLocation = showLocation }
         if map.isPitchEnabled != pitched { map.isPitchEnabled = pitched }

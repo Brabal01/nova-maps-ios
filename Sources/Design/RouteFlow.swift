@@ -58,14 +58,9 @@ final class RouteFlow {
 
     func trafficState(settings: MapSettings?) -> TrafficRenderState {
         guard isOpen, session.draft.mode == .driving, let route = session.selected else { return .disabled }
-        guard settings?.integrateTrafficIntoRoute ?? true else { return .disabled }
-        let allowAppleFallback = settings?.appleNativeTrafficFallback ?? false
-        guard let snapshot = trafficByRoute[route.id] else {
-            return (route.providerMetadata.provider == .apple && allowAppleFallback) ? .appleCorridorFallback : .noData
-        }
-        if snapshot.hasStructuredSegments { return .segmentedActive }
-        if snapshot.source == .appleNativeMapLayer && allowAppleFallback { return .appleCorridorFallback }
-        return .noData
+        return TrafficRenderState.resolve(integrated: settings?.integrateTrafficIntoRoute ?? true,
+                                          appleFallback: settings?.appleNativeTrafficFallback ?? false,
+                                          provider: route.providerMetadata.provider, snapshot: trafficByRoute[route.id])
     }
 
     var activeTrafficSource: TrafficDataSource {
@@ -75,7 +70,8 @@ final class RouteFlow {
 
     func refreshTraffic(settings: MapSettings) {
         trafficTask?.cancel()
-        guard isOpen, session.draft.mode == .driving, !session.alternatives.isEmpty else {
+        guard isOpen, settings.integrateTrafficIntoRoute,
+              session.draft.mode == .driving, !session.alternatives.isEmpty else {
             trafficByRoute = [:]
             return
         }
@@ -125,38 +121,25 @@ final class RouteFlow {
                 }
             } else {
                 let snapshot = trafficByRoute[route.id]
-                let allowAppleFallback = settings?.appleNativeTrafficFallback ?? false
+                let traffic = trafficState(settings: settings)
                 let style: RouteMapContent.Path.Style
                 switch session.draft.mode {
                 case .walking: style = .walking
                 case .cycling: style = .cycling
-                case .driving, .transit:
-                    if session.draft.mode == .driving && integrateTraffic {
-                        if snapshot?.hasStructuredSegments == true {
-                            style = .selected
-                        } else if allowAppleFallback && (snapshot?.source == .appleNativeMapLayer || route.providerMetadata.provider == .apple) {
-                            style = .selectedTrafficCorridor
-                        } else {
-                            style = .selected
-                        }
-                    } else {
-                        style = .selected
-                    }
+                case .driving: style = traffic == .appleCorridorFallback ? .selectedTrafficCorridor : .driving
+                case .transit: style = .selected
                 }
-                content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: style))
+                let legs = route.legs.map(\.option.geometry)
+                content.paths.append(.init(id: route.id, geometry: legs, style: style))
+                if traffic == .segmentedActive, let snapshot {
+                    content.drivingPaint[route.id] = DrivingRoutePaint.make(legs: legs, segments: snapshot.segments)
+                }
 
-                if session.draft.mode == .driving, integrateTraffic, let snapshot, snapshot.hasStructuredSegments {
-                    let fullPolyline = route.legs.flatMap(\.option.geometry)
-                    let slices = TrafficRouteSlicer.slice(polyline: fullPolyline, segments: snapshot.segments)
-                    for slice in slices {
-                        content.paths.append(.init(id: slice.id, geometry: [slice.points], style: .trafficSegment(slice.severity)))
-                    }
-                    if showIncidents {
-                        for incident in snapshot.incidents {
-                            let delayText = showDelays ? snapshot.formattedDelay : nil
-                            content.markers.append(.init(point: incident.point, title: incident.title,
-                                                         kind: .trafficIncident(severity: incident.severity, delayText: delayText)))
-                        }
+                if session.draft.mode == .driving, integrateTraffic, showIncidents, let snapshot, !snapshot.isStale() {
+                    for incident in snapshot.incidents {
+                        let delayText = showDelays ? snapshot.formattedDelay : nil
+                        content.markers.append(.init(point: incident.point, title: incident.title,
+                                                     kind: .trafficIncident(severity: incident.severity, delayText: delayText)))
                     }
                 }
             }

@@ -147,17 +147,8 @@ enum TrafficSegmentMatcher {
             if rejectedByParallelAmbiguity && projectedOffsets.isEmpty { continue }
             guard let minOff = projectedOffsets.min(), let maxOff = projectedOffsets.max() else { continue }
 
-            // Point incidents (single coordinate) span a conservative +/- 45m visual corridor if confirmed.
-            let startOffset: Double
-            let endOffset: Double
-            if maxOff - minOff < 15.0 {
-                startOffset = max(0, minOff - 45)
-                endOffset = min(totalLength, maxOff + 45)
-            } else {
-                startOffset = max(0, minOff)
-                endOffset = min(totalLength, maxOff)
-            }
-            guard endOffset - startOffset >= 10 else { continue }
+            let startOffset = max(0, minOff)
+            let endOffset = min(totalLength, maxOff)
 
             // 4. Reject if observation polyline itself is much longer than its matched route span (e.g. crossing road)
             if obs.coordinates.count >= 2 {
@@ -168,7 +159,9 @@ enum TrafficSegmentMatcher {
                 }
             }
 
-            matchedSegments.append(
+            // A point observation identifies an incident. Painting a span requires measured extent.
+            if obs.isMeasured, endOffset - startOffset >= 10 {
+              matchedSegments.append(
                 TrafficSegment(
                     startOffsetMeters: startOffset,
                     endOffsetMeters: endOffset,
@@ -185,7 +178,8 @@ enum TrafficSegmentMatcher {
                     directionBearingDegrees: derivedBearing,
                     isClosure: obs.isClosure
                 )
-            )
+              )
+            }
 
             if let title = obs.incidentTitle, !title.isEmpty,
                let anchor = TrafficRouteSlicer.point(atOffsetMeters: (startOffset + endOffset) * 0.5, along: polyline) {
@@ -532,11 +526,16 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
         let storedAt: Date
     }
 
+    private struct InFlight {
+        let id: UUID
+        let task: Task<RouteTrafficSnapshot?, Never>
+    }
+
     private let adapters: [any RegionalTrafficAdapter]
     private let cacheTTL: TimeInterval
     private let clock: @Sendable () -> Date
     private var cache: [UUID: CacheEntry] = [:]
-    private var inFlight: [UUID: Task<RouteTrafficSnapshot?, Never>] = [:]
+    private var inFlight: [UUID: InFlight] = [:]
     private var cooldownUntilByProvider: [String: Date] = [:]
 
     init(
@@ -554,20 +553,27 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
 
     /// Returns whether at least one structured traffic adapter is currently enabled/applicable for the route.
     func hasStructuredAdapter(for route: RouteAlternative) -> Bool {
+        guard Self.allowsRouteMatching(route) else { return false }
         let polyline = route.legs.flatMap(\.option.geometry)
         let countries = GlobalRegionEngine.traversedCountries(along: polyline)
         return adapters.contains { $0.supports(countries: countries) }
     }
 
+    private static func allowsRouteMatching(_ route: RouteAlternative) -> Bool {
+        !route.legs.isEmpty && route.legs.allSatisfy {
+            [.osrm, .valhalla].contains($0.option.providerMetadata.provider)
+        }
+    }
+
     func invalidate(routeID: UUID) {
         cache.removeValue(forKey: routeID)
-        inFlight[routeID]?.cancel()
+        inFlight[routeID]?.task.cancel()
         inFlight.removeValue(forKey: routeID)
     }
 
     func invalidateAll() {
         cache.removeAll()
-        for task in inFlight.values { task.cancel() }
+        for request in inFlight.values { request.task.cancel() }
         inFlight.removeAll()
     }
 
@@ -578,14 +584,16 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
             return entry.snapshot
         }
         if let existing = inFlight[route.id] {
-            return await existing.value
+            return await existing.task.value
         }
 
         let task = Task<RouteTrafficSnapshot?, Never> {
             await self.fetchFresh(for: route, now: now)
         }
-        inFlight[route.id] = task
+        let id = UUID()
+        inFlight[route.id] = InFlight(id: id, task: task)
         let result = await task.value
+        guard inFlight[route.id]?.id == id else { return nil }
         inFlight.removeValue(forKey: route.id)
         if let result {
             if cache.count > 16 { cache.removeAll() }
@@ -595,8 +603,17 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
     }
 
     private func fetchFresh(for route: RouteAlternative, now: Date) async -> RouteTrafficSnapshot? {
-        let polyline = route.legs.flatMap(\.option.geometry)
         let advisories = route.legs.flatMap(\.option.notices)
+        let isApple = route.legs.contains { $0.option.providerMetadata.provider == .apple }
+        guard Self.allowsRouteMatching(route) else {
+            return RouteTrafficSnapshot(
+                routeID: route.id, segments: [], incidents: [], totalDelaySeconds: nil,
+                coverage: isApple ? .mapLayerOnly : .none, source: isApple ? .appleNativeMapLayer : .none,
+                timestamp: now, advisories: advisories, providerID: isApple ? "apple-native" : "none",
+                providerDisplayName: isApple ? "Apple MapKit" : "Unavailable"
+            )
+        }
+        let polyline = route.legs.flatMap(\.option.geometry)
         let countries = GlobalRegionEngine.traversedCountries(along: polyline)
         let regionCode = countries.first
 
@@ -628,14 +645,14 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
             }
         }
 
-        if !allSegments.isEmpty {
+        if !allSegments.isEmpty || !allIncidents.isEmpty {
             let totalDelay = allSegments.compactMap(\.delaySeconds).reduce(0, +)
             return RouteTrafficSnapshot(
                 routeID: route.id,
                 segments: allSegments,
                 incidents: allIncidents,
                 totalDelaySeconds: totalDelay > 0 ? totalDelay : nil,
-                coverage: activeProviderIDs.contains("tomtom-user-key") ? .full : .partial,
+                coverage: .partial,
                 source: .structuredFeed,
                 timestamp: now,
                 advisories: advisories,
@@ -643,24 +660,6 @@ actor GlobalTrafficCoordinator: RouteTrafficProvider {
                 providerDisplayName: activeProviderNames.joined(separator: " · "),
                 regionCode: regionCode,
                 expiresAt: now.addingTimeInterval(240)
-            )
-        }
-
-        // Honest fallback when no structured per-segment feed covers this route: never fabricate segments.
-        if route.providerMetadata.provider == .apple {
-            return RouteTrafficSnapshot(
-                routeID: route.id,
-                segments: [],
-                incidents: [],
-                totalDelaySeconds: nil,
-                coverage: .mapLayerOnly,
-                source: .appleNativeMapLayer,
-                timestamp: now,
-                advisories: advisories,
-                providerID: "apple-native",
-                providerDisplayName: "Apple MapKit",
-                regionCode: regionCode,
-                expiresAt: now.addingTimeInterval(300)
             )
         }
 

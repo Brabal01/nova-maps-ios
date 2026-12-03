@@ -19,16 +19,19 @@ struct NavigationScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var map = MapEngine()
     @State private var camera: MapCameraState = .following
     @State private var recenterNonce: UUID? = nil
     @State private var liveMapHeading: Double = 0
     @State private var maneuverPreview = ManeuverPreviewController()
+    @State private var maneuverSwipeDirection = 1
     @State private var pitch = false
     @State private var fit: RouteCameraRequest?
     @State private var sheet: Sheet?
     @State private var showLayersOverlay = false
     @State private var drawerExpanded = false
+    @State private var drawerHeight: CGFloat = 240
     @State private var recentre: Task<Void, Never>?
     @State private var drawing: RouteMapContent = RouteMapContent()
     @State private var drawnOffset: Double?
@@ -134,9 +137,6 @@ struct NavigationScreen: View {
                     }
 
                     bottomPanel
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                            if abs(bottomBarHeight - h) > 2 { bottomBarHeight = h }
-                        }
                 }
             }
         }
@@ -148,15 +148,30 @@ struct NavigationScreen: View {
         }
         .onChange(of: session.routeID) {
             if maneuverPreview.isPreviewing {
-                exitManeuverPreview()
+                exitManeuverPreview(reason: .routeRecalculated)
             }
-            refreshActiveTraffic()
+            activeTraffic = nil
+            startTrafficLoop()
             redraw(force: true)
         }
         .onChange(of: session.frame) {
+            evaluateManeuverPreviewAutoReturn(readingNewFix: true)
+        }
+        .onChange(of: session.state) {
+            if session.state == .recalculating, maneuverPreview.isPreviewing {
+                exitManeuverPreview(reason: .routeRecalculated)
+            }
+        }
+        .task(id: previewInactivityDeadline) {
+            guard let deadline = previewInactivityDeadline else { return }
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            guard !Task.isCancelled, previewInactivityDeadline == deadline else { return }
             evaluateManeuverPreviewAutoReturn()
         }
-        .onChange(of: mapSettings.integrateTrafficIntoRoute) { redraw(force: true) }
+        .onChange(of: mapSettings.integrateTrafficIntoRoute) {
+            startTrafficLoop()
+            redraw(force: true)
+        }
         .onChange(of: mapSettings.appleNativeTrafficFallback) { redraw(force: true) }
         .onChange(of: mapSettings.showTrafficIncidents) { redraw(force: true) }
         .onChange(of: session.geometryOffset) { redraw(force: false) }
@@ -381,7 +396,7 @@ struct NavigationScreen: View {
         }
 
         return VStack(spacing: 0) {
-            if isPreviewing {
+            if showsDarkHUD && maneuvers.count > 1 {
                 HStack(spacing: 8) {
                     Label("Preview", systemImage: "eye.fill")
                         .font(.caption.weight(.bold))
@@ -400,9 +415,12 @@ struct NavigationScreen: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 9)
                 .padding(.bottom, 2)
+                .opacity(isPreviewing ? 1 : 0)
+                .accessibilityHidden(!isPreviewing)
                 .accessibilityIdentifier("maneuverPreviewBanner")
             }
 
+            ZStack {
             HStack(alignment: .center, spacing: 14) {
                 let badgeFill: Color = if !showsDarkHUD {
                     NovaPalette.inset
@@ -417,13 +435,7 @@ struct NavigationScreen: View {
                 }
 
                 Group {
-                    if let displayedStep, displayedStep.kind == .roundabout {
-                        let details = displayedStep.roundabout ?? RoundaboutResolver.resolveDetails(
-                            exitNumber: displayedStep.exitNumber,
-                            turnAngleDegrees: nil,
-                            location: displayedStep.location,
-                            confidence: .textOnly
-                        )
+                    if let details = displayedStep?.roundabout {
                         RoundaboutIconView(
                             details: details,
                             foregroundColor: showsDarkHUD ? .white : instructionTone.color,
@@ -465,16 +477,16 @@ struct NavigationScreen: View {
                             }
                             Text(step.presentationInstruction)
                                 .font(.headline.weight(.semibold))
-                                .lineLimit(2)
+                                .lineLimit(2, reservesSpace: true)
                                 .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                         }
 
-                        if let towards = step.signpost?.primaryLabel, !towards.isEmpty {
-                            Text(towards)
+                        let towards = step.signpost?.primaryLabel ?? ""
+                        Text(towards.isEmpty ? " " : towards)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.76))
                                 .lineLimit(1)
-                        }
+                                .accessibilityHidden(towards.isEmpty)
                     } else {
                         Text(stateLabel).font(.headline.weight(.bold))
                     }
@@ -506,6 +518,18 @@ struct NavigationScreen: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            .id(displayedStep?.id)
+            .transition(maneuverTransition)
+            }
+            .modifier(ManeuverSwipe(
+                enabled: showsDarkHUD && maneuvers.count > 1,
+                onInteraction: { maneuverPreview.setInteracting($0) },
+                onStep: { direction in
+                    guard maneuverPreview.state.isInteracting else { return }
+                    stepPreview(direction)
+                }
+            ))
+            .clipped()
 
             // V6.2 Milestone 9.4: Lane Guidance panel directly BELOW the main maneuver instruction
             if let lanes = displayedLanes {
@@ -516,14 +540,10 @@ struct NavigationScreen: View {
             }
 
             // Seamlessly attached "Then ..." secondary maneuver strip (shown in live mode only)
-            if showsDarkHUD, !isPreviewing, let next = session.progress?.following,
+            if showsDarkHUD, let next = session.progress?.following,
                let current = session.progress?.current, next.offset - current.offset <= 500 {
                 HStack(spacing: 8) {
-                    if next.kind == .roundabout {
-                        let details = next.roundabout ?? RoundaboutResolver.resolveDetails(
-                            exitNumber: next.exitNumber, turnAngleDegrees: nil,
-                            location: next.location, confidence: .textOnly
-                        )
+                    if let details = next.roundabout {
                         RoundaboutIconView(details: details, foregroundColor: .white.opacity(0.92), size: 22)
                     } else {
                         Image(systemName: next.kind.symbol)
@@ -547,6 +567,8 @@ struct NavigationScreen: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .background(NovaPalette.guidanceSecondaryFill)
+                .opacity(isPreviewing ? 0 : 1)
+                .accessibilityHidden(isPreviewing)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -560,26 +582,22 @@ struct NavigationScreen: View {
         )
         .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
         .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 24)
-                .onEnded { value in
-                    guard abs(value.translation.width) > abs(value.translation.height) * 1.2 else { return }
-                    if value.translation.width < -28 {
-                        stepPreviewForward()
-                    } else if value.translation.width > 28 {
-                        stepPreviewBackward()
-                    }
-                }
-        )
         .accessibilityElement(children: .combine)
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: stepPreviewForward()
-            case .decrement: stepPreviewBackward()
+            case .increment: stepPreview(1)
+            case .decrement: stepPreview(-1)
             @unknown default: break
             }
         }
         .accessibilityIdentifier("navigationInstruction")
+    }
+
+    private var maneuverTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        let comesFromTrailing = (maneuverSwipeDirection > 0) == (layoutDirection == .leftToRight)
+        return .asymmetric(insertion: .move(edge: comesFromTrailing ? .trailing : .leading),
+                           removal: .move(edge: comesFromTrailing ? .leading : .trailing))
     }
 
     private func exitBadge(_ title: LocalizedStringKey) -> some View {
@@ -752,8 +770,13 @@ struct NavigationScreen: View {
     // MARK: - Compact 1-Row Telemetry Bar + Expandable Drawer
 
     private var bottomPanel: some View {
-        VStack(spacing: 0) {
-            // Grab handle for swipe up/down
+        InteractivePanel(
+            detents: [0, drawerHeight], selection: drawerExpanded ? 1 : 0,
+            allowsDrag: true, scrollID: nil,
+            onSelection: { setDrawerExpanded($0 == 1) },
+            onSettledHeight: { if abs(bottomBarHeight - $0) > 2 { bottomBarHeight = $0 } }
+        ) {
+          VStack(spacing: 0) {
             Capsule()
                 .fill(.secondary.opacity(0.38))
                 .frame(width: 36, height: 4)
@@ -796,12 +819,7 @@ struct NavigationScreen: View {
                         Spacer(minLength: 4)
                     }
 
-                    Button {
-                        NovaHaptics.selection(enabled: mapSettings.haptics)
-                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
-                            drawerExpanded.toggle()
-                        }
-                    } label: {
+                    Button { setDrawerExpanded(!drawerExpanded) } label: {
                         Image(systemName: drawerExpanded ? "chevron.down" : "chevron.up")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.primary)
@@ -813,31 +831,31 @@ struct NavigationScreen: View {
                     .accessibilityIdentifier("navigationOptions")
                 }
 
-                // Expandable Navigation Drawer (with accidental-tap-protected End Navigation)
-                if drawerExpanded {
-                    Divider()
-                    drawerActions
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
+          }
+        } detail: {
+            VStack(alignment: .leading, spacing: 10) {
+                Divider()
+                drawerActions
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if height > 0 { drawerHeight = height }
+            }
         }
         .frame(maxWidth: 620)
         .novaGlassSheet(topCornersOnly: true, radius: 28)
         .ignoresSafeArea(.container, edges: .bottom)
-        .gesture(
-            DragGesture(minimumDistance: 20).onEnded { value in
-                if value.translation.height < -24 && !drawerExpanded {
-                    NovaHaptics.selection(enabled: mapSettings.haptics)
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { drawerExpanded = true }
-                } else if value.translation.height > 24 && drawerExpanded {
-                    NovaHaptics.selection(enabled: mapSettings.haptics)
-                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { drawerExpanded = false }
-                }
-            }
-        )
         .frame(maxWidth: .infinity)
+    }
+
+    private func setDrawerExpanded(_ expanded: Bool) {
+        guard drawerExpanded != expanded else { return }
+        NovaHaptics.selection(enabled: mapSettings.haptics)
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { drawerExpanded = expanded }
     }
 
     private func compactMetrics(_ progress: NavigationProgress) -> some View {
@@ -1114,13 +1132,11 @@ struct NavigationScreen: View {
     #endif
 
     private var navigationTrafficState: TrafficRenderState {
-        guard session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute else { return .disabled }
-        if activeTraffic?.hasStructuredSegments == true { return .segmentedActive }
-        if mapSettings.appleNativeTrafficFallback &&
-            (activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple) {
-            return .appleCorridorFallback
-        }
-        return .noData
+        TrafficRenderState.resolve(
+            integrated: session.guided && session.mode == .driving && mapSettings.integrateTrafficIntoRoute,
+            appleFallback: mapSettings.appleNativeTrafficFallback,
+            provider: session.activeProvider, snapshot: activeTraffic
+        )
     }
 
     private var navigationTrafficSource: TrafficDataSource {
@@ -1129,9 +1145,11 @@ struct NavigationScreen: View {
 
     private func startTrafficLoop() {
         trafficRefreshTask?.cancel()
-        refreshActiveTraffic()
-        guard session.mode == .driving, let route = session.activeRoute else { return }
+        trafficRefreshTask = nil
+        guard session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute,
+              let route = session.activeRoute else { return }
         trafficRefreshTask = Task {
+            await fetchActiveTraffic()
             // Audit F-016: Do not run a periodic 90s polling loop when no structured traffic adapter
             // is enabled or covers the current route.
             let hasStructured = await GlobalTrafficCoordinator.shared.hasStructuredAdapter(for: route)
@@ -1142,10 +1160,6 @@ struct NavigationScreen: View {
                 await fetchActiveTraffic()
             }
         }
-    }
-
-    private func refreshActiveTraffic() {
-        Task { await fetchActiveTraffic() }
     }
 
     private func fetchActiveTraffic() async {
@@ -1163,6 +1177,7 @@ struct NavigationScreen: View {
         #endif
         let provider = DefaultRouteTrafficProvider(allowDebugPreview: debugPreview)
         let snapshot = await provider.traffic(for: route, mode: session.mode)
+        guard !Task.isCancelled, session.routeID == route.id, mapSettings.integrateTrafficIntoRoute else { return }
         // Audit F-016: Ignore timestamp-only changes so identical traffic data never forces a map redraw.
         let visuallyUnchanged = snapshot?.hasEquivalentVisualContent(to: activeTraffic) ?? (activeTraffic == nil)
         activeTraffic = snapshot
@@ -1202,40 +1217,29 @@ struct NavigationScreen: View {
             switch session.mode {
             case .walking: style = .walking
             case .cycling: style = .cycling
-            case .driving, .transit:
-                if session.mode == .driving && mapSettings.integrateTrafficIntoRoute {
-                    if activeTraffic?.hasStructuredSegments == true {
-                        style = .selected
-                    } else if mapSettings.appleNativeTrafficFallback &&
-                                (activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple) {
-                        style = .selectedTrafficCorridor
-                    } else {
-                        style = .selected
-                    }
-                } else {
-                    style = .selected
-                }
+            case .driving: style = navigationTrafficState == .appleCorridorFallback ? .selectedTrafficCorridor : .driving
+            case .transit: style = .selected
             }
             if !cachedFullPaths.isEmpty {
                 content.paths.append(.init(id: session.routeID, geometry: cachedFullPaths, style: style))
             }
-            if session.mode == .driving, mapSettings.integrateTrafficIntoRoute,
-               let traffic = activeTraffic, traffic.hasStructuredSegments {
-                let flatRoute = cachedFullPaths.flatMap { $0 }
-                let slices = TrafficRouteSlicer.slice(polyline: flatRoute, segments: traffic.segments, traveledMeters: offset)
-                for slice in slices {
-                    content.paths.append(.init(id: slice.id, geometry: [slice.points], style: .trafficSegment(slice.severity)))
-                }
-                if mapSettings.showTrafficIncidents {
-                    for incident in traffic.incidents {
-                        let delayText = mapSettings.showTrafficDelays ? traffic.formattedDelay : nil
-                        content.markers.append(.init(point: incident.point, title: incident.title,
-                                                     kind: .trafficIncident(severity: incident.severity, delayText: delayText)))
-                    }
+            if style == .driving {
+                let segments = navigationTrafficState == .segmentedActive ? activeTraffic?.segments ?? [] : []
+                content.drivingPaint[session.routeID] = DrivingRoutePaint.make(
+                    legs: cachedFullPaths, segments: segments, traveledMeters: offset
+                )
+            } else {
+                let traveled = geometry.paths(from: 0, through: offset)
+                if !traveled.isEmpty { content.paths.append(.init(id: traveledID, geometry: traveled, style: .traveled)) }
+            }
+            if session.mode == .driving, mapSettings.integrateTrafficIntoRoute, mapSettings.showTrafficIncidents,
+               let traffic = activeTraffic, !traffic.isStale() {
+                for incident in traffic.incidents {
+                    let delayText = mapSettings.showTrafficDelays ? traffic.formattedDelay : nil
+                    content.markers.append(.init(point: incident.point, title: incident.title,
+                                                 kind: .trafficIncident(severity: incident.severity, delayText: delayText)))
                 }
             }
-            let traveled = geometry.paths(from: 0, through: offset)
-            if !traveled.isEmpty { content.paths.append(.init(id: traveledID, geometry: traveled, style: .traveled)) }
         }
         let targets = session.remainingTargets
         for (index, point) in targets.enumerated() {
@@ -1272,48 +1276,72 @@ struct NavigationScreen: View {
         fit = RouteCameraRequest(points: (session.frame.map { [$0.position] } ?? []) + remaining + alternative)
     }
 
-    private func stepPreviewForward() {
+    private func stepPreview(_ direction: Int) {
         guard session.validInstructions, session.mode != .transit else { return }
         let maneuvers = upcomingManeuvers
         guard maneuvers.count > 1 else { return }
-        if maneuverPreview.stepForward(maneuvers: maneuvers, routeID: session.routeID) != nil {
-            NovaHaptics.selection(enabled: mapSettings.haptics)
-            recentre?.cancel()
-            fit = nil
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
+        let previous = maneuverPreview.previewedManeuverID
+        guard direction > 0 || previous != nil else { return }
+        maneuverSwipeDirection = direction
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
+            let next = direction > 0
+                ? maneuverPreview.stepForward(maneuvers: maneuvers, routeID: session.routeID)
+                : maneuverPreview.stepBackward(maneuvers: maneuvers, routeID: session.routeID)
+            if let next, next.id != previous {
+                NovaHaptics.selection(enabled: mapSettings.haptics)
+                recentre?.cancel()
+                fit = nil
                 camera = .maneuverPreview
+            } else if next == nil && previous != nil {
+                exitManeuverPreview()
             }
         }
     }
 
-    private func stepPreviewBackward() {
-        guard maneuverPreview.isPreviewing else { return }
-        let maneuvers = upcomingManeuvers
-        NovaHaptics.selection(enabled: mapSettings.haptics)
-        if maneuverPreview.stepBackward(maneuvers: maneuvers, routeID: session.routeID) == nil {
-            exitManeuverPreview()
-        }
+    private var previewSpeed: Double? {
+        guard session.state == .navigating || session.state == .simulation else { return nil }
+        return session.frame?.speed
     }
 
-    private func exitManeuverPreview() {
+    private var previewInactivityDeadline: ContinuousClock.Instant? {
+        ManeuverPreviewAutoReturnPolicy.inactivityDeadline(state: maneuverPreview.state,
+                                                            mode: session.mode, speed: previewSpeed)
+    }
+
+    private func exitManeuverPreview(reason: ManeuverPreviewAutoReturnReason = .manualReturn) {
+        session.log.note(state: session.state, progress: nil, event: "maneuverPreview.\(reason.rawValue)")
         maneuverPreview.exit()
         follow()
     }
 
-    private func evaluateManeuverPreviewAutoReturn() {
+    private func evaluateManeuverPreviewAutoReturn(readingNewFix: Bool = false) {
         guard maneuverPreview.isPreviewing else { return }
-        if maneuverPreview.validate(routeID: session.routeID, maneuvers: upcomingManeuvers) != nil {
-            exitManeuverPreview()
+        if let reason = maneuverPreview.validate(routeID: session.routeID, maneuvers: upcomingManeuvers) {
+            exitManeuverPreview(reason: reason)
             return
         }
-        if ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
+        let progress = session.progress
+        let accuracy = session.frame?.horizontalAccuracy ?? -1
+        var approaching = false
+        if readingNewFix {
+            let usable = progress?.reliable == true && session.frame?.isEstimated == false &&
+                session.frame?.deviation == nil && previewSpeed != nil &&
+                (progress?.routeMatchState == .onRoute || progress?.routeMatchState == .withinPedestrianCorridor)
+            approaching = maneuverPreview.observeApproach(
+                maneuverID: usable ? progress?.current?.id : nil,
+                distance: progress?.maneuverDistance, accuracy: accuracy
+            )
+        }
+        if let reason = ManeuverPreviewAutoReturnPolicy.shouldAutoReturn(
             state: maneuverPreview.state,
             mode: session.mode,
-            speed: session.frame?.speed,
-            realManeuverDistance: session.progress?.maneuverDistance,
-            realManeuverKind: session.progress?.current?.kind
-        ) != nil {
-            exitManeuverPreview()
+            speed: previewSpeed,
+            realManeuverDistance: progress?.maneuverDistance,
+            realManeuverKind: progress?.current?.kind,
+            gpsAccuracy: accuracy,
+            isApproaching: approaching
+        ) {
+            exitManeuverPreview(reason: reason)
         }
     }
 
@@ -1330,6 +1358,11 @@ struct NavigationScreen: View {
     private func gesture(_ active: Bool) {
         guard camera != .routeOverview else { return }
         recentre?.cancel()
+        if maneuverPreview.isPreviewing {
+            maneuverPreview.setInteracting(active)
+            camera = active ? .freeExploration : .maneuverPreview
+            return
+        }
         camera = .freeExploration
         if !active && session.settings.value.resumeCamera {
             let time = session.settings.value.resumeSeconds

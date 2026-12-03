@@ -53,22 +53,17 @@ final class TrafficRenderingEngineTests: XCTestCase {
         map.delegate = delegate
 
         let polyline = sampleRoutePolyline()
-        let slices = TrafficRouteSlicer.slice(
-            polyline: polyline,
-            segments: [
-                TrafficSegment(startOffsetMeters: 150, endOffsetMeters: 350, severity: .moderate),
-                TrafficSegment(startOffsetMeters: 350, endOffsetMeters: 550, severity: .heavy),
-                TrafficSegment(startOffsetMeters: 550, endOffsetMeters: 680, severity: .severe)
-            ]
-        )
+        let segments = [
+            TrafficSegment(startOffsetMeters: 150, endOffsetMeters: 350, severity: .moderate),
+            TrafficSegment(startOffsetMeters: 350, endOffsetMeters: 550, severity: .heavy),
+            TrafficSegment(startOffsetMeters: 550, endOffsetMeters: 680, severity: .severe)
+        ]
 
         var content = RouteMapContent()
+        let routeID = UUID()
         content.paths.append(.init(id: UUID(), geometry: [polyline], style: .alternative))
-        content.paths.append(.init(id: UUID(), geometry: [polyline], style: .selected))
-        for slice in slices {
-            content.paths.append(.init(id: slice.id, geometry: [slice.points], style: .trafficSegment(slice.severity)))
-        }
-        content.paths.append(.init(id: UUID(), geometry: [Array(polyline.prefix(2))], style: .traveled))
+        content.paths.append(.init(id: routeID, geometry: [polyline], style: .driving))
+        content.drivingPaint[routeID] = DrivingRoutePaint.make(legs: [polyline], segments: segments)
 
         manager.update(
             on: map,
@@ -83,12 +78,84 @@ final class TrafficRenderingEngineTests: XCTestCase {
         XCTAssertEqual(manager.diagnostics.trafficSegmentCount, 3)
         XCTAssertEqual(manager.diagnostics.trafficRenderState, TrafficRenderState.segmentedActive.rawValue)
         XCTAssertEqual(manager.diagnostics.renderState, "rendered")
-        XCTAssertGreaterThanOrEqual(map.overlays.count, 6)
+        XCTAssertEqual(map.overlays.count, 3)
+        let route = try? XCTUnwrap(map.overlays.last)
+        XCTAssertTrue(route.flatMap { map.renderer(for: $0) } is SegmentedDrivingRouteRenderer)
 
-        // Verify deterministic zRank ordering: alternative < selected < trafficSegment < traveled
-        XCTAssertLessThan(RouteMapContent.Path.Style.alternative.zRank, RouteMapContent.Path.Style.selected.zRank)
-        XCTAssertLessThan(RouteMapContent.Path.Style.selected.zRank, RouteMapContent.Path.Style.trafficSegment(.heavy).zRank)
-        XCTAssertLessThan(RouteMapContent.Path.Style.trafficSegment(.heavy).zRank, RouteMapContent.Path.Style.traveled.zRank)
+        let overlays = map.overlays.map { ObjectIdentifier($0 as AnyObject) }
+        content.drivingPaint[routeID] = DrivingRoutePaint.make(legs: [polyline], segments: segments,
+                                                              traveledMeters: 220)
+        manager.update(on: map, content: content, trafficState: .segmentedActive, trafficSource: .structuredFeed)
+        XCTAssertEqual(map.overlays.map { ObjectIdentifier($0 as AnyObject) }, overlays)
+    }
+
+    func testDrivingPaintHasEqualWidthAtTwoZoomsAndAcrossTileClips() throws {
+        let start = GeoPoint(latitude: 49, longitude: 17)!
+        let end = GeoPoint(latitude: 49, longitude: 17.02)!
+        let polyline = [start, end]
+        let length = TrafficRouteSlicer.polylineLength(polyline)
+        let coordinates = polyline.map(\.coordinate)
+        let overlay = MKPolyline(coordinates: coordinates, count: coordinates.count)
+        let renderer = SegmentedDrivingRouteRenderer(polyline: overlay, imagery: false,
+                                                     traits: UITraitCollection(userInterfaceStyle: .light))
+        let traffic = TrafficSegment(startOffsetMeters: length * 0.4, endOffsetMeters: length * 0.8, severity: .heavy)
+        renderer.update(from: DrivingRoutePaint.make(legs: [polyline], segments: [traffic]).first, invalidate: false)
+        let a = MKMapPoint(start.coordinate)
+        let b = MKMapPoint(end.coordinate)
+        let local = renderer.point(for: a)
+        for span in [64, 112] {
+            let zoom = CGFloat(Double(span) / (b.x - a.x))
+            let width = 140
+            let height = 40
+            var pixels = [UInt8](repeating: 0, count: width * height * 4)
+            try pixels.withUnsafeMutableBytes { buffer in
+                let context = try XCTUnwrap(CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                let originX = a.x - 12 / Double(zoom)
+                let originY = a.y - 20 / Double(zoom)
+                context.scaleBy(x: zoom, y: zoom)
+                context.translateBy(x: 12 / zoom - local.x, y: 20 / zoom - local.y)
+                let boundary = 12 + span / 2
+                for (left, right) in [(0, boundary), (boundary, width)] {
+                    let rect = MKMapRect(x: originX + Double(left) / Double(zoom), y: originY,
+                                         width: Double(right - left) / Double(zoom), height: Double(height) / Double(zoom))
+                    context.saveGState()
+                    context.clip(to: renderer.rect(for: rect))
+                    renderer.draw(rect, zoomScale: zoom, in: context)
+                    context.restoreGState()
+                }
+            }
+            func rows(at x: Int, matching: (UInt8, UInt8) -> Bool) -> [Int] {
+                (0..<height).filter { row in
+                    let index = (row * width + x) * 4
+                    return matching(pixels[index], pixels[index + 2])
+                }
+            }
+            let blue = rows(at: 12 + span / 4) { $0 < 25 && $1 > 245 }
+            let redLeft = rows(at: 11 + span / 2) { $0 > 240 && $1 < 80 }
+            let redRight = rows(at: 12 + span / 2) { $0 > 240 && $1 < 80 }
+            XCTAssertFalse(blue.isEmpty)
+            XCTAssertEqual(redLeft, blue)
+            XCTAssertEqual(redRight, blue)
+        }
+    }
+
+    func testStructuredPaintAndNativeMapTrafficAreIndependent() {
+        let snapshot = RouteTrafficSnapshot(
+            routeID: UUID(), segments: [TrafficSegment(startOffsetMeters: 5, endOffsetMeters: 50, severity: .heavy)],
+            incidents: [], totalDelaySeconds: nil, coverage: .partial, source: .structuredFeed,
+            timestamp: Date(), advisories: []
+        )
+        let structured = TrafficRenderState.resolve(integrated: true, appleFallback: true,
+                                                   provider: .osrm, snapshot: snapshot)
+        XCTAssertEqual(structured, .segmentedActive)
+        XCTAssertFalse(structured.showsNativeTraffic(surrounding: false))
+        XCTAssertTrue(structured.showsNativeTraffic(surrounding: true))
+        let fallback = TrafficRenderState.resolve(integrated: true, appleFallback: true, provider: .apple, snapshot: nil)
+        XCTAssertTrue(fallback.showsNativeTraffic(surrounding: false))
     }
 
     func testSelectedTrafficCorridorFallbackRendersCleanly() {

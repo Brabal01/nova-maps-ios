@@ -36,15 +36,10 @@ struct PanelHandle: View {
             Capsule()
                 .fill(.secondary.opacity(0.42))
                 .frame(width: 38, height: 4.5)
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(DragGesture(minimumDistance: 22).onEnded {
-            if abs($0.translation.height) > abs($0.translation.width) {
-                onChange(height.moved($0.translation.height < 0 ? 1 : -1))
-            }
-        })
         .accessibilityLabel("Map panel height")
         .accessibilityValue(Text(height.description))
         .accessibilityAdjustableAction {

@@ -68,6 +68,18 @@ enum TrafficRenderState: String, Equatable, Encodable, Sendable {
     case appleCorridorFallback
     case segmentedActive
     case noData
+
+    static func resolve(integrated: Bool, appleFallback: Bool, provider: RoutingProviderKind,
+                        snapshot: RouteTrafficSnapshot?) -> Self {
+        guard integrated else { return .disabled }
+        if snapshot?.hasStructuredSegments == true { return .segmentedActive }
+        if appleFallback && provider == .apple { return .appleCorridorFallback }
+        return .noData
+    }
+
+    func showsNativeTraffic(surrounding: Bool) -> Bool {
+        surrounding || self == .appleCorridorFallback
+    }
 }
 
 struct TrafficSegment: Equatable, Identifiable, Sendable {
@@ -185,7 +197,11 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
     }
 
     var hasStructuredSegments: Bool {
-        segments.contains { $0.severity.isCongested && $0.endOffsetMeters > $0.startOffsetMeters }
+        guard !isStale() else { return false }
+        return segments.contains {
+            $0.isMeasured && ($0.source == .structuredFeed || $0.source == .debugSimulation) &&
+                $0.severity.isCongested && $0.endOffsetMeters > $0.startOffsetMeters
+        }
     }
 
     func isStale(at now: Date = Date()) -> Bool {
@@ -210,7 +226,7 @@ struct RouteTrafficSnapshot: Equatable, Sendable {
     }
 
     var formattedDelay: String? {
-        guard let totalDelaySeconds, totalDelaySeconds >= 60 else { return nil }
+        guard !isStale(), let totalDelaySeconds, totalDelaySeconds >= 60 else { return nil }
         let minutes = Int((totalDelaySeconds / 60).rounded())
         return "+\(minutes) min"
     }
@@ -371,13 +387,11 @@ enum TrafficRouteSlicer {
 
     /// Slices route-matched congestion segments ahead of `traveledMeters` into contiguous, overlap-free polylines.
     /// Overlapping segments resolve deterministically by higher `TrafficSeverity.rank`.
-    /// When `minimumVisibleMeters` is provided (for zoomed-out views), adjacent verified congested spans within
-    /// `minimumVisibleMeters * 0.5` are aggregated cleanly without fabricating congestion outside verified zones.
     static func slice(
         polyline: [GeoPoint],
         segments: [TrafficSegment],
         traveledMeters: Double = 0,
-        minimumVisibleMeters: Double = 0
+        routeStartOffset: Double = 0
     ) -> [SlicedSegment] {
         let clean = sanitize(polyline)
         guard clean.count >= 2, !segments.isEmpty else { return [] }
@@ -400,9 +414,11 @@ enum TrafficRouteSlicer {
         }
 
         let validIntervals: [ClampedInterval] = segments.compactMap { segment in
-            guard segment.severity.isCongested else { return nil }
-            let start = max(floorOffset, min(totalLength, segment.startOffsetMeters))
-            let end = max(floorOffset, min(totalLength, segment.endOffsetMeters))
+            guard segment.isMeasured, segment.severity.isCongested,
+                  segment.source == .structuredFeed || segment.source == .debugSimulation,
+                  segment.startOffsetMeters.isFinite, segment.endOffsetMeters.isFinite else { return nil }
+            let start = max(floorOffset, min(totalLength, segment.startOffsetMeters - routeStartOffset))
+            let end = max(floorOffset, min(totalLength, segment.endOffsetMeters - routeStartOffset))
             guard end - start >= 1.0 else { return nil }
             return ClampedInterval(start: start, end: end, severity: segment.severity)
         }
@@ -440,23 +456,6 @@ enum TrafficRouteSlicer {
             }
         }
 
-        // Optional zoom-out visual aggregation: merge tiny adjacent gaps between same-severity verified jams
-        // without extending past real outer start/end boundaries.
-        if minimumVisibleMeters > 10, merged.count > 1 {
-            let maxBridgeGap = minimumVisibleMeters * 0.45
-            var aggregated: [ClampedInterval] = []
-            for interval in merged {
-                if let last = aggregated.last,
-                   last.severity == interval.severity,
-                   interval.start - last.end <= maxBridgeGap {
-                    aggregated[aggregated.count - 1] = ClampedInterval(start: last.start, end: interval.end, severity: last.severity)
-                } else {
-                    aggregated.append(interval)
-                }
-            }
-            merged = aggregated
-        }
-
         return merged.compactMap { interval in
             let points = extractSubPolyline(clean, cumulative: cumulative, from: interval.start, to: interval.end)
             guard points.count >= 2 else { return nil }
@@ -466,12 +465,23 @@ enum TrafficRouteSlicer {
         }
     }
 
+    static func prefix(of polyline: [GeoPoint], through distance: Double) -> [GeoPoint] {
+        guard distance > 0 else { return [] }
+        let clean = sanitize(polyline)
+        var cumulative: [Double] = [0]
+        for (start, end) in zip(clean, clean.dropFirst()) {
+            cumulative.append(cumulative[cumulative.count - 1] + start.distance(to: end))
+        }
+        return extractSubPolyline(clean, cumulative: cumulative, from: 0, to: distance)
+    }
+
     private static func extractSubPolyline(
         _ points: [GeoPoint],
         cumulative: [Double],
         from startOffset: Double,
         to endOffset: Double
     ) -> [GeoPoint] {
+        guard points.count >= 2 else { return [] }
         var result: [GeoPoint] = []
         for index in 1..<points.count {
             let segStart = cumulative[index - 1]

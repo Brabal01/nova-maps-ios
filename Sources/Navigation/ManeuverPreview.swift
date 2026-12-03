@@ -3,8 +3,8 @@ import Foundation
 struct ManeuverPreviewState: Equatable, Sendable {
     var activeRouteID: UUID? = nil
     var previewedManeuverID: UUID? = nil
-    var enteredAt: Date? = nil
-    var lastInteractionAt: Date? = nil
+    var lastInteractionAt: ContinuousClock.Instant? = nil
+    var isInteracting = false
 
     var isPreviewing: Bool {
         previewedManeuverID != nil
@@ -16,18 +16,21 @@ enum ManeuverPreviewAutoReturnReason: String, Equatable, Sendable {
     case imminentManeuver
     case inactivityTimeout
     case maneuverPassed
+    case manualReturn
 }
 
-/// Pure smart auto-return policy balancing driver safety and walking/stationary inspection comfort.
 enum ManeuverPreviewAutoReturnPolicy {
-    static let drivingInactivitySeconds: TimeInterval = 15.0
-    static let cyclingInactivitySeconds: TimeInterval = 15.0
-    static let drivingImminentMeters: Double = 150.0
-    static let drivingImminentSeconds: TimeInterval = 10.0
-    static let walkingImminentMeters: Double = 40.0
-    static let cyclingImminentMeters: Double = 75.0
-    static let cyclingImminentSeconds: TimeInterval = 10.0
-    static let movingSpeedThreshold: Double = 1.5
+    static func inactivityDeadline(
+        state: ManeuverPreviewState, mode: RouteMode, speed: Double?
+    ) -> ContinuousClock.Instant? {
+        guard state.isPreviewing, !state.isInteracting, let last = state.lastInteractionAt,
+              let speed, speed.isFinite else { return nil }
+        switch mode {
+        case .driving where speed >= 1.0: return last.advanced(by: .seconds(30))
+        case .cycling where speed >= 0.9: return last.advanced(by: .seconds(45))
+        default: return nil
+        }
+    }
 
     static func shouldAutoReturn(
         state: ManeuverPreviewState,
@@ -35,63 +38,37 @@ enum ManeuverPreviewAutoReturnPolicy {
         speed: Double?,
         realManeuverDistance: Double?,
         realManeuverKind: NavigationManeuver.Kind?,
-        gpsAccuracy: Double? = nil,
-        now: Date = Date()
+        gpsAccuracy: Double,
+        isApproaching: Bool,
+        now: ContinuousClock.Instant = ContinuousClock().now
     ) -> ManeuverPreviewAutoReturnReason? {
         guard state.isPreviewing else { return nil }
-        let v = max(0, speed ?? 0)
-        let isMoving = v >= movingSpeedThreshold
+        if isApproaching, let distance = realManeuverDistance, distance.isFinite, distance >= 0,
+           let speed, speed.isFinite, let kind = realManeuverKind,
+           kind.isTurn || kind == .waypoint || kind == .destination,
+           let lead = safetyLead(mode: mode, speed: speed, kind: kind, accuracy: gpsAccuracy),
+           distance <= lead {
+            return .imminentManeuver
+        }
+        if let deadline = inactivityDeadline(state: state, mode: mode, speed: speed), now >= deadline {
+            return .inactivityTimeout
+        }
+        return nil
+    }
 
+    private static func safetyLead(mode: RouteMode, speed: Double, kind: NavigationManeuver.Kind,
+                                   accuracy: Double) -> Double? {
+        guard accuracy.isFinite, accuracy >= 0, accuracy <= 45 else { return nil }
+        let complex = [.roundabout, .exit, .fork, .sharpLeft, .sharpRight, .uTurn].contains(kind)
+        let accuracyMargin = min(10, accuracy * 0.2)
         switch mode {
-        case .driving:
-            if isMoving, let last = state.lastInteractionAt,
-               now.timeIntervalSince(last) >= drivingInactivitySeconds {
-                return .inactivityTimeout
-            }
-            if let dist = realManeuverDistance, dist >= 0 {
-                let complexityBonus: Double = switch realManeuverKind {
-                case .roundabout, .exit, .fork, .sharpLeft, .sharpRight, .uTurn:
-                    v >= 18 ? 50 : 20
-                default:
-                    0
-                }
-                let distanceThreshold = drivingImminentMeters + complexityBonus
-                if dist <= distanceThreshold {
-                    return .imminentManeuver
-                }
-                if isMoving && (dist / v) <= drivingImminentSeconds {
-                    return .imminentManeuver
-                }
-            }
-            return nil
-
-        case .walking:
-            // No inactivity timeout while walking; auto-return smoothly when real turn is ~40m ahead.
-            if let dist = realManeuverDistance, dist >= 0 {
-                let accuracyPad = min(10, max(0, (gpsAccuracy ?? 0) * 0.25))
-                let threshold = max(35, min(50, walkingImminentMeters + accuracyPad))
-                if dist <= threshold {
-                    return .imminentManeuver
-                }
-            }
-            return nil
-
-        case .cycling:
-            if isMoving, let last = state.lastInteractionAt,
-               now.timeIntervalSince(last) >= cyclingInactivitySeconds {
-                return .inactivityTimeout
-            }
-            if let dist = realManeuverDistance, dist >= 0 {
-                if dist <= cyclingImminentMeters {
-                    return .imminentManeuver
-                }
-                if isMoving && (dist / v) <= cyclingImminentSeconds {
-                    return .imminentManeuver
-                }
-            }
-            return nil
-
-        case .transit:
+        case .driving where speed >= 1.0:
+            return max(16, min(300, speed * (complex ? 12 : 10))) + accuracyMargin
+        case .cycling where speed >= 0.9:
+            return max(14, min(115, speed * (complex ? 12 : 10))) + accuracyMargin
+        case .walking where speed >= 0.35:
+            return max(15, min(40, speed * 24)) + accuracyMargin
+        default:
             return nil
         }
     }
@@ -99,7 +76,16 @@ enum ManeuverPreviewAutoReturnPolicy {
 
 /// Pure, route-identity-safe controller for horizontal swipe maneuver previewing.
 struct ManeuverPreviewController: Equatable, Sendable {
+    private struct ApproachSample: Equatable, Sendable {
+        let maneuverID: UUID
+        var anchor: Double
+        var anchorTime: ContinuousClock.Instant
+        var latest: Double
+        var confirmedAt: ContinuousClock.Instant? = nil
+    }
+
     private(set) var state = ManeuverPreviewState()
+    private var approach: ApproachSample?
 
     var isPreviewing: Bool { state.isPreviewing }
     var previewedManeuverID: UUID? { state.previewedManeuverID }
@@ -138,7 +124,8 @@ struct ManeuverPreviewController: Equatable, Sendable {
                 }
                 if last.kind == .roundabout && candidate.kind == .roundabout &&
                     (candidate.offset - last.offset) < 65 &&
-                    (candidate.step.structuredKind == .roundaboutExit || candidate.exitNumber == last.exitNumber) {
+                    last.step.structuredKind == .roundaboutEnter &&
+                    candidate.step.structuredKind == .roundaboutExit {
                     continue
                 }
             }
@@ -184,7 +171,9 @@ struct ManeuverPreviewController: Equatable, Sendable {
 
     /// Swipe left: advance to the next upcoming maneuver.
     @discardableResult
-    mutating func stepForward(maneuvers: [NavigationManeuver], routeID: UUID, now: Date = Date()) -> NavigationManeuver? {
+    mutating func stepForward(maneuvers: [NavigationManeuver], routeID: UUID,
+                              now: ContinuousClock.Instant = ContinuousClock().now) -> NavigationManeuver? {
+        if state.isPreviewing { state.lastInteractionAt = now }
         guard maneuvers.count > 1 else { return nil }
         let currentIdx = activeIndex(in: maneuvers)
         let nextIdx = min(maneuvers.count - 1, currentIdx + 1)
@@ -192,14 +181,14 @@ struct ManeuverPreviewController: Equatable, Sendable {
         let target = maneuvers[nextIdx]
         state.activeRouteID = routeID
         state.previewedManeuverID = target.id
-        if state.enteredAt == nil { state.enteredAt = now }
         state.lastInteractionAt = now
         return target
     }
 
     /// Swipe right: step back toward the live current maneuver. Reaching index 0 exits preview cleanly.
     @discardableResult
-    mutating func stepBackward(maneuvers: [NavigationManeuver], routeID: UUID, now: Date = Date()) -> NavigationManeuver? {
+    mutating func stepBackward(maneuvers: [NavigationManeuver], routeID: UUID,
+                               now: ContinuousClock.Instant = ContinuousClock().now) -> NavigationManeuver? {
         guard state.isPreviewing, !maneuvers.isEmpty else { return nil }
         let currentIdx = activeIndex(in: maneuvers)
         if currentIdx <= 1 {
@@ -213,8 +202,38 @@ struct ManeuverPreviewController: Equatable, Sendable {
         return target
     }
 
+    mutating func setInteracting(_ isInteracting: Bool, now: ContinuousClock.Instant = ContinuousClock().now) {
+        guard state.isInteracting != isInteracting else { return }
+        state.isInteracting = isInteracting
+        if state.isPreviewing { state.lastInteractionAt = now }
+    }
+
+    /// Require real forward movement across reliable fixes for the live maneuver.
+    mutating func observeApproach(maneuverID: UUID?, distance: Double?, accuracy: Double,
+                                  now: ContinuousClock.Instant = ContinuousClock().now) -> Bool {
+        guard let maneuverID, let distance, distance.isFinite, distance >= 0,
+              accuracy.isFinite, (0...45).contains(accuracy) else {
+            approach = nil
+            return false
+        }
+        guard var sample = approach, sample.maneuverID == maneuverID,
+              sample.anchorTime.duration(to: now) <= .seconds(5), distance <= sample.latest + 2 else {
+            approach = ApproachSample(maneuverID: maneuverID, anchor: distance, anchorTime: now, latest: distance)
+            return false
+        }
+        sample.latest = distance
+        if sample.anchor - distance >= max(1.5, accuracy * 0.20) {
+            sample.anchor = distance
+            sample.anchorTime = now
+            sample.confirmedAt = now
+        }
+        approach = sample
+        return sample.confirmedAt.map { $0.duration(to: now) <= .seconds(3) } ?? false
+    }
+
     mutating func exit() {
         state = ManeuverPreviewState()
+        approach = nil
     }
 
     /// Validates preview state against route recalculation or maneuver passage.

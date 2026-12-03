@@ -438,6 +438,7 @@ struct RouteManeuversView: View {
     let units: DistanceUnits
     let focus: (RouteManeuver) -> Void
     @Environment(\.locale) private var locale
+    @State private var geometry: RouteGeometryIndex?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -454,11 +455,13 @@ struct RouteManeuversView: View {
                 }
                 VStack(spacing: 0) {
                     let visibleSteps = leg.option.steps.filter(\.hasInstruction)
+                    let resolved = geometry?.legs.first(where: { $0.route.id == leg.id })?.maneuvers ?? []
                     ForEach(visibleSteps) { step in
+                        let maneuver = resolved.first { $0.id == step.id } ?? fallbackManeuver(step, in: leg)
                         if step.geometry.isEmpty {
-                            stepLabel(step)
+                            stepLabel(step, maneuver: maneuver)
                         } else {
-                            Button { focus(step) } label: { stepLabel(step) }
+                            Button { focus(step) } label: { stepLabel(step, maneuver: maneuver) }
                                 .buttonStyle(.plain)
                         }
                         if step.id != visibleSteps.last?.id {
@@ -471,22 +474,26 @@ struct RouteManeuversView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: route.id) { geometry = RouteGeometryIndex(route) }
     }
 
-    private func stepLabel(_ step: RouteManeuver) -> some View {
+    private func fallbackManeuver(_ step: RouteManeuver, in leg: RouteLeg) -> NavigationManeuver? {
+        guard let point = step.maneuverPoint ?? step.geometry.first ?? leg.option.geometry.first else { return nil }
+        return ManeuverResolver.resolve(
+            step, routeID: route.id, legIndex: leg.index,
+            stepIndex: leg.option.steps.firstIndex(where: { $0.id == step.id }) ?? 0,
+            location: point, offset: 0, shape: .init(angle: nil, circle: false),
+            endsLeg: leg.option.steps.last?.id == step.id, finalLeg: route.legs.last?.id == leg.id
+        )
+    }
+
+    private func stepLabel(_ step: RouteManeuver, maneuver: NavigationManeuver?) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Group {
-                if step.structuredKind == .roundaboutEnter || step.structuredKind == .roundaboutExit {
-                    let loc = step.maneuverPoint ?? step.geometry.first ?? GeoPoint(latitude: 0, longitude: 0)!
-                    let details = RoundaboutResolver.resolveDetails(
-                        exitNumber: step.exitNumber,
-                        turnAngleDegrees: nil,
-                        location: loc,
-                        confidence: .providerStructured
-                    )
+                if let details = maneuver?.roundabout {
                     RoundaboutIconView(details: details, foregroundColor: NovaPalette.accent, size: 30)
                 } else {
-                    Image(systemName: maneuverSymbol(for: step))
+                    Image(systemName: maneuver?.kind.symbol ?? "arrow.turn.up.right")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(NovaPalette.accent)
                         .accessibilityHidden(true)
@@ -517,23 +524,6 @@ struct RouteManeuversView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func maneuverSymbol(for step: RouteManeuver) -> String {
-        switch step.structuredKind {
-        case .depart, .straight: "arrow.up"
-        case .left, .sharpLeft: "arrow.turn.up.left"
-        case .right, .sharpRight: "arrow.turn.up.right"
-        case .slightLeft, .keepLeft: "arrow.up.left"
-        case .slightRight, .keepRight: "arrow.up.right"
-        case .merge: "arrow.merge"
-        case .rampOn, .rampOff, .exit: "arrow.up.right.square"
-        case .uTurn: "arrow.uturn.down"
-        case .roundaboutEnter, .roundaboutExit: "arrow.triangle.2.circlepath"
-        case .ferry: "ferry.fill"
-        case .waypoint: "flag"
-        case .destination: "flag.checkered"
-        case nil: "arrow.turn.up.right"
-        }
-    }
 }
 
 private struct ActivitySheet: UIViewControllerRepresentable {

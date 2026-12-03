@@ -214,13 +214,6 @@ struct ExplorerView: View {
 
                 // Bottom Liquid Glass Dock / Sheet
                 panelContent(availableHeight: geometry.size.height, availableWidth: geometry.size.width)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.height
-                    } action: { newHeight in
-                        if abs(bottomPanelHeight - newHeight) > 2 {
-                            bottomPanelHeight = newHeight
-                        }
-                    }
             }
         }
         .tint(NovaPalette.accent)
@@ -363,13 +356,19 @@ struct ExplorerView: View {
     private func panelContent(availableHeight: CGFloat, availableWidth: CGFloat) -> some View {
         let compactPicking = routes.isPickingOnMap || presentation.context == .measurement && !routes.isOpen
         let showsHandle = !compactPicking && (routes.isOpen || presentation.context != .browse || panel != .compact)
-        return VStack(spacing: 0) {
+        let heights = [PanelHeight.compact, .middle, .expanded].map {
+            $0.contentHeight(in: availableHeight, editing: searchFocused || routes.target != nil,
+                             results: !routes.isOpen && presentation.context == .search && !searchFocused)
+        }
+        return InteractivePanel(
+            detents: heights, selection: panel.rawValue, allowsDrag: showsHandle,
+            scrollID: routes.isPickingOnMap ? nil : routes.isOpen ? AnyHashable(routes.scrollSection) : AnyHashable(presentation.context),
+            onSelection: { if let height = PanelHeight(rawValue: $0) { changePanelHeight(height) } },
+            onSettledHeight: { if abs(bottomPanelHeight - $0) > 2 { bottomPanelHeight = $0 } }
+        ) {
+          VStack(spacing: 0) {
             if showsHandle {
-                PanelHandle(height: panel) { newHeight in
-                    feedback()
-                    if newHeight == .compact { searchFocused = false }
-                    resize(newHeight)
-                }
+                PanelHandle(height: panel, onChange: changePanelHeight)
             }
 
             Group {
@@ -390,18 +389,13 @@ struct ExplorerView: View {
 
             if routes.isPickingOnMap {
                 panelBody.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 10)
-            } else if panel != .compact {
-                ScrollView {
-                    panelBody.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 16)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .defaultScrollAnchor(.top)
-                .frame(maxHeight: panel.contentHeight(in: availableHeight, editing: searchFocused || routes.target != nil,
-                                                     results: !routes.isOpen && presentation.context == .search && !searchFocused))
-                .id(routes.isOpen ? AnyHashable(routes.scrollSection) : AnyHashable(presentation.context))
-                .accessibilityIdentifier("explorerPanelScroll")
-            } else if !routes.isOpen, presentation.context == .place, map.selection == nil {
+            } else if panel == .compact && !routes.isOpen && presentation.context == .place && map.selection == nil {
                 detailStatus.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 10)
+            }
+          }
+        } detail: {
+            if !routes.isPickingOnMap {
+                panelBody.padding(.horizontal, NovaLayout.gutter).padding(.bottom, 16)
             }
         }
         .frame(maxWidth: 620)
@@ -409,6 +403,12 @@ struct ExplorerView: View {
         .ignoresSafeArea(.container, edges: searchFocused ? [] : .bottom)
         .padding(.horizontal, availableWidth < 620 ? 0 : 12)
         .frame(maxWidth: .infinity)
+    }
+
+    private func changePanelHeight(_ height: PanelHeight) {
+        feedback()
+        if height == .compact { searchFocused = false }
+        resize(height)
     }
 
     private var searchBar: some View {

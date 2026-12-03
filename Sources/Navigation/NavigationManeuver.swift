@@ -62,6 +62,8 @@ struct NavigationManeuver: Equatable, Sendable {
 }
 
 enum ManeuverResolver {
+    private static let roundaboutInstruction = #"^(?:(?:at|in|enter|exit|leave|approach) (?:the |a )?roundabout|take (?:the )?(?:roundabout|[\p{L}\p{N}]+ exit (?:at|from|on) (?:the |a )?roundabout)|(?:z|vyjedte z) kruhoveho objezdu|na kruhovem objezdu|vjedte na kruhovy objezd|na rondelu|kruhovy objezd|(?:im |am )?kreisverkehr|(?:au )?rond point|(?:en la )?rotonda|alla rotonda|rotatoria|na rondzie|(?:op de )?rotonde|na rotunda)\b"#
+
     struct Shape {
         let angle: Double?
         let circle: Bool
@@ -104,7 +106,7 @@ enum ManeuverResolver {
         if endsLeg, matches(words, #"^(you (have )?arrived|arrive at|destination (is|will be)|dorazili jste|dojeli jste|cil (je|bude)|prijezd do|jste v cili)\b"#) {
             kind = finalLeg ? .destination : .waypoint
             confidence = .providerOnly
-        } else if matches(words, #"^(at (the |a )?roundabout|enter (the |a )?roundabout|exit (the |a )?roundabout|take (the )?(roundabout|[0-9]+(st|nd|rd|th)? exit (at|from) the roundabout)|na kruhovem objezdu|vjedte na kruhovy objezd|vyjedte z kruhoveho objezdu|na rondelu|kruhovy objezd|im kreisverkehr|am kreisverkehr|kreisverkehr|au rond point|rond point|en la rotonda|rotonda|alla rotonda|rotatoria|na rondzie|rotonde)\b"#) {
+        } else if matches(words, roundaboutInstruction) {
             // V6.2 Milestone 8: Never degrade a reliably identified roundabout to a generic arrow (.unknown)
             // just because a 1st-exit turn has a short arc (< 105°).
             kind = .roundabout
@@ -259,18 +261,23 @@ enum ManeuverResolver {
     }
 
     private static func exitNumber(_ text: String) -> Int? {
-        let pattern = #"(?<![\d.,])([1-9][0-9]?)(?:st|nd|rd|th|\.)?\s+(exit|vyjezd(?:em|u)?)\b|\b(exit|vyjezd)\s+(?:number |cislo )?([1-9][0-9]?)(?!(?:\d|[.,]\d))\b"#
+        let exitWord = #"(?:exit|vyjezd(?:em|u)?|ausfahrt|sortie|salida|uscita|wyjazd(?:em)?|zjazd(?:em)?|afslag|uitrit|saida)"#
+        let pattern = #"(?<![\p{L}\d.,])([1-9][0-9]?)(?:st|nd|rd|th|e|er|a|o|\.|º|ª)?\s+\#(exitWord)\b|\b\#(exitWord)\s+(?:(?:number|cislo|numero)\s+)?([1-9][0-9]?)(?!(?:\d|[.,]\d))\b"#
         if let regex = try? NSRegularExpression(pattern: pattern),
            let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) {
-            for group in [1, 4] {
+            for group in [1, 2] {
                 if let range = Range(match.range(at: group), in: text) { return Int(text[range]) }
             }
         }
-        let ordinals = [["first", "prvni(?:m|ho)?"], ["second", "druhy(?:m|ho)?"], ["third", "treti(?:m|ho)?"],
-                        ["fourth", "ctvrty(?:m|ho)?"], ["fifth", "paty(?:m|ho)?"]]
-        for (index, pair) in ordinals.enumerated() {
-            if matches(text, "\\b(\(pair[0]) exit|\(pair[1]) vyjezd(?:em|u)?)\\b") { return index + 1 }
-        }
-        return nil
+        let ordinals = [
+            "first|prvni(?:m|ho)?|erste[nr]?|premier(?:e)?|primer[ao]?|prim[ao]|pierwsz(?:y|ym)|eerste|primeir[ao]",
+            "second|druh(?:y|ym|eho)|zweite[nr]?|deuxieme|segund[ao]|second[ao]|drug(?:i|im)|tweede",
+            "third|treti(?:m|ho)?|dritte[nr]?|troisieme|tercer[ao]?|terz[ao]|trzec(?:i|im)|derde|terceir[ao]",
+            "fourth|ctvrt(?:y|ym|eho)|vierte[nr]?|quatrieme|cuart[ao]|quart[ao]|czwart(?:y|ym)|vierde",
+            "fifth|pat(?:y|ym|eho)|funfte[nr]?|cinquieme|quint[ao]|piat(?:y|ym)|vijfde",
+            "sixth|sest(?:y|ym|eho)", "seventh|sedm(?:y|ym|eho)",
+            "eighth|osm(?:y|ym|eho)", "ninth|devat(?:y|ym|eho)"
+        ]
+        return ordinals.firstIndex { matches(text, "\\b(?:\($0)) \(exitWord)\\b") }.map { $0 + 1 }
     }
 }

@@ -185,6 +185,7 @@ struct NavigationUpdate: Equatable, Sendable {
     let arrival: Arrival?
     var isEstimated: Bool = false
     var compass: Double? = nil
+    var horizontalAccuracy: Double? = nil
 
     enum Arrival: Equatable, Sendable {
         case stop(Int), destination
@@ -305,7 +306,8 @@ struct NavigationTracker {
             deviation: deviation,
             arrival: arrival,
             isEstimated: false,
-            compass: input.compass
+            compass: input.compass,
+            horizontalAccuracy: input.accuracy
         )
     }
 

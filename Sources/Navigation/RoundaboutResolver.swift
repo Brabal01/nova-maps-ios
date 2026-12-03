@@ -18,15 +18,14 @@ enum RoundaboutConfidence: String, Codable, Equatable, Sendable {
 struct RoundaboutDetails: Equatable, Sendable {
     let exitNumber: Int?
     /// Relative exit direction in degrees from straight-ahead (0° = straight, +90° = right, -90° = left, ±180° = U-turn).
-    let exitAngleDegrees: Double
+    let exitAngleDegrees: Double?
     let drivingSide: DrivingSide
     let kind: RoundaboutKind
     let confidence: RoundaboutConfidence
 }
 
 enum RoundaboutResolver {
-    /// Estimates the visual exit direction angle from geometry turn angle if available, or conservatively
-    /// from the exit number & driving side only for icon exit-arm geometry (never fabricating exitNumber!).
+    /// An exit number describes its order around the ring. Only geometry supplies its direction.
     static func resolveDetails(
         exitNumber: Int?,
         turnAngleDegrees: Double?,
@@ -36,24 +35,9 @@ enum RoundaboutResolver {
         confidence: RoundaboutConfidence
     ) -> RoundaboutDetails {
         let side = drivingSideOverride ?? GlobalRegionEngine.drivingSide(at: location)
-        let angle: Double
-        if let turnAngleDegrees, turnAngleDegrees.isFinite {
-            angle = max(-165, min(165, turnAngleDegrees))
-        } else if let exitNumber, exitNumber > 0 {
-            // Right-hand traffic (counter-clockwise): 1st exit ~ +90° (right), 2nd ~ 0° (straight), 3rd ~ -90° (left), 4th ~ -150°
-            // Left-hand traffic (clockwise): 1st exit ~ -90° (left), 2nd ~ 0° (straight), 3rd ~ +90° (right), 4th ~ +150°
-            let sign: Double = side == .right ? 1.0 : -1.0
-            switch exitNumber {
-            case 1: angle = sign * 90.0
-            case 2: angle = 0.0
-            case 3: angle = -sign * 90.0
-            default: angle = -sign * 145.0
-            }
-        } else {
-            angle = 0.0
-        }
+        let angle = turnAngleDegrees.flatMap { $0.isFinite ? max(-180, min(180, $0)) : nil }
         return RoundaboutDetails(
-            exitNumber: exitNumber,
+            exitNumber: exitNumber.flatMap { $0 > 0 ? $0 : nil },
             exitAngleDegrees: angle,
             drivingSide: side,
             kind: kind,

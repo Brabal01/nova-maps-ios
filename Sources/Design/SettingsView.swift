@@ -624,7 +624,7 @@ private struct DataProvidersSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 LabeledContent("Google Places") {
-                    Text("Planned for V6.3.1")
+                    Text("Unavailable")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                 }

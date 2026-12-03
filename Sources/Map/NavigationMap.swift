@@ -327,7 +327,8 @@ final class NavigationCameraController {
                 pendingFollowFrame = nil
             }
             state = .maneuverPreview
-            guard lastPreviewManeuverID != target.maneuverID else { return }
+            guard lastPreviewManeuverID != target.maneuverID ||
+                    previous?.pitch != frame.pitch || previous?.orientationMode != frame.orientationMode else { return }
             lastPreviewManeuverID = target.maneuverID
             applyManeuverPreview(target, frame: frame, on: map, animated: animated)
             return
