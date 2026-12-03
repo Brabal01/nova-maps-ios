@@ -18,6 +18,7 @@ struct SearchContents: View {
     let onShowResults: () -> Void
     var onSearchWider: (() -> Void)? = nil
     let onRetry: () -> Void
+    var googleSelected: Bool = false
 
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicType
@@ -80,6 +81,9 @@ struct SearchContents: View {
                         .accessibilityLabel("Show results on map")
                         .accessibilityIdentifier("showSearchResultsOnMap")
                     }
+                    if googleSelected {
+                        googleProviderStatus
+                    }
                     if let partition = search.partition, partition.hasDistantOutliers {
                         let local = partition.inAreaResults + partition.nearbyResults
                         if !local.isEmpty {
@@ -104,6 +108,9 @@ struct SearchContents: View {
                 VStack(alignment: .leading, spacing: 10) {
                     NovaNotice(title: offline ? "No internet connection" : "No places found in this area",
                                icon: offline ? "wifi.slash" : "magnifyingglass", tone: offline ? .warning : .information)
+                    if googleSelected {
+                        googleProviderStatus
+                    }
                     HStack(spacing: 10) {
                         if let onSearchWider {
                             Button(action: onSearchWider) {
@@ -172,6 +179,48 @@ struct SearchContents: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .novaGlassCard(radius: 20)
+    }
+
+    @ViewBuilder
+    private var googleProviderStatus: some View {
+        let store = GooglePlacesStatusStore.shared
+        let descriptor = googleStatusDescriptor(store.state)
+        HStack(spacing: 7) {
+            Image(systemName: descriptor.icon)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(descriptor.tint)
+            Text(descriptor.text)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(NovaPalette.inset, in: Capsule())
+        .accessibilityIdentifier("googleProviderStatus")
+    }
+
+    private func googleStatusDescriptor(_ state: GooglePlacesStatusStore.State)
+        -> (text: LocalizedStringKey, icon: String, tint: Color) {
+        switch state {
+        case .active:
+            ("Results from Google Places", "checkmark.seal.fill", NovaPalette.positive)
+        case .connecting, .selected:
+            ("Google Places is connecting", "antenna.radiowaves.left.and.right", NovaPalette.accent)
+        case .empty:
+            ("Google Places returned no results", "magnifyingglass", .orange)
+        case .fallback:
+            ("Apple + Photon fallback is active", "arrow.triangle.swap", .orange)
+        case .restricted:
+            ("Google Places is restricted here", "lock.fill", .orange)
+        case .unsupported:
+            ("Google response is not supported", "questionmark.circle", .orange)
+        case .unavailable:
+            ("Google Places is temporarily unavailable", "wifi.exclamationmark", .orange)
+        case .idle:
+            ("Google Places", "globe", .secondary)
+        }
     }
 
     private var suggestions: some View {

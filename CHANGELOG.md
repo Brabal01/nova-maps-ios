@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.6.1 build 22 - V6.4.1 Checkpoint 2: Google Places Completion & Native Traffic Bands
+
+- **Google metadata completed:** the existing keyless map-search response now yields phone, weekly opening hours with timezone, localized open/closed status, editorial description, accessibility/amenity attributes, price level, CID and the hero photo. A typed `GooglePlaceRecord` flows through `PlaceResult` and `MapSelection` into `PlaceDetailView`, so the detail sheet shows rating, review count, hours, description, attributes, call/website actions and photos without putting business data into `MKMapItem`.
+- **Photo gallery:** `GooglePlacesClient.photos(featureID:)` reads one page of the public `hspqX` gallery RPC, parses the chunked `wrb.fr` reply, resizes `googleusercontent` URLs for carousel/full-screen, and keeps a 10-minute memory-only cache (32 places). Loading cancels when the selected place changes; a photo failure only hides the photo section.
+- **Honest limits:** individual reviews, rating distribution, owner responses, popular times and live busyness are not present in the anonymous payload and are neither fetched nor simulated.
+- **Provider status:** `GooglePlacesStatusStore` distinguishes selected/connecting/active/empty/unsupported/unavailable/restricted/fallback and counts requests, successes, restrictions, transport and photo outcomes. Shown in the search header and Navigation diagnostics. Fallback results are always labelled Apple + Photon.
+- **Duplicate-free results:** repeated Google records collapse on place ID, then feature ID, then normalized name + quantized coordinates; branches and same-building businesses remain distinct. Google stays authoritative; fallback replaces the batch instead of mixing.
+- **Native traffic bands:** `RouteMapContent.appendDrivingBands` creates stable native overlays for each measured congestion band (orange/red/dark red) and the traveled prefix, drawn by `MKPolylineRenderer` at full inner width with fill < band < traveled ordering. Only the traveled overlay is replaced per GPS tick.
+- **Tests:** `V641GooglePlacesCompletionTests` covers metadata extraction, opening-hours decisions, photo RPC request/response, dedup identity, typed record propagation and native band identity/rendering.
+- See [V6.4.1 tracking](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
+
 ## 1.6.1 build 21 - V6.4.1 Checkpoint 1: Native Driving Renderer Recovery
 
 - **P0 renderer recovery:** the custom `SegmentedDrivingRouteRenderer` and `TranslucentTrafficCorridorRenderer` are removed from the application target after physical breadcrumbs stopped at `route.renderer.create.driving`. The driving route is now a casing polyline plus a solid blue fill polyline, both drawn by MapKit's own `MKPolylineRenderer`; no custom `draw`, transparency layer or CoreGraphics masking remains on any route path.
@@ -7,6 +18,7 @@
 - **Diagnostics:** breadcrumbs now separate `route.renderer.native.*`, `route.overlay.add.*` and `route.camera.apply.*`, so the next abnormal termination is attributable to renderer creation, overlay registration or the route camera write.
 - **Tests:** new `V641RoutingRendererRecoveryTests` (two-leg casing/fill, overlay identity across five replacements, world-scale and degenerate geometry, mixed styles, no custom renderer class). Existing renderer tests updated to the native path.
 - **Limitation:** compilation and packaging are verified on GitHub Actions; the Windows host cannot build. The crash is not considered fixed until the iPhone 14 reproduces the Directions flow without termination.
+- **Fast IPA Build (`ae21e57`):** [run 47208608961](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961) succeeded. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961/artifacts/15775068828) (`3,655,808` bytes) is `UNVERIFIED - DEVICE TEST BUILD` with automated tests `NOT RUN`.
 - See [V6.4.1 tracking](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
 
 ## 1.6.0 build 20 — V6.4 Checkpoint 3: Experimental Google Places Provider

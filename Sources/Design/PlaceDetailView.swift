@@ -41,6 +41,7 @@ struct PlaceDetailView: View {
     @State private var sheet: Sheet?
     @State private var imagery: Imagery = .loading
     @State private var enrichment = PlaceEnrichmentService()
+    @State private var google = GooglePlaceDetailsService()
     @State private var hoursExpanded = false
     @State private var copiedCoordinates = false
 
@@ -53,17 +54,39 @@ struct PlaceDetailView: View {
     }
 
     private var effectivePhone: String? {
+        if let googleNumber = selection.googleRecord?.phone, !googleNumber.isEmpty { return googleNumber }
         if let applePhone = selection.item?.phoneNumber, !applePhone.isEmpty { return applePhone }
         return enrichment.details?.phone
     }
 
     private var effectiveWebsite: URL? {
+        if let googleWebsite = selection.googleRecord?.website,
+           let url = URL(string: googleWebsite),
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+            return url
+        }
         if let appleURL = selection.item?.url,
            ["http", "https"].contains(appleURL.scheme?.lowercased() ?? "") {
             return appleURL
         }
         return enrichment.details?.website
     }
+
+    /// Google photographs converted to the existing gallery model, with explicit attribution.
+    private var googleGalleryPhotos: [PlacePhoto] {
+        google.photos.map { photo in
+            PlacePhoto(
+                id: "google-\(photo.id)",
+                thumbnailURL: photo.resized(width: 440, height: 300),
+                fullURL: photo.resized(width: 1_200, height: 900),
+                author: photo.author ?? "Google",
+                license: "Google Maps",
+                sourceURL: nil
+            )
+        }
+    }
+
+    private var googleOpeningState: Bool? { selection.googleRecord?.openingHours?.isOpen() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -84,16 +107,28 @@ struct PlaceDetailView: View {
                     }
                 )
             actionBar
-            if let photos = enrichment.details?.photos, !photos.isEmpty {
+            if let record = selection.googleRecord {
+                googleSummaryCard(record)
+            }
+            if !googleGalleryPhotos.isEmpty {
+                photoGallery(googleGalleryPhotos)
+            } else if let photos = enrichment.details?.photos, !photos.isEmpty {
                 photoGallery(photos)
             }
-            if let hours = enrichment.details?.openingHours {
+            if let hours = selection.googleRecord?.openingHours {
+                googleHoursCard(hours)
+            } else if let hours = enrichment.details?.openingHours {
                 openingHoursCard(hours)
             }
-            if let description = enrichment.details?.description, !description.isEmpty {
+            if let description = selection.googleRecord?.description, !description.isEmpty {
+                descriptionCard(description, source: "Google")
+            } else if let description = enrichment.details?.description, !description.isEmpty {
                 descriptionCard(description, source: enrichment.details?.descriptionSource)
             }
-            if let amenities = enrichment.details?.amenities, !amenities.isEmpty {
+            if let record = selection.googleRecord,
+               !record.accessibility.isEmpty || !record.amenities.isEmpty {
+                googleAttributesStrip(record)
+            } else if let amenities = enrichment.details?.amenities, !amenities.isEmpty {
                 amenitiesStrip(amenities)
             }
             imageryContent
@@ -120,6 +155,8 @@ struct PlaceDetailView: View {
             if let settings {
                 enrichment.enrich(selection: selection, settings: settings, isOffline: isOffline)
             }
+            google.load(record: selection.googleRecord,
+                        includePhotos: !isOffline && !(settings?.lowDataMode ?? false))
             await lookAroundTask
         }
     }
@@ -366,6 +403,152 @@ struct PlaceDetailView: View {
                 }
             }
         }
+    }
+
+    private func googleSummaryCard(_ record: GooglePlaceRecord) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                if let rating = record.rating {
+                    HStack(spacing: 4) {
+                        Image(systemName: "star.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                        Text(String(format: "%.1f", rating))
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                        if let count = record.reviewCount {
+                            Text("(\(count.formatted()))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Google rating")
+                    .accessibilityIdentifier("googleRating")
+                }
+                if let status = record.openStatus, !status.isEmpty {
+                    googleOpenBadge(status)
+                } else if let open = googleOpeningState {
+                    googleOpenBadge(open ? String(localized: "Open") : String(localized: "Closed"))
+                }
+                Spacer(minLength: 0)
+                if let price = record.priceLevel, !price.isEmpty {
+                    Text(price)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let category = record.category, !category.isEmpty {
+                Text(category)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if google.status == .loading {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("Loading Google photos")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else if google.status == .unavailable {
+                Text("Google photos are not available for this place")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .accessibilityIdentifier("googlePhotosUnavailable")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .novaGlassCard(radius: 18)
+    }
+
+    private func googleOpenBadge(_ text: String) -> some View {
+        let lower = text.lowercased()
+        let closed = lower.hasPrefix("zav") || lower.hasPrefix("clos")
+        let color = closed ? NovaPalette.critical : NovaPalette.positive
+        return Text(text)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(color.opacity(0.14), in: Capsule())
+    }
+
+    private func googleHoursCard(_ hours: GoogleOpeningHours) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    hoursExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "clock.fill")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(NovaPalette.positive.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Opening hours")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        Text("Google")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: hoursExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("googleOpeningHours")
+
+            if hoursExpanded {
+                Divider()
+                VStack(spacing: 6) {
+                    ForEach(hours.sortedDays) { day in
+                        HStack {
+                            Text(day.name)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(day.ranges.isEmpty ? String(localized: "Closed") : day.summary)
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(day.ranges.isEmpty ? .tertiary : .primary)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .novaGlassCard(radius: 18)
+    }
+
+    private func googleAttributesStrip(_ record: GooglePlaceRecord) -> some View {
+        let labels = Array(Set(record.accessibility + record.amenities)).sorted()
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(labels, id: \.self) { label in
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(NovaPalette.positive)
+                        Text(label)
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .novaGlassCard(radius: 12)
+                }
+            }
+        }
+        .accessibilityIdentifier("googleAttributes")
     }
 
     private func openingHoursCard(_ hours: ParsedOpeningHours) -> some View {

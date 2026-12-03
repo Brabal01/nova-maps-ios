@@ -39,9 +39,10 @@
 ### 3.3 Verification state
 
 - Local build: not possible on the Windows host (no Xcode). Compilation and packaging run on GitHub Actions.
-- Fast IPA for build 21: pending push.
+- **Fast IPA Build [47208608961](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961): succeeded** at `ae21e572ce0f8ff109816171ccd076a6ef0b6a06` (compile, Release SideStore ARM64, package, `validate-ipa.py`).
+- Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961/artifacts/15775068828), `3,655,808` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
 - Physical iPhone 14 result: pending owner test.
-- Tests updated: `TrafficRenderingEngineTests`, `GlobalTrafficAndRenderingV62Tests`, `V633CrashStabilityTests`, `V64RoutingRecoveryTests`; new `V641RoutingRendererRecoveryTests`.
+- Automated tests: build 21 adds `V641RoutingRendererRecoveryTests` and updates `TrafficRenderingEngineTests`, `GlobalTrafficAndRenderingV62Tests`, `V633CrashStabilityTests`, `V64RoutingRecoveryTests`. They require a manual targeted `Full Verification`.
 
 ### 3.4 Physical iPhone 14 acceptance checklist (build 21)
 
@@ -53,6 +54,65 @@
 6. Toggle the map style to satellite and back; confirm the route re-renders without a crash.
 7. If the app terminates, reopen it and read **Settings -> Navigation diagnostics -> Crash breadcrumbs**. Record every stage after `route.calculate.ready`.
 
-## 4. Next step
+## 4. Checkpoint 2 - Google Places completion & native traffic (build 22)
 
-Complete build 21 commit, push, Fast IPA, and record the artifact link. Then continue with Milestone B (Google functional audit), Milestone C (metadata/photos/reviews), Milestone D (duplicate-free batches) and the native traffic bands for build 22.
+### 4.1 Google data actually extracted from the public search response
+
+The parser now reads, per place, from the same single response already used for search:
+
+| Field | Source shape | Status |
+| --- | --- | --- |
+| Feature ID, place ID, CID | feature block + `placeid=` link | supported |
+| Name, address, coordinates, category | place array | supported |
+| Rating, review count | rating block (score at `n-2`, count at `n-1`) | supported |
+| Phone | `[national, [[national,..],[international,..]], .., "tel:.."]` block | supported |
+| Website | first non-Google https URL | supported |
+| Weekly opening hours + timezone | day block `[name, ISO weekday, date, [range]]` | supported |
+| Localised open/closed status | provider text | supported |
+| Editorial description | `[[text], [report URL]]` block | supported |
+| Accessibility / amenities | `/geo/type/...` feature blocks | supported |
+| Price level | `€`/`$` token | supported |
+| Hero photo | first `googleusercontent` URL | supported |
+| Photo gallery (up to 50 per page) | `hspqX` gallery RPC (`batchexecute`) | supported, optional |
+| Review text | requires Google's authenticated page/hidden WebView | **not supported** |
+| Popular times | absent from anonymous replies | **not supported** |
+| Live busyness | absent from anonymous replies | **not supported** |
+
+No field is invented. Missing data stays absent and the detail view shows only sections that exist.
+
+### 4.2 Photo gallery
+
+- `GooglePlacesClient.photos(featureID:count:cursor:)` posts the gallery RPC with the map diversion context header the web client itself sends. One page is fetched when a Google place opens, never for search results.
+- Response is chunked JSON (`)]}'` + length-prefixed rows); the `wrb.fr`/`hspqX` data row is decoded and photo entries read from `[0][i][6][0]`, date from `[0][i][21][6][8]`.
+- Photographs are resized by URL suffix: `=w440-h300` thumbnails in the carousel, `=w1200-h900` in the existing full-screen lightbox.
+- Memory-only cache for 10 minutes, 32 entries, cleared on process exit. No disk cache, no backup, no export.
+- Cancellation is keyed to the selected place; a late page is discarded when the place changed.
+- A failure marks only the photo section unavailable. Search, metadata and routing keep working.
+
+### 4.3 Provider status and diagnostics
+
+`GooglePlacesStatusStore` records `idle/selected/connecting/active/empty/unsupported/unavailable/restricted/fallback`, sanitised counters (requests, successes, empty, restricted, transport failures, parser failures, records parsed, results converted, photo requests/successes) and the fallback provider. It is shown in the search results header and in Settings -> Navigation diagnostics. Fallback results are never labelled as Google.
+
+### 4.4 Duplicate-free batches
+
+- `HybridPlaceSearchProvider` already returns the Google batch as authoritative and falls back only when Google fails or is empty.
+- `GooglePlacesPlaceSearchProvider.deduplicated` collapses repeats by place ID, then feature ID, then normalised name + quantised coordinates. Different branches (different place IDs) and different businesses in the same building stay separate.
+- `PlaceResult.unique` is applied to the Google batch and never merges across the licence-isolation boundary.
+- Fallback results replace the batch; a recovered Google batch never mixes with stale Apple/Photon results.
+
+### 4.5 Native traffic bands
+
+- `RouteMapContent.appendDrivingBands(routeID:paints:)` turns each sliced congestion segment into its own `Path` with style `.trafficBand(severity:)` and the traveled prefix into `.traveled`.
+- IDs are deterministic (FNV-1a over route + leg + segment), so identical paint produces identical paths and no overlay churn. Only the traveled prefix changes per GPS tick; casing, fill and bands keep their overlay identity.
+- Rendering is native `MKPolylineRenderer` only: bands use `severity.overlayColor`, width `9.5` (covers the 8.5 fill edge to edge), butt caps, `zRank 2` between fill and traveled.
+- Traffic data pipeline, diagnostics and provider attribution are unchanged; no segment is fabricated.
+
+### 4.6 Verification state (build 22)
+
+- Fast IPA: pending.
+- Automated tests: `V641GooglePlacesCompletionTests` (metadata extraction, hours decision, photo RPC parameter/response, dedup by place ID, typed record propagation, native band identity and rendering, traveled-only replacement). Full Verification is manual.
+- Reviews, popular times and live busyness are documented limitations, not implemented and not simulated.
+
+## 5. Next step
+
+Record the build 22 Fast IPA, hand the routing checklist to the iPhone 14, and keep the Google provider experimental until its availability and permitted usage are verified in the field.

@@ -1265,9 +1265,11 @@ struct NavigationScreen: View {
             }
             if style == .driving {
                 let segments = navigationTrafficState == .segmentedActive ? activeTraffic?.segments ?? [] : []
-                content.drivingPaint[session.routeID] = DrivingRoutePaint.make(
+                let paints = DrivingRoutePaint.make(
                     legs: cachedFullPaths, segments: segments, traveledMeters: geometry.paintOffset(at: offset)
                 )
+                content.drivingPaint[session.routeID] = paints
+                content.appendDrivingBands(routeID: session.routeID, paints: paints)
             } else {
                 let traveled = geometry.paths(from: 0, through: offset)
                 if !traveled.isEmpty { content.paths.append(.init(id: traveledID, geometry: traveled, style: .traveled)) }

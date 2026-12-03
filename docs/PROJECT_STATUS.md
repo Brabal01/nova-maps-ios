@@ -1,10 +1,19 @@
 # Project status
 
+## V6.4.1 (`1.6.1` build `22`) - Checkpoint 2
+
+- Branch `feature/v6-4-1-crash-google-places-completion`. See [V6.4.1 tracking](V6_4_1_CRASH_GOOGLE_COMPLETION.md).
+- **Scope:** complete Google metadata from the existing search response, public photo-gallery page, typed propagation into the detail sheet, provider status/diagnostics, duplicate-free authoritative batches, and native `MKPolylineRenderer` traffic bands.
+- **Tests added:** `V641GooglePlacesCompletionTests`. **Executed:** on GitHub Actions only.
+- **Not supported:** review text, rating distribution, owner responses, popular times, live busyness.
+- **Fast IPA:** pending.
+
 ## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1
 
 - Branch `feature/v6-4-1-crash-google-places-completion`. See [V6.4.1 tracking](V6_4_1_CRASH_GOOGLE_COMPLETION.md).
 - **Scope:** remove the custom driving/corridor renderers from the target and render every route through native `MKPolylineRenderer` casing + fill overlays, based on the physical breadcrumb trail ending at `route.renderer.create.driving`.
 - **Tests added/updated:** `V641RoutingRendererRecoveryTests`, `TrafficRenderingEngineTests`, `GlobalTrafficAndRenderingV62Tests`, `V633CrashStabilityTests`, `V64RoutingRecoveryTests`. **Executed:** on GitHub Actions only.
+- **Fast IPA Build:** [run 47208608961](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961) succeeded at `ae21e57`. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961/artifacts/15775068828) (`3,655,808` bytes) is `UNVERIFIED - DEVICE TEST BUILD` with automated tests `NOT RUN`.
 - **Unconfirmed:** no `.ips` report; device reproduction required.
 
 ## V6.4 (`1.6.0` build `20`) — Checkpoint 3

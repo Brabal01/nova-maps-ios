@@ -21,6 +21,8 @@ struct MapSelection: Identifiable {
     var searchResultID: UUID?
     var provider: PlaceProviderKind = .appleMaps
     var externalID: PlaceIdentifier? = nil
+    /// Google typed metadata for the selected place. Nil for every other provider.
+    var googleRecord: GooglePlaceRecord? = nil
 
     var title: String {
         if let name, !name.isEmpty { return name }

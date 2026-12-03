@@ -1,5 +1,17 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.4.1 (`1.6.1` build `22`) - Checkpoint 2: Google Places Completion & Native Traffic
+
+- **Branch:** `feature/v6-4-1-crash-google-places-completion`. Tracking doc: [docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
+- **Google metadata:** the existing search response now yields phone, weekly hours with timezone, localized open status, editorial description, accessibility/amenity attributes, price level, hero photo and CID. Typed `GooglePlaceRecord`/`GooglePlaceMetadata` are carried through `PlaceResult` and `MapSelection` into `PlaceDetailView`; `MKMapItem` stays a routing adapter only.
+- **Photos:** `GooglePlacesClient.photos(featureID:)` reads one gallery page from the public `hspqX` batchexecute RPC (chunked `wrb.fr` reply), resizes `googleusercontent` URLs for thumbnails/full-screen, memory-only 10 min cache, cancellation on place change. A photo failure never disables search or routing.
+- **Reviews/popular times:** not available in the anonymous payload; documented as unsupported and never simulated.
+- **Status/diagnostics:** `GooglePlacesStatusStore` states + counters shown in the search header and Settings -> Navigation diagnostics; fallback results are labelled Apple + Photon, never Google.
+- **Duplicates:** `deduplicated` collapses repeated Google records by place ID / feature ID / normalized name + quantized coordinates; distinct branches and same-building businesses stay separate; Google batches remain authoritative with a clean Apple + Photon fallback.
+- **Native traffic bands:** `RouteMapContent.appendDrivingBands` emits one native `MKPolylineRenderer` overlay per congestion band plus the traveled prefix, with deterministic IDs, full inner width and z-order fill < band < traveled. No custom draw.
+- **Tests:** new `V641GooglePlacesCompletionTests`; locale keys added for the new Google surfaces.
+- **Fast IPA:** pending.
+
 ## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1: Native Driving Renderer Recovery
 
 - **Branch:** `feature/v6-4-1-crash-google-places-completion` from `d56b57d`. Tracking doc: [docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
@@ -7,7 +19,7 @@
 - **Fix:** removed `SegmentedDrivingRouteRenderer` and `TranslucentTrafficCorridorRenderer` from the target. Driving and corridor routes now use two native `MKPolylineRenderer` overlays (casing + fill) created from registered polylines. `DrivingRoutePaint` moved to `Sources/Map/DrivingRoutePaint.swift` and still feeds diagnostics; traffic bands are intentionally not painted in build 21.
 - **Breadcrumbs:** added `route.renderer.native.begin/casing/fill/end`, `route.overlay.add.begin/end`, `route.camera.apply.begin/end`.
 - **Tests:** `V641RoutingRendererRecoveryTests` plus updated `TrafficRenderingEngineTests`, `GlobalTrafficAndRenderingV62Tests`, `V633CrashStabilityTests`, `V64RoutingRecoveryTests`.
-- **Fast IPA:** pending push.
+- **Fast IPA (`ae21e57`):** [run 47208608961](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961) **succeeded**. Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47208608961/artifacts/15775068828), `3,655,808` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
 - **Next step:** owner installs build 21 and repeats place -> Directions -> planner -> route -> close; build 22 continues with native traffic bands and Google Places.
 
 ## V6.4 (`1.6.0` build `20`) — Checkpoint 3: Experimental Google Places

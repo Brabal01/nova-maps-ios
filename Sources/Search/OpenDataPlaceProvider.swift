@@ -479,6 +479,10 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                     // Experimental provider unavailable (restricted, rate limited, changed payload):
                     // fall back without changing the query or the geographic context.
                     self.lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
+                    GooglePlacesStatusStore.shared.recordFallback(
+                        provider: "Apple + Photon",
+                        diagnostics: GooglePlacesStatusStore.shared.diagnostics
+                    )
                     self.apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] appleResults in
                         guard let self, self.suggestionGeneration == token else { return }
                         onUpdate(appleResults)
@@ -542,6 +546,10 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                 Diagnostics.search.debug("Google Places search failed, falling back to Apple + Photon.")
             }
             lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
+            GooglePlacesStatusStore.shared.recordFallback(
+                provider: "Apple + Photon",
+                diagnostics: GooglePlacesStatusStore.shared.diagnostics
+            )
             return try await runHybridQuery(query, parsed: parsed, region: region,
                                             inVisibleRegion: inVisibleRegion, center: center)
         }

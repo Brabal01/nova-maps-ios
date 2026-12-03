@@ -54,7 +54,28 @@ struct NavigationDiagnosticsView: View {
                 if let settings {
                     LabeledContent("Search provider") { Text(settings.searchProvider.title) }
                 }
-                LabeledContent("Google Places") { Text("Unavailable") }
+                let google = GooglePlacesStatusStore.shared
+                LabeledContent("Google Places", value: googleStatusLabel(google.state))
+                if let outcome = google.lastOutcome {
+                    LabeledContent("Google outcome", value: outcome)
+                }
+                LabeledContent("Google records / converted",
+                               value: "\(google.resultCount.formatted()) / \(google.convertedCount.formatted())")
+                if let fallback = google.fallbackProvider {
+                    LabeledContent("Google fallback", value: fallback)
+                }
+                LabeledContent("Google requests", value: google.diagnostics.searchRequests.formatted())
+                LabeledContent("Google successes", value: google.diagnostics.searchSuccesses.formatted())
+                LabeledContent("Google empty responses", value: google.diagnostics.searchEmpty.formatted())
+                LabeledContent("Google restricted", value: google.diagnostics.searchRestricted.formatted())
+                LabeledContent("Google transport failures", value: google.diagnostics.transportFailures.formatted())
+                if google.diagnostics.photoRequests > 0 {
+                    LabeledContent("Google photos",
+                                   value: "\(google.diagnostics.photoSuccesses)/\(google.diagnostics.photoRequests) ok, \(google.photoCount) loaded")
+                }
+                if let reason = google.diagnostics.detailsUnavailableReason {
+                    LabeledContent("Google detail limit", value: reason)
+                }
                 if let intent = sd.intent {
                     LabeledContent("Search intent", value: intent.rawValue)
                 }
@@ -205,6 +226,20 @@ struct NavigationDiagnosticsView: View {
             return (meters / 1_000).formatted(.number.precision(.fractionLength(0...1))) + " km"
         }
         return meters.formatted(.number.precision(.fractionLength(0))) + " m"
+    }
+
+    private func googleStatusLabel(_ state: GooglePlacesStatusStore.State) -> String {
+        switch state {
+        case .idle: "Not used"
+        case .selected: "Selected"
+        case .connecting: "Connecting"
+        case .active: "Active"
+        case .empty: "No results"
+        case .unsupported: "Response unsupported"
+        case .unavailable: "Temporarily unavailable"
+        case .restricted: "Restricted"
+        case .fallback: "Apple + Photon fallback"
+        }
     }
 
     private func trafficReason(_ reason: RouteTrafficSnapshot.Unavailability) -> LocalizedStringKey {

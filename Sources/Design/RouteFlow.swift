@@ -178,7 +178,11 @@ final class RouteFlow {
                 let legs = route.legs.map(\.option.geometry)
                 content.paths.append(.init(id: route.id, geometry: legs, style: style))
                 if traffic == .segmentedActive, let snapshot {
-                    content.drivingPaint[route.id] = DrivingRoutePaint.make(legs: legs, segments: snapshot.segments)
+                    let paints = DrivingRoutePaint.make(legs: legs, segments: snapshot.segments)
+                    content.drivingPaint[route.id] = paints
+                    if style == .driving {
+                        content.appendDrivingBands(routeID: route.id, paints: paints)
+                    }
                 }
 
                 if session.draft.mode == .driving, integrateTraffic, showIncidents, let snapshot, !snapshot.isStale() {

@@ -25,3 +25,16 @@ With the production constraints retained, the missing dependency is explicit pro
 ## Future provider review
 
 Use the existing provider interface and keep Google results license-isolated. Review the current permitted display, attribution, caching, raw-data access and fallback terms before activation. Activate a Google setting or default only after a supported route satisfies the requirements and the integration passes the search and device acceptance checks.
+
+## V6.4.1 experimental implementation status
+
+The experimental provider is keyless, cookie-less and opt-in. It reads only what Google serves anonymously to a logged-out browser and never fabricates `SOCS`/`CONSENT`, never solves a consent wall or CAPTCHA, and never follows an authentication flow.
+
+- **Fetched from the public map-search response:** place identity, name, address, coordinates, category, rating, review count, phone, website, weekly opening hours with timezone, localized open/closed status, editorial description, accessibility/amenity attributes, price level and the hero photograph.
+- **Fetched from the public photo-gallery RPC:** up to one page (currently 10 in a limited anonymous session, up to 50 requested) of place photographs with capture dates, plus a next-page cursor. The request carries only the map diversion context header the web client itself sends.
+- **Not fetched and never simulated:** individual review text, rating distribution, owner responses, popular times and live busyness. Review text and popular times require Google's rendered/authenticated page, which this app does not load.
+- **Retention:** all Google content is memory only (photo page cache 10 minutes, at most 32 places). It is never written to `LocalLibrary`, recent places, saved pins, exports, backups or diagnostics. Saving a Google place stores the provider identity and coordinates only, exactly like other providers.
+- **Isolation:** Google records never enter an Apple/Photon/OSM model, never merge across the licence boundary, and are always labelled with their provider.
+- **Attribution:** the detail panel shows "Google Places", photos are labelled "Google Maps"/photographer where Google supplied one, and "Open in Google Maps" remains available.
+
+A successful response is still not proof of redistribution permission. The provider stays experimental and never becomes a default without explicit owner approval and an authorization review.

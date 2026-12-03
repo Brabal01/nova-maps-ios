@@ -715,7 +715,8 @@ struct ExplorerView: View {
                                 if let next = selectionCoordinator.stepResult(delta: delta) {
                                     let needsCameraMove = !SearchSpatialAnalyzer.contains(next.point, in: map.region, marginFactor: 0.72)
                                     pick(MapSelection(point: next.point, item: next.item, searchResultID: next.id,
-                                                      provider: next.provider, externalID: next.externalID),
+                                                      provider: next.provider, externalID: next.externalID,
+                                                      googleRecord: next.googleRecord),
                                          focus: needsCameraMove)
                                 }
                             },
@@ -734,7 +735,8 @@ struct ExplorerView: View {
                            onRecentPlace: openRecentPlace,
                            onShowResults: showSearchResultsOnMap,
                            onSearchWider: { searchWiderArea() },
-                           onRetry: { repeatSearch(area: false) })
+                           onRetry: { repeatSearch(area: false) },
+                           googleSelected: settings.searchProvider == .googlePlaces)
         }
     }
 
@@ -1239,7 +1241,8 @@ struct ExplorerView: View {
                                   provider: place.provider, externalID: place.externalID)
         selectionCoordinator.bindBatch(search.places, selectedID: place.id)
         pick(MapSelection(point: place.point, item: place.item, searchResultID: place.id,
-                          provider: place.provider, externalID: place.externalID))
+                          provider: place.provider, externalID: place.externalID,
+                          googleRecord: place.googleRecord))
     }
 
     private func openRecentPlace(_ entry: RecentPlaceEntry) {

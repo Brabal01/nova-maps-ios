@@ -34,14 +34,20 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
             onUpdate([])
             return
         }
+        GooglePlacesStatusStore.shared.recordConnecting()
         let span = Self.spanMeters(for: region)
         suggestionTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
                 let records = try await client.search(query: trimmed, near: center, spanMeters: span)
+                let unique = Self.deduplicated(records)
                 guard !Task.isCancelled, self.suggestionGeneration == generation else { return }
                 self.availability = await client.availability
-                onUpdate(records.prefix(6).map { record in
+                let diagnostics = await client.diagnostics
+                GooglePlacesStatusStore.shared.recordSuccess(
+                    records: records.count, converted: unique.count, diagnostics: diagnostics
+                )
+                onUpdate(unique.prefix(6).map { record in
                     PlaceSuggestion(
                         title: record.name,
                         subtitle: record.subtitle ?? "",
@@ -53,6 +59,10 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
                 guard !Task.isCancelled, self.suggestionGeneration == generation else { return }
                 self.lastFailure = String(describing: error)
                 self.availability = await client.availability
+                GooglePlacesStatusStore.shared.recordFailure(
+                    (error as? GooglePlacesError) ?? .transport,
+                    diagnostics: await client.diagnostics
+                )
                 onUpdate([])
             }
         }
@@ -73,23 +83,65 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
         }
         let text = Self.searchText(for: query)
         guard !text.isEmpty else { throw GooglePlacesError.empty }
-        let records = try await client.search(query: text, near: center, spanMeters: Self.spanMeters(for: region))
-        availability = await client.availability
-        let results = records.prefix(24).compactMap(Self.makePlaceResult(from:))
-        guard !results.isEmpty else { throw GooglePlacesError.empty }
-        lastFailure = nil
-        return Array(results)
+        GooglePlacesStatusStore.shared.recordConnecting()
+        do {
+            let records = try await client.search(query: text, near: center, spanMeters: Self.spanMeters(for: region))
+            availability = await client.availability
+            let uniqueRecords = Self.deduplicated(records)
+            let results = PlaceResult.unique(uniqueRecords.prefix(24).compactMap(Self.makePlaceResult(from:)))
+            let diagnostics = await client.diagnostics
+            guard !results.isEmpty else {
+                GooglePlacesStatusStore.shared.recordEmpty(diagnostics: diagnostics)
+                throw GooglePlacesError.empty
+            }
+            GooglePlacesStatusStore.shared.recordSuccess(
+                records: records.count, converted: results.count, diagnostics: diagnostics
+            )
+            lastFailure = nil
+            return results
+        } catch {
+            GooglePlacesStatusStore.shared.recordFailure(
+                (error as? GooglePlacesError) ?? .transport,
+                diagnostics: await client.diagnostics
+            )
+            throw error
+        }
     }
 
     // MARK: - NearbyRouteSearchProvider
 
     func nearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) async throws -> [PlaceResult] {
         let span = min(max(radius * 2, 1_000), 60_000)
+        GooglePlacesStatusStore.shared.recordConnecting()
         let records = try await client.search(query: category.displayTitle, near: center, spanMeters: span)
         availability = await client.availability
-        let results = records.prefix(12).compactMap(Self.makePlaceResult(from:))
+        let results = PlaceResult.unique(Self.deduplicated(records).prefix(12).compactMap(Self.makePlaceResult(from:)))
+        GooglePlacesStatusStore.shared.recordSuccess(
+            records: records.count, converted: results.count, diagnostics: await client.diagnostics
+        )
         guard !results.isEmpty else { throw GooglePlacesError.empty }
         return Array(results)
+    }
+
+    /// Repeated records collapse only on a reliable Google identity, never on name similarity alone.
+    static func deduplicated(_ records: [GooglePlaceRecord]) -> [GooglePlaceRecord] {
+        var seen = Set<String>()
+        var kept: [GooglePlaceRecord] = []
+        kept.reserveCapacity(records.count)
+        for record in records {
+            let key: String
+            if let placeID = record.placeID, !placeID.isEmpty {
+                key = "place:\(placeID)"
+            } else if let featureID = record.featureID, !featureID.isEmpty {
+                key = "feature:\(featureID)"
+            } else {
+                let lat = Int((record.latitude * 100_000).rounded())
+                let lon = Int((record.longitude * 100_000).rounded())
+                key = "geo:\(record.name.lowercased())|\(lat)|\(lon)"
+            }
+            if seen.insert(key).inserted { kept.append(record) }
+        }
+        return kept
     }
 
     // MARK: - Mapping
@@ -121,7 +173,8 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
                 rawValue: record.featureID ?? record.placeID ?? "\(record.latitude),\(record.longitude)"
             ),
             customSubtitle: record.subtitle,
-            customCategory: resolvedCategory
+            customCategory: resolvedCategory,
+            googleRecord: record
         )
     }
 

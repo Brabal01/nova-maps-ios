@@ -181,6 +181,8 @@ struct PlaceResult: Identifiable {
     let customSubtitle: String?
     let customCategory: PlaceCategory?
     let osmTags: [String: String]?
+    /// Google-only typed metadata. Kept outside `MKMapItem` and never merged with other providers.
+    let googleRecord: GooglePlaceRecord?
 
     init(
         id: UUID? = nil,
@@ -190,7 +192,8 @@ struct PlaceResult: Identifiable {
         externalID: PlaceIdentifier? = nil,
         customSubtitle: String? = nil,
         customCategory: PlaceCategory? = nil,
-        osmTags: [String: String]? = nil
+        osmTags: [String: String]? = nil,
+        googleRecord: GooglePlaceRecord? = nil
     ) {
         self.item = item
         self.point = point
@@ -199,6 +202,7 @@ struct PlaceResult: Identifiable {
         self.customSubtitle = customSubtitle
         self.customCategory = customCategory
         self.osmTags = osmTags
+        self.googleRecord = googleRecord
         self.id = id ?? Self.deterministicID(
             item: item,
             point: point,
@@ -336,7 +340,8 @@ struct PlaceResult: Identifiable {
                     externalID: place.externalID,
                     customSubtitle: place.customSubtitle,
                     customCategory: place.customCategory,
-                    osmTags: place.osmTags
+                    osmTags: place.osmTags,
+                    googleRecord: place.googleRecord
                 ))
             }
         }

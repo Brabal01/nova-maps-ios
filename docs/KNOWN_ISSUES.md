@@ -1,5 +1,13 @@
 # Known issues & verified limitations
 
+## V6.4.1 (`1.6.1` build `22`) - Checkpoint 2
+
+- **Google review text, rating distribution, owner responses, popular times and live busyness are unavailable.** They are not part of the anonymous public response; obtaining them requires Google's rendered/authenticated page (hidden WebView or signed tokens), which Nova Maps does not load. The detail sheet shows rating and review count only, and says photographs are unavailable when they are.
+- **Google photos depend on the public gallery RPC.** It currently returns 10 photos per page in a limited anonymous session (50 requested). Pagination and photo categories are not implemented; categories additionally require the rendered page.
+- **Google metadata is memory only.** Opening the same Google place again after process restart re-fetches it; recent places and saved pins retain only provider identity and coordinates.
+- **Native traffic bands are new overlays.** They are native `MKPolylineRenderer` lines with butt caps; adjacent bands share explicit endpoints, and rounding at sharp turns may show a sub-pixel seam at very high zoom. This is a visual limitation, not a correctness issue.
+- **Automated tests:** `Fast IPA Build` compiles and packages only. `V641GooglePlacesCompletionTests`, `V641RoutingRendererRecoveryTests` and the updated renderer suites require a manual targeted `Full Verification`.
+
 ## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1
 
 - **Driving traffic colours are temporarily suppressed.** Build 21 draws a solid blue route with a casing through native `MKPolylineRenderer` overlays only. Measured congestion bands (orange/red/dark red) and the gray traveled prefix are not painted; the data pipeline and diagnostics are intact and native band overlays are scheduled for build 22.

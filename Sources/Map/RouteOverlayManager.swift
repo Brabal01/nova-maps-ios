@@ -21,11 +21,14 @@ struct RouteMapContent: Equatable {
     struct Path: Equatable {
         enum Style: Equatable {
             case selected, driving, selectedTrafficCorridor, alternative, partial, traveled, walking, cycling, transit(hexColor: String?)
+            /// Native overlay covering the inner route width on a measured congestion segment.
+            case trafficBand(severity: TrafficSeverity)
 
             var zRank: Int {
                 switch self {
                 case .alternative: 0
                 case .partial, .selected, .driving, .selectedTrafficCorridor, .cycling, .walking, .transit: 1
+                case .trafficBand: 2
                 case .traveled: 3
                 }
             }
@@ -39,6 +42,47 @@ struct RouteMapContent: Equatable {
     var paths: [Path] = []
     var markers: [RouteMapMarker] = []
     var drivingPaint: [UUID: [DrivingRoutePaint]] = [:]
+}
+
+extension RouteMapContent {
+    /// Converts the traffic paint into ordinary, stable native overlay paths: one per congestion
+    /// band plus the traveled prefix. Geometry is rebuilt only when the paint actually changes,
+    /// because every band keeps a deterministic ID derived from the route, leg and segment.
+    mutating func appendDrivingBands(routeID: UUID, paints: [DrivingRoutePaint]) {
+        for (legIndex, paint) in paints.enumerated() {
+            for slice in paint.congestion where slice.points.count >= 2 {
+                paths.append(Path(
+                    id: Self.stableBandID("band|\(routeID.uuidString)|\(legIndex)|\(slice.id.uuidString)"),
+                    geometry: [slice.points],
+                    style: .trafficBand(severity: slice.severity)
+                ))
+            }
+            if paint.traveled.count >= 2 {
+                paths.append(Path(
+                    id: Self.stableBandID("traveled|\(routeID.uuidString)|\(legIndex)"),
+                    geometry: [paint.traveled],
+                    style: .traveled
+                ))
+            }
+        }
+    }
+
+    private static func stableBandID(_ seed: String) -> UUID {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in seed.utf8 {
+            hash ^= UInt64(byte)
+            hash = hash &* 0x100000001b3
+        }
+        var bytes = [UInt8](repeating: 0, count: 16)
+        for index in 0..<8 {
+            bytes[index] = UInt8((hash >> (index * 8)) & 0xFF)
+            bytes[index + 8] = UInt8(((hash &* 0x9E3779B97F4A7C15) >> (index * 8)) & 0xFF)
+        }
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
 }
 
 struct RouteRenderDiagnostics: Equatable, Encodable, Sendable {
@@ -65,6 +109,7 @@ struct RouteRenderDiagnostics: Equatable, Encodable, Sendable {
 /// continuous solid walking routes, and consistent contrast across standard/satellite/hybrid basemaps.
 enum RouteStyleSpec {
     static let drivingFillWidth: CGFloat = 8.5
+    static let drivingBandWidth: CGFloat = 9.5
     static let drivingCasingWidth: CGFloat = 13.0
     static let translucentCorridorOuterWidth: CGFloat = 13.0
     static let translucentCorridorFillWidth: CGFloat = 8.5
@@ -359,7 +404,7 @@ final class RouteOverlayManager {
         switch style {
         case .selected, .driving, .selectedTrafficCorridor, .alternative, .cycling, .walking, .transit:
             return true
-        case .partial, .traveled:
+        case .partial, .traveled, .trafficBand:
             return false
         }
     }
@@ -485,7 +530,14 @@ final class RouteOverlayManager {
             renderer.strokeColor = UIColor { traits in
                 traits.userInterfaceStyle == .dark ? .systemGray2 : .systemGray3
             }
-            renderer.lineWidth = RouteStyleSpec.drivingFillWidth
+            renderer.lineWidth = RouteStyleSpec.drivingBandWidth
+        case let .trafficBand(severity):
+            // One native overlay per measured congestion band. A hair wider than the blue fill and
+            // butt-capped so the color covers the fill edge-to-edge without bleeding past the segment.
+            renderer.strokeColor = severity.overlayColor
+            renderer.lineWidth = RouteStyleSpec.drivingBandWidth
+            renderer.lineCap = .butt
+            renderer.lineJoin = .round
         case let .transit(hexColor):
             let color = hexColor.flatMap(Self.color(fromHex:)) ?? RouteStyleSpec.drivingBlue
             if line.isCasing {
@@ -506,6 +558,7 @@ final class RouteOverlayManager {
         guard let paints = layers[line.path.id], paints.indices.contains(line.legIndex) else { return nil }
         return paints[line.legIndex]
     }
+
 
     nonisolated static func color(fromHex raw: String) -> UIColor? {
         let cleaned = raw.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
@@ -614,7 +667,7 @@ final class RouteOverlayManager {
                 selectedDistance = min(selectedDistance, distance)
             case .alternative:
                 alternatives[entry.path.id] = min(alternatives[entry.path.id] ?? .infinity, distance)
-            case .partial, .traveled: break
+            case .partial, .traveled, .trafficBand: break
             }
         }
         let nearby = alternatives.sorted { $0.value < $1.value }

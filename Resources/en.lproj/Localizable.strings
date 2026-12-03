@@ -779,3 +779,16 @@
 "Camera reason" = "Camera reason";
 "Requested span" = "Requested span";
 "Rendered span" = "Rendered span";
+"Loading Google photos" = "Loading Google photos";
+"Google photos are not available for this place" = "Google photos are not available for this place";
+"Google rating" = "Google rating";
+"Results from Google Places" = "Results from Google Places";
+"Google Places is connecting" = "Google Places is connecting";
+"Google Places returned no results" = "Google Places returned no results";
+"Apple + Photon fallback is active" = "Apple + Photon fallback is active";
+"Google Places is restricted here" = "Google Places is restricted here";
+"Google response is not supported" = "Google response is not supported";
+"Google Places is temporarily unavailable" = "Google Places is temporarily unavailable";
+"Google Places" = "Google Places";
+"Google" = "Google";
+"Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable. Place details, opening hours, contact information and photographs are shown only when Google returned them in that public response; review text is not available there and is never simulated." = "Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable. Place details, opening hours, contact information and photographs are shown only when Google returned them in that public response; review text is not available there and is never simulated.";
