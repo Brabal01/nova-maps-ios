@@ -1,5 +1,13 @@
 # Project status
 
+## V6.2 Global Traffic, Route Rendering & Navigation Experience (`1.5.2` build `13`, In Verification)
+
+`feature/v6-2-global-traffic-route-rendering` branches from V6.1 (`46c66d3`) and resolves the V6.1 `ReleaseSmokeTests` `.search`-context return bug. It delivers the permanent Global-First architecture (`GlobalRegionEngine`), Global Traffic Provider infrastructure (`GlobalTrafficCoordinator`, `TrafficSegmentMatcher`, keyless German `AutobahnOpenTrafficProvider`, opt-in Keychain `TomTomTrafficProvider`), Integrated Traffic Rendering 2.0 + `HollowRouteCorridorRenderer` (F-002), continuous solid cyan (`#0EA5E9`) walking route, Navigation Camera 2.0 (70–80% arrow placement), street name extraction fix + contextual target street map label, Roundabout Intelligence (`RoundaboutIconView` with exit number inside ring, LHD/RHD, canonical voice), Advanced Lane Guidance (`OSMLaneParser` including straight-through multi-lane, `LaneGuidanceStripView` below instruction), active-driving/Free-Drive Road Objects (`RoadObjectsEngine`), F-008/F-012/F-013/F-014/F-015/F-016/F-022 fixes, 3 new unit test suites + 15-city Global Verification Matrix, and `V62VisualVerificationTests`. See [V6.2 report](V6_2_GLOBAL_TRAFFIC_ROUTE_RENDERING.md).
+
+- **Local Windows checks:** Localization 1:1 EN/CS parity verified (0 duplicates, 0 diffs).
+- **GitHub Actions CI (Xcode 27.2, Debug + Release `SideStore` smoke + IPA validation):** Triggered on push to `feature/v6-2-global-traffic-route-rendering`.
+- **Physical iPhone 14 checks:** Pending SideStore / LiveContainer installation of `NovaMaps-v1.5.2-SideStore.ipa` and live driving/walking field verification.
+
 ## V6.1 Foundation & Release Safety (`1.5.1` build `12`, In Verification)
 
 `feature/v6-1-foundation-release-safety` branches from V6 (`b5e82b2`). It implements Safe Persistence (`PersistenceGuard`, versioned `LocalLibrary` & `RouteLibrary`, partial recovery, 5-backup ring + protected quarantine, downgrade protection), Secure Transactional Import/Export (`LibraryImportExport`, 5 MB / 5,000 pins / 200 collections limits, preview sheet, Merge/Replace, backup restore), Temporary POI Enrichment Safety (`PlaceEnrichmentPolicy.isTemporarilySuspended = true`, `externalPlaceEnrichmentEnabled = false`), CI/CD reconstruction (`feature/**`, `pull_request`, `NovaMaps-ReleaseSmoke` under `SideStore`, `validate-ipa.py`, `analyze-test-results.py` flaky detection, `release-manifest.json` Verified vs UNVERIFIED gating), and 24 new unit regression tests (`PersistenceSafetyAndImportTests`, `POIDataSafetyTests`). See [V6.1 Foundation & Release Safety](V6_1_FOUNDATION_RELEASE_SAFETY.md).

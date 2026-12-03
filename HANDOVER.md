@@ -1,4 +1,12 @@
-# Nova Maps — Cross-AI Handover (`feature/v6-1-foundation-release-safety`)
+# Nova Maps — Cross-AI Handover (`feature/v6-2-global-traffic-route-rendering`)
+
+## V6.2 (`1.5.2` build `13`)
+
+- **Branch:** `feature/v6-2-global-traffic-route-rendering` (branched from `feature/v6-1-foundation-release-safety` at `46c66d3`).
+- **V6.1 Blocker Resolved:** Fixed `UITests/ReleaseSmokeTests.swift` returning to `.browse` via `cancelPlaceSearch` after closing coordinate detail (resolving exit code 65 seen in V6.1 CI run `47081280399`).
+- **Scope:** Permanent Global-First architecture (`GlobalRegionEngine`, LHD/RHD, global time zones), Global Traffic Provider infrastructure (`GlobalTrafficCoordinator`, `TrafficSegmentMatcher`, keyless German `AutobahnOpenTrafficProvider`, optional Keychain `TomTomTrafficProvider`), Integrated Traffic Rendering 2.0 + `HollowRouteCorridorRenderer` (F-002), continuous solid cyan (`#0EA5E9`) walking route, Navigation Camera 2.0 (70–80% forward look-ahead), street name extraction fix + contextual target street map label, Roundabout Intelligence (`RoundaboutIconView` with exit number inside ring, LHD/RHD, Czech/English voice), Advanced Lane Guidance (`OSMLaneParser` including straight-through multi-lane, `LaneGuidanceStripView` below instruction), Road Objects (`RoadObjectsEngine` in active driving & Free Drive only), F-008/F-012/F-013/F-014/F-015/F-016/F-022 fixes, 15-city Global Verification Matrix, and V6.2 visual verification UI tests.
+- **Documentation:** See [docs/V6_2_GLOBAL_TRAFFIC_ROUTE_RENDERING.md](docs/V6_2_GLOBAL_TRAFFIC_ROUTE_RENDERING.md), [docs/GLOBAL_ARCHITECTURE_POLICY.md](docs/GLOBAL_ARCHITECTURE_POLICY.md), [docs/GLOBAL_TRAFFIC_PROVIDER_RESEARCH.md](docs/GLOBAL_TRAFFIC_PROVIDER_RESEARCH.md), [docs/NAVIGATION_CAMERA_2.md](docs/NAVIGATION_CAMERA_2.md), [docs/ROUNDABOUT_INTELLIGENCE.md](docs/ROUNDABOUT_INTELLIGENCE.md), [docs/ADVANCED_LANE_GUIDANCE.md](docs/ADVANCED_LANE_GUIDANCE.md), and [docs/ROAD_OBJECT_RENDERING.md](docs/ROAD_OBJECT_RENDERING.md).
+- **Next milestone:** **V6.3 — Search Experience 2.0** (and V6.4 POI entity matcher reconstruction — `PlaceEnrichmentPolicy.isTemporarilySuspended = true` remains intact).
 
 ## V6.1 (`1.5.1` build `12`)
 

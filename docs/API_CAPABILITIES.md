@@ -1,5 +1,10 @@
 # API capabilities
 
+## V6.2 global traffic, lanes, roundabouts, and road objects
+
+- **Global traffic (`GlobalTrafficCoordinator`):** Combines optional keyless regional open data (`AutobahnOpenTrafficProvider` for German motorways) and opt-in user-key TomTom Traffic Flow (stored in Keychain, OFF by default) with strict spatial/directional matching (`TrafficSegmentMatcher`). When no structured provider covers the route, falls back cleanly to `HollowRouteCorridorRenderer` revealing Apple MapKit's native traffic layer.
+- **Independent OSM road intelligence (`RoadTile`):** Single GPS-based Overpass query supplies road names/refs, speed limits, directional `turn:lanes` (including straight-through multi-lane guidance), roundabout topology, and active-driving/Free-Drive road objects (`traffic_signals`, `stop`, `level_crossing` — existence only, never live signal phase). Apple route geometry is never sent externally.
+
 ## V4 independent road source
 
 OpenStreetMap via public Overpass supplies road ways, speed tags and selected restrictions and mapped enforcement relations. An independent GPS-based graph provides the current road context. Apple route steps continue to supply the original navigation instructions. The deployment has no approved cross-provider route association or live mobile-camera provider. [Source coverage and usage](ROAD_DATA_PROVIDERS.md) · [Terms](DATA_LICENSING.md)

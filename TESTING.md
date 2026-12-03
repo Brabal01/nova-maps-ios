@@ -1,5 +1,13 @@
 # Test plan
 
+## V6.2 Global Traffic, Route Rendering & Navigation Experience (`1.5.2` build `13`)
+
+- **New unit suites:**
+  - `GlobalTrafficAndRenderingV62Tests`: F-001 (no fake segments in Release, stale/opposite-direction/parallel/grade-separated rejection, cross-border CZ–DE), F-002 & F-012 (pixel-level RGBA `CGContext` verification that `HollowRouteCorridorRenderer` has `alpha == 0` at route center and opaque outer rails), full-width traffic segments, continuous solid cyan walking route (`lineDashPattern == nil`), F-014 duplicate overlay ID deduplication, F-015 overlay+annotation desync repair, F-016 timestamp-invariant visual equality, and F-022 ETA bubble unique placement & collision solver.
+  - `NavigationCameraAndStreetNamesV62Tests`: Navigation Camera 2.0 70–80% forward look-ahead with insets across 2D/3D, speed & roundabout adaptive zoom, stationary/GPS-loss hold, Czech & international street name extraction (`"Na kruhovém objezdu pokračujte na Vejdovského"` → `"Vejdovského"`), `"2 min"` duration formatting, F-008 OSRM fallback preference warnings, and F-013 voice priority queue.
+  - `RoundaboutLaneAndRoadObjectsV62Tests`: Olomouc Vejdovského 130m 1st-exit regression, exits 1–5 & LHD London clockwise roundabouts, topological OSM exit counting (ignoring incoming one-ways & service ways), `OSMLaneParser` straight-through multi-lane highlighting (`left;through|through|right`, `left|through|through;right|right`) & follow-up preferred lane, `RoadObjectsEngine` (on-route signals/crossings/stops vs opposite-direction/bridge exclusion), and 15-city Global Verification Matrix (Olomouc, Prague, London, Paris, Berlin, Rome, Warsaw, Vienna, New York, Toronto, Tokyo, Seoul, Sydney, São Paulo, Cape Town).
+- **New UI visual verification suite:** `UITests/V62VisualVerificationTests.swift` captures real iPhone 14 simulator screenshots (`50`–`54`) covering traffic preview & ETA bubbles, continuous solid walking route, active driving camera 2.0, roundabout exit number inside ring + lanes below instruction, and Traffic settings with Apple fallback disclosure.
+
 ## V6.1 Foundation & Release Safety (`1.5.1` build `12`)
 
 - **New unit suites:** `PersistenceSafetyAndImportTests` (19 scenarios covering F-003 corruption quarantine, partial recovery, legacy v1 migration, downgrade protection, Home/Work/collection integrity, `RouteLibrary` corruption guard, and F-019 import limits, invalid coordinates, schema rejection, atomic partial confirmation, exact deduplication, and replace-backup-restore) and `POIDataSafetyTests` (5 scenarios verifying F-004/F-005 temporary hard suspension of unverified external enrichment with zero network calls while preserving Apple/Photon search and native details).

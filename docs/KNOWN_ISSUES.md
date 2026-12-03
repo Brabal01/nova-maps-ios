@@ -1,4 +1,11 @@
-# Known issues & verified limitations (V6.1)
+# Known issues & verified limitations (V6.2)
+
+## V6.2 (`1.5.2` build `13`)
+
+- **Global keyless per-segment live traffic coverage (External Blocker — F-001):** No universal free, keyless global live traffic flow API exists without violating provider terms or scraping. Release V6.2 supports keyless German federal motorway open data (`AutobahnOpenTrafficProvider`) and optional user-configured TomTom live traffic (Keychain API key, OFF by default). Outside covered regions without a user key, Nova Maps uses the fixed `HollowRouteCorridorRenderer` Apple Native Traffic fallback (transparent center revealing Apple's native traffic layer, with clear disclosure that MapKit shows surrounding roads too) and never fabricates congestion segments.
+- **Apple MapKit Attachment 6 Isolation:** Apple `MKDirections` routes remain strictly isolated from external servers. Straight-through lane guidance, traffic lights, railway crossings, and stop signs during default Apple driving come from the independent GPS-derived OSM `RoadGraph` tile (when Road Intelligence is enabled); route-planning lane guidance appears when using structured providers (OSRM/Valhalla).
+- **External POI enrichment remains suspended (F-004 / F-005 — Deferred to V6.4):** `PlaceEnrichmentPolicy.isTemporarilySuspended = true` and `externalPlaceEnrichmentEnabled = false` are preserved unchanged from V6.1.
+- **Physical iPhone 14 field verification pending:** Simulator verification and pixel-level unit rendering tests run in Xcode 27.2 CI; live driving GPS, real-world Olomouc Vejdovského roundabout approach, Bluetooth audio ducking, and SideStore upgrade checks remain pending on physical iPhone 14 hardware.
 
 ## V6.1 (`1.5.1` build `12`)
 
