@@ -59,11 +59,12 @@ final class RouteFlow {
     func trafficState(settings: MapSettings?) -> TrafficRenderState {
         guard isOpen, session.draft.mode == .driving, let route = session.selected else { return .disabled }
         guard settings?.integrateTrafficIntoRoute ?? true else { return .disabled }
+        let allowAppleFallback = settings?.appleNativeTrafficFallback ?? true
         guard let snapshot = trafficByRoute[route.id] else {
-            return route.providerMetadata.provider == .apple ? .appleCorridorFallback : .noData
+            return (route.providerMetadata.provider == .apple && allowAppleFallback) ? .appleCorridorFallback : .noData
         }
         if snapshot.hasStructuredSegments { return .segmentedActive }
-        if snapshot.source == .appleNativeMapLayer { return .appleCorridorFallback }
+        if snapshot.source == .appleNativeMapLayer && allowAppleFallback { return .appleCorridorFallback }
         return .noData
     }
 
@@ -124,6 +125,7 @@ final class RouteFlow {
                 }
             } else {
                 let snapshot = trafficByRoute[route.id]
+                let allowAppleFallback = settings?.appleNativeTrafficFallback ?? true
                 let style: RouteMapContent.Path.Style
                 switch session.draft.mode {
                 case .walking: style = .walking
@@ -132,7 +134,7 @@ final class RouteFlow {
                     if session.draft.mode == .driving && integrateTraffic {
                         if snapshot?.hasStructuredSegments == true {
                             style = .selected
-                        } else if snapshot?.source == .appleNativeMapLayer || route.providerMetadata.provider == .apple {
+                        } else if allowAppleFallback && (snapshot?.source == .appleNativeMapLayer || route.providerMetadata.provider == .apple) {
                             style = .selectedTrafficCorridor
                         } else {
                             style = .selected

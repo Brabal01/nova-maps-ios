@@ -85,7 +85,7 @@ struct MapCanvas: UIViewRepresentable {
 
         let pitched = navigationFrame?.pitch ?? engine.isPitched
         let terrain = settings.terrain || pitched
-        let muted = settings.mutedMap || navigationActive
+        let muted = settings.mutedMap
         let pois = settings.showPOIs
         let configChanged = coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain ||
             coordinator.lastPOIs != pois || coordinator.lastMuted != muted
@@ -116,12 +116,11 @@ struct MapCanvas: UIViewRepresentable {
             abs(map.layoutMargins.bottom - targetMargins.bottom) > 1 {
             map.layoutMargins = targetMargins
         }
-        // Surrounding-road traffic (`settings.traffic`) is independent from route-integrated traffic.
-        // Only enable MapKit's native map-wide traffic layer when surrounding-road traffic is ON, or when
-        // Apple MapKit corridor fallback needs it during driving planning/navigation and autoTrafficInDriving is ON.
-        let needsAppleCorridorTraffic = routeTrafficState == .appleCorridorFallback && settings.autoTrafficInDriving
-        let traffic = settings.traffic || needsAppleCorridorTraffic ||
-            (navigationActive && forceTraffic && settings.autoTrafficInDriving && routeTrafficState != .segmentedActive)
+        // Surrounding-road traffic (`settings.traffic`) is strictly independent when structured segments are active.
+        // Only enable MapKit's native map-wide traffic layer when surrounding-road traffic is ON, or when the
+        // explicit Apple Native Traffic corridor fallback toggle is ON and no structured segments cover the route.
+        let needsAppleCorridorTraffic = routeTrafficState == .appleCorridorFallback && settings.appleNativeTrafficFallback
+        let traffic = settings.traffic || needsAppleCorridorTraffic
         if map.showsTraffic != traffic { map.showsTraffic = traffic }
         if map.showsUserLocation != showLocation { map.showsUserLocation = showLocation }
         if map.isPitchEnabled != pitched { map.isPitchEnabled = pitched }

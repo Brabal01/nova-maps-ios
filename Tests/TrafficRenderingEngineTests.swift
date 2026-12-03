@@ -111,7 +111,7 @@ final class TrafficRenderingEngineTests: XCTestCase {
         )
 
         XCTAssertEqual(manager.diagnostics.missingRendererHits, 0)
-        XCTAssertEqual(manager.diagnostics.activeOverlayCount, 2) // casing + translucent inner corridor
+        XCTAssertEqual(manager.diagnostics.activeOverlayCount, 1) // single HollowRouteCorridorRenderer (zero opaque casing underneath)
         XCTAssertEqual(manager.diagnostics.trafficRenderState, TrafficRenderState.appleCorridorFallback.rawValue)
     }
 

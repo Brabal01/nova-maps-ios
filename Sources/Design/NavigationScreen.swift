@@ -140,6 +140,7 @@ struct NavigationScreen: View {
             redraw(force: true)
         }
         .onChange(of: mapSettings.integrateTrafficIntoRoute) { redraw(force: true) }
+        .onChange(of: mapSettings.appleNativeTrafficFallback) { redraw(force: true) }
         .onChange(of: mapSettings.showTrafficIncidents) { redraw(force: true) }
         .onChange(of: session.geometryOffset) { redraw(force: false) }
         .onChange(of: session.offer?.route.id) { redraw(force: true) }
@@ -941,7 +942,10 @@ struct NavigationScreen: View {
     private var navigationTrafficState: TrafficRenderState {
         guard session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute else { return .disabled }
         if activeTraffic?.hasStructuredSegments == true { return .segmentedActive }
-        if activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple { return .appleCorridorFallback }
+        if mapSettings.appleNativeTrafficFallback &&
+            (activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple) {
+            return .appleCorridorFallback
+        }
         return .noData
     }
 
@@ -952,8 +956,12 @@ struct NavigationScreen: View {
     private func startTrafficLoop() {
         trafficRefreshTask?.cancel()
         refreshActiveTraffic()
-        guard session.mode == .driving else { return }
+        guard session.mode == .driving, let route = session.activeRoute else { return }
         trafficRefreshTask = Task {
+            // Audit F-016: Do not run a periodic 90s polling loop when no structured traffic adapter
+            // is enabled or covers the current route.
+            let hasStructured = await GlobalTrafficCoordinator.shared.hasStructuredAdapter(for: route)
+            guard hasStructured else { return }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(90)) } catch { return }
                 guard !Task.isCancelled else { return }
@@ -968,7 +976,10 @@ struct NavigationScreen: View {
 
     private func fetchActiveTraffic() async {
         guard session.guided, session.mode == .driving, let route = session.activeRoute else {
-            activeTraffic = nil
+            if activeTraffic != nil {
+                activeTraffic = nil
+                redraw(force: true)
+            }
             return
         }
         #if DEBUG
@@ -978,8 +989,10 @@ struct NavigationScreen: View {
         #endif
         let provider = DefaultRouteTrafficProvider(allowDebugPreview: debugPreview)
         let snapshot = await provider.traffic(for: route, mode: session.mode)
-        if activeTraffic != snapshot {
-            activeTraffic = snapshot
+        // Audit F-016: Ignore timestamp-only changes so identical traffic data never forces a map redraw.
+        let visuallyUnchanged = snapshot?.hasEquivalentVisualContent(to: activeTraffic) ?? (activeTraffic == nil)
+        activeTraffic = snapshot
+        if !visuallyUnchanged {
             redraw(force: true)
         }
     }
@@ -1019,7 +1032,8 @@ struct NavigationScreen: View {
                 if session.mode == .driving && mapSettings.integrateTrafficIntoRoute {
                     if activeTraffic?.hasStructuredSegments == true {
                         style = .selected
-                    } else if activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple {
+                    } else if mapSettings.appleNativeTrafficFallback &&
+                                (activeTraffic?.source == .appleNativeMapLayer || session.activeProvider == .apple) {
                         style = .selectedTrafficCorridor
                     } else {
                         style = .selected

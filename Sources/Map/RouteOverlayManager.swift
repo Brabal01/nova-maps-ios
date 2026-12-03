@@ -46,15 +46,153 @@ struct RouteRenderDiagnostics: Equatable, Encodable, Sendable {
     var renderersCreated: Int = 0
     var missingRendererHits: Int = 0
     var invalidGeometrySegments: Int = 0
+    var duplicateIDConflicts: Int = 0
     var desyncRepairs: Int = 0
     var activeProvider: String = "none"
     var renderState: String = "idle"
     var trafficRenderState: String = "disabled"
-    var trafficSegmentCount: Int = 0
     var trafficSource: String = "none"
+    var trafficSegmentCount: Int = 0
     var lastRemovalReason: String? = nil
     var lastReplacementReason: String? = nil
     var lastUpdated: TimeInterval = 0
+}
+
+/// Centralized route styling specification ensuring uniform full-width traffic segments,
+/// continuous solid walking routes, and consistent contrast across standard/satellite/hybrid basemaps.
+enum RouteStyleSpec {
+    static let drivingFillWidth: CGFloat = 8.5
+    static let drivingCasingWidth: CGFloat = 13.0
+    static let hollowCorridorOuterWidth: CGFloat = 13.0
+    static let hollowCorridorInnerCutWidth: CGFloat = 7.8
+    static let walkingFillWidth: CGFloat = 7.5
+    static let walkingCasingWidth: CGFloat = 11.0
+    static let cyclingFillWidth: CGFloat = 7.5
+    static let cyclingCasingWidth: CGFloat = 11.5
+    static let transitFillWidth: CGFloat = 7.5
+    static let transitCasingWidth: CGFloat = 11.5
+    static let alternativeFillWidth: CGFloat = 6.0
+    static let alternativeCasingWidth: CGFloat = 9.5
+
+    static let drivingBlue = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 1.0)
+    static let drivingCasingBlue = UIColor(red: 0.01, green: 0.28, blue: 0.72, alpha: 0.92)
+    static let walkingCyan = UIColor(red: 0.055, green: 0.647, blue: 0.914, alpha: 1.0) // #0EA5E9
+    static let walkingCasingCyan = UIColor(red: 0.012, green: 0.412, blue: 0.631, alpha: 0.88) // #0369A1
+    static let cyclingEmerald = UIColor(red: 0.06, green: 0.72, blue: 0.50, alpha: 1.0)
+    static let cyclingCasingEmerald = UIColor(red: 0.02, green: 0.42, blue: 0.30, alpha: 0.65)
+}
+
+/// Renders an active driving route as a true hollow corridor (crisp outer rails + 100% transparent center)
+/// so native Apple MapKit traffic underneath shines through cleanly at every zoom level (fixes audit F-002).
+final class HollowRouteCorridorRenderer: MKOverlayPathRenderer {
+    let outerColor: UIColor
+    let outerWidth: CGFloat
+    let innerCutWidth: CGFloat
+
+    init(polyline: MKPolyline, outerColor: UIColor, outerWidth: CGFloat = RouteStyleSpec.hollowCorridorOuterWidth,
+         innerCutWidth: CGFloat = RouteStyleSpec.hollowCorridorInnerCutWidth) {
+        self.outerColor = outerColor
+        self.outerWidth = outerWidth
+        self.innerCutWidth = innerCutWidth
+        super.init(overlay: polyline)
+        self.lineCap = .round
+        self.lineJoin = .round
+        self.strokeColor = outerColor
+        self.lineWidth = outerWidth
+    }
+
+    override func createPath() {
+        guard let polyline = overlay as? MKPolyline, polyline.pointCount >= 2 else {
+            path = nil
+            return
+        }
+        let mutable = CGMutablePath()
+        let pts = polyline.points()
+        mutable.move(to: point(for: pts[0]))
+        for idx in 1..<polyline.pointCount {
+            mutable.addLine(to: point(for: pts[idx]))
+        }
+        path = mutable
+    }
+
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        guard let cgPath = path else { return }
+        let safeZoom = max(zoomScale, 1e-6)
+        let scaledOuter = outerWidth / safeZoom
+        let scaledInner = innerCutWidth / safeZoom
+
+        context.saveGState()
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+
+        // 1. Stroke the crisp outer blue (or white-on-imagery) rails
+        context.addPath(cgPath)
+        context.setStrokeColor(outerColor.cgColor)
+        context.setLineWidth(scaledOuter)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.strokePath()
+
+        // 2. Punch out the full inner width with `.clear` so native MapKit traffic is 100% unobstructed
+        context.addPath(cgPath)
+        context.setBlendMode(.clear)
+        context.setLineWidth(scaledInner)
+        context.setLineCap(.butt)
+        context.setLineJoin(.round)
+        context.strokePath()
+
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+}
+
+/// Renders a verified road closure segment across the full inner route width with a crisp hazard stripe.
+final class ClosureTrafficOverlayRenderer: MKOverlayPathRenderer {
+    let baseWidth: CGFloat
+
+    init(polyline: MKPolyline, baseWidth: CGFloat = RouteStyleSpec.drivingFillWidth) {
+        self.baseWidth = baseWidth
+        super.init(overlay: polyline)
+        self.strokeColor = TrafficSeverity.closed.overlayColor
+        self.lineWidth = baseWidth
+        self.lineCap = .butt
+        self.lineJoin = .round
+    }
+
+    override func createPath() {
+        guard let polyline = overlay as? MKPolyline, polyline.pointCount >= 2 else {
+            path = nil
+            return
+        }
+        let mutable = CGMutablePath()
+        let pts = polyline.points()
+        mutable.move(to: point(for: pts[0]))
+        for idx in 1..<polyline.pointCount {
+            mutable.addLine(to: point(for: pts[idx]))
+        }
+        path = mutable
+    }
+
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
+        guard let cgPath = path else { return }
+        let safeZoom = max(zoomScale, 1e-6)
+        let width = baseWidth / safeZoom
+
+        context.saveGState()
+        context.addPath(cgPath)
+        context.setStrokeColor(TrafficSeverity.closed.overlayColor.cgColor)
+        context.setLineWidth(width)
+        context.setLineCap(.butt)
+        context.setLineJoin(.round)
+        context.strokePath()
+
+        context.addPath(cgPath)
+        context.setStrokeColor(UIColor.white.withAlphaComponent(0.88).cgColor)
+        context.setLineWidth(max(1.5 / safeZoom, width * 0.34))
+        context.setLineCap(.butt)
+        context.setLineDash(phase: 0, lengths: [6.0 / safeZoom, 6.0 / safeZoom])
+        context.strokePath()
+        context.restoreGState()
+    }
 }
 
 final class RouteMarkerAnnotation: NSObject, MKAnnotation {
@@ -134,13 +272,21 @@ final class RouteOverlayManager {
         refreshDiagnostics(on: map, paths: newContent.paths)
     }
 
-    /// Verifies that every registered polyline is still present on the MKMapView (e.g. after style change or foreground return).
+    /// Verifies that every registered polyline and annotation is still present on MKMapView
+    /// (e.g. after basemap change, 2D/3D toggle, trait change, or foreground return — audit F-015).
     func verifySynchronization(on map: MKMapView) {
-        guard !content.paths.isEmpty else { return }
-        if detectDesync(on: map) {
+        if !content.paths.isEmpty && detectDesync(on: map) {
             diagnostics.desyncRepairs += 1
             reconcilePaths(on: map, newPaths: content.paths, forceRebuild: true, reason: "foreground-or-config-resync")
             refreshDiagnostics(on: map, paths: content.paths)
+        }
+        if !annotations.isEmpty {
+            let liveAnnotations = Set(map.annotations.map { ObjectIdentifier($0 as AnyObject) })
+            let missing = annotations.filter { !liveAnnotations.contains(ObjectIdentifier($0)) }
+            if !missing.isEmpty {
+                diagnostics.desyncRepairs += 1
+                map.addAnnotations(missing)
+            }
         }
     }
 
@@ -150,13 +296,39 @@ final class RouteOverlayManager {
         return lines.contains { !liveIDs.contains(ObjectIdentifier($0.line)) }
     }
 
+    /// Deterministically deduplicates paths with conflicting IDs so duplicate inputs never crash (audit F-014).
+    private func deduplicatePaths(_ paths: [RouteMapContent.Path]) -> [RouteMapContent.Path] {
+        var uniqueByID: [UUID: RouteMapContent.Path] = [:]
+        var order: [UUID] = []
+        order.reserveCapacity(paths.count)
+        var conflicts = 0
+        for path in paths {
+            if let existing = uniqueByID[path.id] {
+                conflicts += 1
+                if path.style.zRank >= existing.style.zRank {
+                    uniqueByID[path.id] = path
+                }
+            } else {
+                uniqueByID[path.id] = path
+                order.append(path.id)
+            }
+        }
+        if conflicts > 0 {
+            diagnostics.duplicateIDConflicts += conflicts
+            Diagnostics.map.error("RouteOverlayManager resolved \(conflicts, privacy: .public) duplicate overlay ID conflict(s).")
+        }
+        return order.compactMap { uniqueByID[$0] }
+    }
+
     /// Registers all overlay metadata BEFORE calling `map.addOverlays` so synchronous `renderer(for:)` lookups
-    /// always succeed on the first MapKit callback. Preserves deterministic z-ordering (alternatives < active < traveled).
+    /// always succeed on the first MapKit callback. Preserves deterministic z-ordering (alternatives < active < traffic < traveled).
     private func reconcilePaths(on map: MKMapView, newPaths: [RouteMapContent.Path],
                                 forceRebuild: Bool, reason: String) {
-        let orderedNew = newPaths.sorted { $0.style.zRank < $1.style.zRank }
-        let newByID = Dictionary(uniqueKeysWithValues: orderedNew.map { ($0.id, $0) })
-        let oldByID = Dictionary(uniqueKeysWithValues: content.paths.map { ($0.id, $0) })
+        let dedupedNew = deduplicatePaths(newPaths)
+        let dedupedOld = deduplicatePaths(content.paths)
+        let orderedNew = dedupedNew.sorted { $0.style.zRank < $1.style.zRank }
+        let newByID = Dictionary(orderedNew.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let oldByID = Dictionary(dedupedOld.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
 
         // Determine if incremental diff preserves strict z-order; if an added lower-rank overlay would sit above
         // a retained higher-rank overlay (e.g. alternative switched), rebuild cleanly in deterministic z-order.
@@ -272,8 +444,8 @@ final class RouteOverlayManager {
 
     private func needsCasing(_ style: RouteMapContent.Path.Style) -> Bool {
         switch style {
-        case .selected, .selectedTrafficCorridor, .alternative, .cycling, .walking, .transit: return true
-        case .partial, .traveled, .trafficSegment: return false
+        case .selected, .alternative, .cycling, .walking, .transit: return true
+        case .selectedTrafficCorridor, .partial, .traveled, .trafficSegment: return false
         }
     }
 
@@ -287,50 +459,55 @@ final class RouteOverlayManager {
             return nil
         }
 
+        let imageryContrast = lastMapStyle != .standard
+
+        // Custom vector renderers for true hollow corridor (F-002) and road closures
+        switch line.path.style {
+        case .selectedTrafficCorridor:
+            let railColor = imageryContrast
+                ? UIColor.white.withAlphaComponent(0.90)
+                : RouteStyleSpec.drivingCasingBlue
+            diagnostics.renderersCreated += 1
+            return HollowRouteCorridorRenderer(polyline: line.line, outerColor: railColor)
+        case .trafficSegment(.closed):
+            diagnostics.renderersCreated += 1
+            return ClosureTrafficOverlayRenderer(polyline: line.line, baseWidth: RouteStyleSpec.drivingFillWidth)
+        default:
+            break
+        }
+
         let renderer = MKPolylineRenderer(polyline: line.line)
         renderer.lineCap = .round
         renderer.lineJoin = .round
-        let imageryContrast = lastMapStyle != .standard
 
         switch line.path.style {
         case .selected:
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
-                    ? UIColor.white.withAlphaComponent(0.78)
-                    : UIColor(red: 0.01, green: 0.28, blue: 0.72, alpha: 0.90)
-                renderer.lineWidth = imageryContrast ? 13 : 12.5
+                    ? UIColor.white.withAlphaComponent(0.82)
+                    : RouteStyleSpec.drivingCasingBlue
+                renderer.lineWidth = imageryContrast ? 13.5 : RouteStyleSpec.drivingCasingWidth
             } else {
-                renderer.strokeColor = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 1.0)
-                renderer.lineWidth = 8.5
+                renderer.strokeColor = RouteStyleSpec.drivingBlue
+                renderer.lineWidth = RouteStyleSpec.drivingFillWidth
             }
         case .selectedTrafficCorridor:
-            // Crisp dark-blue active route casing with a translucent inner corridor so native Apple MapKit
-            // road traffic remains visible inside the active route when per-segment feeds are unavailable.
-            if line.isCasing {
-                renderer.strokeColor = imageryContrast
-                    ? UIColor.white.withAlphaComponent(0.85)
-                    : UIColor(red: 0.01, green: 0.30, blue: 0.76, alpha: 0.92)
-                renderer.lineWidth = imageryContrast ? 13.5 : 13.0
-            } else {
-                renderer.strokeColor = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 0.44)
-                renderer.lineWidth = 7.5
-            }
+            break
         case let .trafficSegment(severity):
-            // Integrated congestion band rendered inside the continuous blue active-route casing.
+            // Full inner-width congestion band rendered directly above `.selected` fill inside its outer casing.
             renderer.lineCap = .butt
             renderer.lineJoin = .round
             renderer.strokeColor = severity.overlayColor
-            renderer.lineWidth = 8.5
+            renderer.lineWidth = RouteStyleSpec.drivingFillWidth
         case .cycling:
-            let cyclingFill = UIColor(red: 0.06, green: 0.72, blue: 0.50, alpha: 1.0)
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
-                    ? UIColor.white.withAlphaComponent(0.75)
-                    : UIColor(red: 0.02, green: 0.42, blue: 0.30, alpha: 0.55)
-                renderer.lineWidth = 11.5
+                    ? UIColor.white.withAlphaComponent(0.78)
+                    : RouteStyleSpec.cyclingCasingEmerald
+                renderer.lineWidth = RouteStyleSpec.cyclingCasingWidth
             } else {
-                renderer.strokeColor = cyclingFill
-                renderer.lineWidth = 7.5
+                renderer.strokeColor = RouteStyleSpec.cyclingEmerald
+                renderer.lineWidth = RouteStyleSpec.cyclingFillWidth
             }
         case .alternative:
             if line.isCasing {
@@ -341,46 +518,47 @@ final class RouteOverlayManager {
                             ? UIColor.black.withAlphaComponent(0.40)
                             : UIColor.white.withAlphaComponent(0.72)
                     }
-                renderer.lineWidth = 9.5
+                renderer.lineWidth = RouteStyleSpec.alternativeCasingWidth
             } else {
                 renderer.strokeColor = imageryContrast
                     ? UIColor.systemGray4
                     : UIColor { traits in
                         traits.userInterfaceStyle == .dark ? .systemGray : .systemGray2
                     }
-                renderer.lineWidth = 6
+                renderer.lineWidth = RouteStyleSpec.alternativeFillWidth
             }
         case .partial:
-            renderer.strokeColor = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 0.9)
+            renderer.strokeColor = RouteStyleSpec.drivingBlue.withAlphaComponent(0.9)
             renderer.lineWidth = 5.5
             renderer.lineDashPattern = [8, 6]
         case .walking:
+            // Explicit owner requirement (V6.2 Milestone 5.2): continuous solid walking line in cyan (#0EA5E9),
+            // ZERO dots and ZERO dashes across planning, active walking, alternatives, and multimodal legs.
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
-                    ? UIColor.black.withAlphaComponent(0.45)
-                    : UIColor.white.withAlphaComponent(0.70)
-                renderer.lineWidth = 8.5
-                renderer.lineDashPattern = [2, 9]
+                    ? UIColor.white.withAlphaComponent(0.82)
+                    : RouteStyleSpec.walkingCasingCyan
+                renderer.lineWidth = RouteStyleSpec.walkingCasingWidth
             } else {
-                renderer.strokeColor = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 1.0)
-                renderer.lineWidth = 5.5
-                renderer.lineDashPattern = [2, 9]
+                renderer.strokeColor = RouteStyleSpec.walkingCyan
+                renderer.lineWidth = RouteStyleSpec.walkingFillWidth
             }
         case .traveled:
+            // Full inner route width so traveled traffic segments are cleanly replaced by gray without colored fringes.
             renderer.strokeColor = UIColor { traits in
-                traits.userInterfaceStyle == .dark ? .systemGray3 : .systemGray3
+                traits.userInterfaceStyle == .dark ? .systemGray2 : .systemGray3
             }
-            renderer.lineWidth = 5.5
+            renderer.lineWidth = RouteStyleSpec.drivingFillWidth
         case let .transit(hexColor):
-            let color = hexColor.flatMap(Self.color(fromHex:)) ?? UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 1.0)
+            let color = hexColor.flatMap(Self.color(fromHex:)) ?? RouteStyleSpec.drivingBlue
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
-                    ? UIColor.white.withAlphaComponent(0.72)
-                    : color.withAlphaComponent(0.35)
-                renderer.lineWidth = 11.5
+                    ? UIColor.white.withAlphaComponent(0.75)
+                    : color.withAlphaComponent(0.38)
+                renderer.lineWidth = RouteStyleSpec.transitCasingWidth
             } else {
                 renderer.strokeColor = color
-                renderer.lineWidth = 7.5
+                renderer.lineWidth = RouteStyleSpec.transitFillWidth
             }
         }
         diagnostics.renderersCreated += 1

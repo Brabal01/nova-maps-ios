@@ -133,6 +133,9 @@ final class MapSettings {
     var showTrafficIncidents: Bool { didSet { defaults.set(showTrafficIncidents, forKey: "map.traffic.incidents") } }
     var showTrafficDelays: Bool { didSet { defaults.set(showTrafficDelays, forKey: "map.traffic.delays") } }
     var autoTrafficInDriving: Bool { didSet { defaults.set(autoTrafficInDriving, forKey: "map.traffic.autoDriving") } }
+    /// Explicit user-controllable toggle for Apple Native Traffic hollow-corridor fallback when no structured
+    /// per-segment feed covers the route (discloses that MapKit displays surrounding roads in this mode).
+    var appleNativeTrafficFallback: Bool { didSet { defaults.set(appleNativeTrafficFallback, forKey: "map.traffic.appleFallback") } }
     var terrain: Bool { didSet { defaults.set(terrain, forKey: "map.terrain") } }
     var showPOIs: Bool { didSet { defaults.set(showPOIs, forKey: "map.pois") } }
     var mutedMap: Bool { didSet { defaults.set(mutedMap, forKey: "map.muted") } }
@@ -158,6 +161,7 @@ final class MapSettings {
         showTrafficIncidents = defaults.object(forKey: "map.traffic.incidents") as? Bool ?? true
         showTrafficDelays = defaults.object(forKey: "map.traffic.delays") as? Bool ?? true
         autoTrafficInDriving = defaults.object(forKey: "map.traffic.autoDriving") as? Bool ?? true
+        appleNativeTrafficFallback = defaults.object(forKey: "map.traffic.appleFallback") as? Bool ?? true
         terrain = defaults.object(forKey: "map.terrain") as? Bool ?? true
         showPOIs = defaults.object(forKey: "map.pois") as? Bool ?? true
         mutedMap = defaults.object(forKey: "map.muted") as? Bool ?? false
@@ -181,6 +185,7 @@ final class MapSettings {
         showTrafficIncidents = true
         showTrafficDelays = true
         autoTrafficInDriving = true
+        appleNativeTrafficFallback = true
         terrain = true
         showPOIs = true
         mutedMap = false
