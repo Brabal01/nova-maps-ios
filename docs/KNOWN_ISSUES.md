@@ -1,6 +1,6 @@
 # Known issues & verified limitations
 
-## V6.4.2 (`1.6.2` build `27`)
+## V6.4.2 (`1.6.2` build `28`)
 
 - **Apple roundabout exit numbers remain text-only.** Public MapKit supplies no structured exit field, and the documented Apple/OSM boundary prevents associating Apple route geometry with independent topology. An instruction without an ordinal intentionally stays blank. Valhalla/OSRM can use structured counts and verified topology; the settings screen explains the difference.
 - **Turbo and heavily split roundabouts may stay unknown.** The counter requires an unambiguous directed ring, approach and departure match; it never guesses from turn angle. Adjacent or linked roundabouts may also remain unresolved.
@@ -10,7 +10,7 @@
 - **Search marker labels remain MapKit annotation titles.** The collision pass decides which labels are forced visible, but MapKit can still move/hide a whole marker at extreme density.
 - **Native traffic bands are native `MKPolylineRenderer` polylines with butt caps.** Adjacent measured bands share endpoints; a sub-pixel seam is possible at extreme zoom. No custom renderer was reintroduced.
 - **Automated tests:** `Fast IPA Build` compiles/packages only. `V642MapSearchNavigationTests` and all updated suites require manual `Full Verification`. Physical device acceptance is pending.
-- **Physical iPhone 14 evidence:** none for build 27 at the time of writing.
+- **Physical iPhone 14 evidence:** none for build 28 at the time of writing.
 
 ## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2 (build 22/23 compile fixes)
 

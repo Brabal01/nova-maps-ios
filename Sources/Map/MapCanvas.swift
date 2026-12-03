@@ -161,6 +161,11 @@ struct MapCanvas: UIViewRepresentable {
                     camera.pitch = enabled ? 55 : 0
                     map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
                 case let .viewport(region):
+                    if !searchPlaces.isEmpty {
+                        // A deliberate viewport restore (for example returning from the planner)
+                        // must not be pulled back by a stale search reveal.
+                        coordinator.noteSearchCameraInteraction()
+                    }
                     if let safeRegion = MapGeometrySafety.sanitizedRegion(region) {
                         map.setRegion(safeRegion, animated: !UIAccessibility.isReduceMotionEnabled)
                     }
@@ -607,6 +612,11 @@ struct MapCanvas: UIViewRepresentable {
                 map.layoutIfNeeded()
                 RouteCameraController.apply(request, to: map)
             }
+        }
+
+        func noteSearchCameraInteraction() {
+            searchCameraUserMoved = true
+            searchCameraTask?.cancel()
         }
 
         func syncSearchBatch(_ batchID: UUID?) {
