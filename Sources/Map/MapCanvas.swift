@@ -5,6 +5,7 @@ import SwiftUI
 struct MapCanvas: UIViewRepresentable {
     let engine: MapEngine
     let settings: MapSettings
+    var locationEngine: LocationEngine? = nil
     let showLocation: Bool
     let planningRoute: Bool
     let selectingRoutePoint: Bool
@@ -81,6 +82,7 @@ struct MapCanvas: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        coordinator.bindHeadingSource(locationEngine, on: map)
         let features: MKMapFeatureOptions = navigationActive || (planningRoute && !selectingRoutePoint) ? [] : [.pointsOfInterest]
         if map.selectableMapFeatures != features { map.selectableMapFeatures = features }
         coordinator.routeTap?.isEnabled = planningRoute && !selectingRoutePoint || pickingMeasurement
@@ -207,8 +209,33 @@ struct MapCanvas: UIViewRepresentable {
         private var measurementLine: MKGeodesicPolyline?
         private var previousCourseTimestamp: Date?
         private var pendingCameraUpdate = false
+        private weak var userLocationView: UserLocationConeAnnotationView?
+        private weak var boundLocationEngine: LocationEngine?
+        private var lastBrowseHeadingApplied: Double?
 
         init(_ parent: MapCanvas) { self.parent = parent }
+
+        func bindHeadingSource(_ locationEngine: LocationEngine?, on map: MKMapView) {
+            guard boundLocationEngine !== locationEngine else { return }
+            boundLocationEngine?.onHeadingUpdate = nil
+            boundLocationEngine = locationEngine
+            locationEngine?.onHeadingUpdate = { [weak self, weak map] reading in
+                guard let self, let map, !self.parent.navigationActive else { return }
+                self.userLocationView?.updateHeading(reading, mapHeading: map.camera.heading)
+                // In Browse Heading Up mode, smoothly rotate the map only on reliable heading with deadband.
+                if self.parent.settings.browseOrientation == .headingUp,
+                   self.parent.engine.tracking != .off,
+                   let reading, reading.quality == .reliable {
+                    let prev = self.lastBrowseHeadingApplied ?? map.camera.heading
+                    if abs(NavigationMath.delta(prev, reading.degrees)) >= 3.0 {
+                        self.lastBrowseHeadingApplied = reading.degrees
+                        let camera = map.camera
+                        camera.heading = reading.degrees
+                        map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
+                    }
+                }
+            }
+        }
 
         @objc func dropPin(_ gesture: UILongPressGestureRecognizer) {
             guard gesture.state == .began, let map = gesture.view as? MKMapView else { return }
@@ -320,6 +347,8 @@ struct MapCanvas: UIViewRepresentable {
             }
             guard !pendingCameraUpdate else { return }
             pendingCameraUpdate = true
+            userLocationView?.updateHeading(parent.locationEngine?.latestHeading, mapHeading: mapView.camera.heading)
+            userLocationView?.updateLocation(mapView.userLocation.location, mapView: mapView)
             Task { @MainActor [weak self, weak mapView] in
                 guard let self else { return }
                 self.pendingCameraUpdate = false
@@ -364,6 +393,18 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+            if annotation is MKUserLocation {
+                guard !parent.navigationActive else { return nil }
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: UserLocationConeAnnotationView.reuseIdentifier)
+                    as? UserLocationConeAnnotationView
+                    ?? UserLocationConeAnnotationView(annotation: annotation,
+                                                      reuseIdentifier: UserLocationConeAnnotationView.reuseIdentifier)
+                view.annotation = annotation
+                userLocationView = view
+                view.updateLocation(mapView.userLocation.location, mapView: mapView)
+                view.updateHeading(parent.locationEngine?.latestHeading, mapHeading: mapView.camera.heading)
+                return view
+            }
             if annotation is NavigationMapPin {
                 return NavigationMapPinView(annotation: annotation, reuseIdentifier: nil)
             }
@@ -398,6 +439,7 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, didUpdate userLocation: MKUserLocation) {
+            userLocationView?.updateLocation(userLocation.location, mapView: mapView)
             guard let fix = userLocation.location, fix.horizontalAccuracy >= 0,
                   abs(fix.timestamp.timeIntervalSinceNow) < 20 else { return }
             if parent.showLocation {
@@ -435,6 +477,7 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, didFailToLocateUserWithError error: any Error) {
+            userLocationView?.updateLocation(nil, mapView: mapView)
             Diagnostics.location.debug("Location unavailable, error code \((error as NSError).code, privacy: .public)")
             Task { @MainActor [weak self] in
                 guard let self, self.parent.showLocation else { return }

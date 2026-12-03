@@ -80,7 +80,13 @@ struct ExplorerView: View {
         .onChange(of: routes.session.selected?.id) { routes.refreshTraffic(settings: settings) }
         .onChange(of: routes.session.alternatives.count) { routes.refreshTraffic(settings: settings) }
         .onChange(of: settings.integrateTrafficIntoRoute) { routes.refreshTraffic(settings: settings) }
-        .onChange(of: scenePhase) { _, value in navigation.setForeground(value != .background) }
+        .onChange(of: scenePhase) { _, value in
+            navigation.setForeground(value != .background)
+            location.setHeadingActive(!navigation.visible && value == .active)
+        }
+        .onChange(of: navigation.visible, initial: true) { _, active in
+            location.setHeadingActive(!active && scenePhase == .active)
+        }
     }
 
     private var explorer: some View {
@@ -90,7 +96,7 @@ struct ExplorerView: View {
             let effectiveTopInset: CGFloat = showsHomeCategories ? 54 : 12
 
             ZStack(alignment: .bottom) {
-                MapCanvas(engine: map, settings: settings, showLocation: location.access == .allowed,
+                MapCanvas(engine: map, settings: settings, locationEngine: location, showLocation: location.access == .allowed,
                           planningRoute: routes.isOpen, selectingRoutePoint: routes.isPickingOnMap,
                           routeContent: routes.mapContent(settings: settings), routeCamera: routes.isOpen ? routes.session.camera : searchCamera,
                           awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,

@@ -39,7 +39,7 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, Nav
     override init() {
         super.init()
         manager.delegate = self
-        manager.headingFilter = 8
+        manager.headingFilter = 3
     }
 
     func start(mode: RouteMode, background: Bool) {
@@ -113,11 +113,22 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, Nav
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
-        let heading = newHeading.trueHeading
+        let trueHeading = newHeading.trueHeading
+        let magneticHeading = newHeading.magneticHeading
         let accuracy = newHeading.headingAccuracy
         Task { @MainActor [weak self] in
             guard let self, self.running, self.active else { return }
-            self.compass = (0...35).contains(accuracy) && (0..<360).contains(heading) ? heading : nil
+            guard (0...45).contains(accuracy) else {
+                self.compass = nil
+                return
+            }
+            if (0..<360).contains(trueHeading) {
+                self.compass = trueHeading
+            } else if (0..<360).contains(magneticHeading) {
+                self.compass = magneticHeading
+            } else {
+                self.compass = nil
+            }
         }
     }
 
