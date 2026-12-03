@@ -7,8 +7,8 @@ enum SearchViewport {
         let center = broad && location.map({ contains($0, in: region) }) == true
             ? location?.coordinate ?? region.center : region.center
         return MKCoordinateRegion(center: center, span: MKCoordinateSpan(
-            latitudeDelta: min(0.25, max(0.04, broad ? 0.14 : region.span.latitudeDelta)),
-            longitudeDelta: min(0.38, max(0.06, broad ? 0.20 : region.span.longitudeDelta))
+            latitudeDelta: min(0.25, max(0.045, broad ? 0.14 : region.span.latitudeDelta)),
+            longitudeDelta: min(0.38, max(0.066, broad ? 0.20 : region.span.longitudeDelta))
         ))
     }
 

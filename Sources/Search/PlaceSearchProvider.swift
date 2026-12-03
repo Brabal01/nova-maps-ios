@@ -59,7 +59,7 @@ enum PlaceSuggestionToken {
     case photon(PhotonPlaceRecord)
 }
 
-enum PlaceCategory: String, CaseIterable, Identifiable {
+enum PlaceCategory: String, CaseIterable, Identifiable, Sendable {
     case restaurants, cafes, supermarkets, hotels, fuel, parking, pharmacies, sights, atms, transit, charging, shops, hospitals
 
     var id: String { rawValue }

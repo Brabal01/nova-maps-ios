@@ -272,7 +272,7 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         }
         // Decode JSON off the main actor so large Photon responses never block UI responsiveness.
         let records = try await Task.detached(priority: .userInitiated) {
-            try Self.parseGeoJSON(data)
+            try PhotonPlaceSearchProvider.parseGeoJSON(data)
         }.value
         try Task.checkCancellation()
 

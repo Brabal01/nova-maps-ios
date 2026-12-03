@@ -25,7 +25,7 @@ final class V633CrashStabilityTests: XCTestCase {
             legs: [leg],
             segments: [
                 TrafficSegment(startOffsetMeters: 20, endOffsetMeters: 250, severity: .heavy,
-                               isMeasured: true, source: .structuredFeed)
+                               source: .structuredFeed, isMeasured: true)
             ],
             traveledMeters: 60
         )
@@ -227,14 +227,18 @@ final class V633CrashStabilityTests: XCTestCase {
         let p1 = GeoPoint(latitude: 49.5938, longitude: 17.2509)!
         let p2 = GeoPoint(latitude: 49.5950, longitude: 17.2520)!
         let m1 = NavigationManeuver(
+            routeID: routeA, legIndex: 0, stepIndex: 0,
             step: RouteManeuver(instruction: "Continue", notice: nil, distance: 100, geometry: [p1, p2], source: .appleDirections),
-            routeID: routeA, legIndex: 0, stepIndex: 0, kind: .straight, exitNumber: nil,
-            roadName: "A", roadRef: nil, location: p1, offset: 0, confidence: .confirmed
+            location: p1, offset: 0, kind: .straight, confidence: .confirmed,
+            exitNumber: nil, roadName: "A", roadRef: nil,
+            signpost: nil, lanes: nil, stepStartOffset: nil, stepEndOffset: nil
         )
         let m2 = NavigationManeuver(
+            routeID: routeA, legIndex: 0, stepIndex: 1,
             step: RouteManeuver(instruction: "Turn right", notice: nil, distance: 100, geometry: [p1, p2], source: .appleDirections),
-            routeID: routeA, legIndex: 0, stepIndex: 1, kind: .right, exitNumber: nil,
-            roadName: "B", roadRef: nil, location: p2, offset: 100, confidence: .confirmed
+            location: p2, offset: 100, kind: .right, confidence: .confirmed,
+            exitNumber: nil, roadName: "B", roadRef: nil,
+            signpost: nil, lanes: nil, stepStartOffset: nil, stepEndOffset: nil
         )
         var preview = ManeuverPreviewController()
         _ = preview.stepForward(maneuvers: [m1, m2], routeID: routeA)

@@ -159,7 +159,9 @@ enum SearchSpatialAnalyzer {
         let targetIDs = Set(cameraTargets.map(\.id))
         let filteredOutliers: Int
         if parsed.intent.isLocalBiased {
-            filteredOutliers = distant.count + max(0, (inArea.count + nearby.count) - cameraTargets.filter { !distant.contains(where: { d in d.id == $0.id }) }.count)
+            let distantIDs = Set(distant.map(\.id))
+            let localTargetCount = cameraTargets.filter { !distantIDs.contains($0.id) }.count
+            filteredOutliers = distant.count + max(0, (inArea.count + nearby.count) - localTargetCount)
         } else {
             filteredOutliers = results.filter { !targetIDs.contains($0.id) }.count
         }
