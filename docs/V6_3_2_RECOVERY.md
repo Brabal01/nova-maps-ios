@@ -23,6 +23,16 @@
 - Google Places. Verify reference code, provider terms and available authorized test access. Use an isolated prototype only with suitable permission. Record the exact permission needed if the authorized path is unavailable. Integrate first-class search and attributed details only after the actual source is verified.
 - Release. Add focused production-path tests and Czech/English localization together. Prepare iPhone 14 checks in Prague, Olomouc and on Czech motorways. Update project status, known issues, roadmap, changelog, provider docs and handover. Run local checks, then push once for the Fast IPA and verify the resulting artifact and manifest.
 
+## Final build record
+
+- Branch. `feature/v6-3-2-google-traffic-road-intelligence`.
+- Compiled commit. `66c12662518e33e6b12225e3723c4b79bca9202b`. The final handover-only commit records build and provider evidence.
+- Build. GitHub [Fast IPA run 47176312537](https://github.com/Brabal01/nova-maps-ios/actions/runs/47176312537) completed successfully.
+- Artifact. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47176312537/artifacts/15761181523) includes `NovaMaps-v1.5.5-SideStore.ipa`. The artifact archive digest and IPA SHA-256 were recomputed after download. The IPA SHA-256 matched the manifest, `b0e3a52c4d9c9014b79bf555ba731c9b479436c24c29455c8f34d5eedfc2d1a2`.
+- Verification. Local Swift syntax comparison, 726 matching EN/CS localization keys, four shell-script syntax checks, Git whitespace and Release arm64 package validation passed. Full Verification, simulator checks and iPhone 14 runs are pending.
+- Live public checks. OSRM returned HTTP 200 with 142 geometry points and 9 steps. Valhalla returned HTTP 200 with one shape and 7 maneuvers for the same public Olomouc waypoint pair. This confirms routing responses independent of traffic. The Olomouc public traffic sensor endpoint returned HTTP 200 and 168 result rows for an hour query. Those are aggregated station observations.
+- Next step. Execute the iPhone 14 checklist with the artifact above, then use an approved live traffic subscription and a developer-issued Google demo credential if those follow-up trials are pursued.
+
 ## iPhone 14 acceptance
 
 Install the V6.3.2 Fast IPA with SideStore. Record the artifact SHA, build number, iOS version, installation path and whether the app was upgraded or installed fresh. A passenger or a stationary operator should handle settings, screenshots and export.
@@ -31,7 +41,7 @@ Install the V6.3.2 Fast IPA with SideStore. Record the artifact SHA, build numbe
 2. Olomouc, roundabout. Approach an exit toward Vejdovského and record the indicated source plus exit number in planning, HUD, following instruction, swipe preview and speech. On an independent route, repeat after Road Intelligence has loaded a nearby tile. If Apple supplies only a street name, expect the unnumbered icon and the provider-missing reason. Switch the app and spoken language separately and repeat with a known exit. Use a left-hand region replay or a field run when available.
 3. Prague or D1/D35, Apple routing. With native fallback and surroundings off, inspect the blue route and the unavailable indication. Enable each independently and confirm the fallback is identified as map-layer traffic. The active router should remain Apple if it can calculate a route.
 4. Prague or D1/D35, measured route. Select OSRM or Valhalla explicitly and enable an authorized source. Only run the colored-segment acceptance when diagnostics show a live matched observation. Compare planning, an alternative, normal guidance, a waypoint, a reroute and the remaining-trip view. Cycle wide and close zoom, 2D and 3D, rotation, light/dark and surrounding traffic on/off. At each scale the same measured extent should fill the route casing and passed distance should remain gray. Record the availability reason if the provider returns no qualifying coverage.
-5. Regression checks. Upgrade saved places and preferences, repeat maneuver swipes and inactivity deadlines, follow walking GPS, check background speech, and launch the IPA through LiveContainer if used. Record each result under the exact build SHA. Report automated iOS tests and physical tests separately.
+5. Regression checks. Upgrade saved places and preferences, repeat maneuver swipes and inactivity deadlines, follow walking GPS, check background speech, and launch the IPA through LiveContainer if used. On an eligible drive, check posted limits and overspeed warnings, current street name, lane guidance while continuing straight, exit signs and toll labels. Where alerts are permitted and opted in, record fixed cameras and average-speed behavior. Record each result under the exact build SHA. Report automated iOS tests and physical tests separately.
 
 ## Checkpoint 3 — Traffic snapshots, provider checks and release candidate
 

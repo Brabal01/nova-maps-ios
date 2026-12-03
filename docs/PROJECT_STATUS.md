@@ -4,7 +4,7 @@
 
 - Branch `feature/v6-3-2-google-traffic-road-intelligence` from `e0bf3ad`. See [recovery checkpoints and iPhone 14 acceptance](V6_3_2_RECOVERY.md).
 - **Local checks.** Swift syntax comparison, Czech/English localization parity, Git whitespace and build-script syntax checks passed on Windows. The iOS XCTest targets and simulator scenarios remain unrun.
-- **Fast IPA Build.** Awaiting Release compile and IPA validation.
+- **Fast IPA Build.** [Run 47176312537](https://github.com/Brabal01/nova-maps-ios/actions/runs/47176312537) compiled and validated Release SideStore at `66c12662518e33e6b12225e3723c4b79bca9202b`. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47176312537/artifacts/15761181523) contains `NovaMaps-v1.5.5-SideStore.ipa` and the manifest. Downloaded archive and IPA hashes matched their published values. IPA SHA-256 `b0e3a52c4d9c9014b79bf555ba731c9b479436c24c29455c8f34d5eedfc2d1a2`. Manifest status `UNVERIFIED — DEVICE TEST BUILD` and automated tests `NOT RUN`.
 - **Device acceptance.** V6.3.2 iPhone 14 checks are pending. The owner reported V6.3.1 field issues. The exact previously installed artifact could not be established.
 
 ## V6.3.1 (`1.5.4` build `15`)

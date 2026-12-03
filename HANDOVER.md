@@ -8,7 +8,8 @@
 - The production Olomouc Overpass query received HTTP 502 twice on this workstation. The app path and object placement still need an iPhone 14 check.
 - Independent roundabout and driving look-ahead committed after `17ff90b`. The roundabout resolver uses fresh authorized GPS-cached topology only on eligible independent routes. Route guidance uses the same resolved maneuver across the HUD, following instruction, preview and speech.
 - Traffic and provider verification follow `ec1b515`. Follow the recovery log for evidence, last known limits and physical acceptance steps. The Czech live feed requires an operator-issued subscription. The Google Places test requires an authorized demo key, and production embedding has separate requirements.
-- Next step. Verify the Fast IPA run for 1.5.5 build 16. Use the iPhone 14 checklist after installing the artifact.
+- Fast IPA run [47176312537](https://github.com/Brabal01/nova-maps-ios/actions/runs/47176312537) compiled Release SideStore at `66c12662518e33e6b12225e3723c4b79bca9202b`. [The Fast IPA artifact](https://github.com/Brabal01/nova-maps-ios/actions/runs/47176312537/artifacts/15761181523) passed archive and IPA hash checks. XCTest and device checks are pending.
+- Next step. Install that IPA on iPhone 14 and execute the recorded field checklist. Keep the same branch for provider-authorized positive trials or changes based on field results.
 
 ## V6.3.1 (`1.5.4` build `15`)
 
