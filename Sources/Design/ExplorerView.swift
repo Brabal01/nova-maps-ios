@@ -933,6 +933,9 @@ struct ExplorerView: View {
         if presentation.context == .measurement { stopMeasurement() }
         showLayersOverlay = false
         searchFocused = false
+        searchCameraDecision = nil
+        offersAreaSearch = false
+        clusterPlaces = nil
         detail.cancel()
         routes.along.reset()
         map.tracking = .off

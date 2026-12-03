@@ -486,13 +486,15 @@ final class PlaceEnrichmentService {
             let formatted = cuisine.replacingOccurrences(of: ";", with: ", ").replacingOccurrences(of: "_", with: " ").capitalized
             result.append(PlaceAmenity(id: "cuisine", icon: "fork.knife", labelKey: "Cuisine", valueText: formatted))
         }
-        switch tags["wheelchair"]?.lowercased() {
-        case "yes":
-            result.append(PlaceAmenity(id: "wheelchair", icon: "figure.roll", labelKey: "Wheelchair accessible", valueText: nil))
-        case "limited":
-            result.append(PlaceAmenity(id: "wheelchair-limited", icon: "figure.roll", labelKey: "Wheelchair accessible", valueText: String(localized: "Limited")))
-        default:
-            break
+        if let wheelchair = tags["wheelchair"]?.lowercased() {
+            switch wheelchair {
+            case "yes":
+                result.append(PlaceAmenity(id: "wheelchair", icon: "figure.roll", labelKey: "Wheelchair accessible", valueText: nil))
+            case "limited":
+                result.append(PlaceAmenity(id: "wheelchair-limited", icon: "figure.roll", labelKey: "Wheelchair accessible", valueText: String(localized: "Limited")))
+            default:
+                break
+            }
         }
         if let wifi = tags["internet_access"], ["wlan", "yes", "wifi", "terminal"].contains(wifi.lowercased()) {
             let free = tags["internet_access:fee"]?.lowercased() == "no"

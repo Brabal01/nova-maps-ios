@@ -143,7 +143,7 @@ final class V642MapSearchNavigationTests: XCTestCase {
         )
         XCTAssertTrue(PlaceEnrichmentPolicy.isEligible(photon))
         XCTAssertEqual(PlaceEnrichmentPolicy.exactOSMIdentity(photon)?.kind, "node")
-        XCTAssertEqual(PlaceEnrichmentPolicy.exactOSMIdentity(photon)?.id, 123456)
+        XCTAssertEqual(PlaceEnrichmentPolicy.exactOSMIdentity(photon)?.id, Int64(123456))
 
         let apple = MapSelection(point: point, item: MKMapItem(placemark: MKPlacemark(coordinate: point.coordinate)))
         XCTAssertFalse(PlaceEnrichmentPolicy.isEligible(apple))
@@ -174,8 +174,9 @@ final class V642MapSearchNavigationTests: XCTestCase {
 
         XCTAssertEqual(first.paths.map(\.id), second.paths.map(\.id))
         XCTAssertEqual(first.paths.count, 2)
-        XCTAssertEqual(first.paths.first?.style, .trafficBand(severity: .heavy))
-        XCTAssertEqual(first.paths.last?.style, .traveled)
+        XCTAssertEqual(first.paths.first?.style,
+                       RouteMapContent.Path.Style.trafficBand(severity: .heavy))
+        XCTAssertEqual(first.paths.last?.style, RouteMapContent.Path.Style.traveled)
         XCTAssertEqual(RouteStyleSpec.drivingBandWidth, 9.5, accuracy: 0.01)
         XCTAssertGreaterThan(RouteStyleSpec.drivingBandWidth, RouteStyleSpec.drivingFillWidth)
         XCTAssertGreaterThan(RouteStyleSpec.drivingCasingWidth, RouteStyleSpec.drivingBandWidth)

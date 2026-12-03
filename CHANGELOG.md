@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.6.2 build 25 - V6.4.2 Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
+## 1.6.2 build 26 - V6.4.2 Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
 
 - **Map-first search:** an explicit search now presents its result layer automatically and settles into a compact summary instead of a half-height list. The complete list is one deliberate expansion away. A single unambiguous result focuses its red pin and opens the compact detail.
 - **Panel-aware visibility:** search selection and label collision now use the actual unobstructed map area after the results sheet settles. The camera performs at most one layout-aware correction per search batch, and a pan-only reveal exposes results that would otherwise sit behind the sheet. Manual gestures invalidate pending automated corrections.

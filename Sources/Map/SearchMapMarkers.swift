@@ -51,6 +51,15 @@ enum SearchMapMarkerLayout {
         let priority: Int
         let isSelected: Bool
         var estimatedWidth: CGFloat = 0
+
+        init(id: UUID, screenPoint: CGPoint, priority: Int, isSelected: Bool,
+             estimatedWidth: CGFloat = 0) {
+            self.id = id
+            self.screenPoint = screenPoint
+            self.priority = priority
+            self.isSelected = isSelected
+            self.estimatedWidth = estimatedWidth
+        }
     }
 
     /// Screen-space area that is not covered by the top chrome or the bottom results panel.
