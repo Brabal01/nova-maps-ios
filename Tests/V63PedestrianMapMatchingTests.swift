@@ -8,15 +8,16 @@ final class V63PedestrianMapMatchingTests: XCTestCase {
         let start = GeoPoint(latitude: 49.5900, longitude: 17.2500)!
         let mid = NavigationMath.offset(start, bearingDegrees: 0, meters: lengthMeters * 0.5)
         let end = NavigationMath.offset(start, bearingDegrees: 0, meters: lengthMeters)
-        let s1 = RouteManeuver(instruction: "Walk north", distance: lengthMeters * 0.5, geometry: [start, mid], source: .fixture)
-        let s2 = RouteManeuver(instruction: "Continue north", distance: lengthMeters * 0.5, geometry: [mid, end], source: .fixture)
+        let s1 = RouteManeuver(instruction: "Walk north", notice: nil, distance: lengthMeters * 0.5, geometry: [start, mid], source: .fixture)
+        let s2 = RouteManeuver(instruction: "Continue north", notice: nil, distance: lengthMeters * 0.5, geometry: [mid, end], source: .fixture)
+        let now = Date(timeIntervalSince1970: 0)
         let leg = RouteLeg(
             index: 0,
             option: LegOption(name: "Walk", distance: lengthMeters, duration: lengthMeters / 1.3,
                               geometry: [start, mid, end], steps: [s1, s2],
                               notices: [], tolls: .unavailable, highways: .unavailable),
-            departure: .coordinate(start),
-            arrival: .coordinate(end)
+            departure: now,
+            arrival: now
         )
         let route = RouteAlternative(legs: [leg])
         let index = RouteGeometryIndex(route)!

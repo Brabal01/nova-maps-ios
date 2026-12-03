@@ -173,18 +173,19 @@ final class V63NavigationAndRenderingTests: XCTestCase {
     // MARK: - B6: Swipeable Maneuver Preview & Smart Auto-Return
 
     func testManeuverPreviewStepsForwardBackwardAndAutoReturnsSmartly() {
-        let routeID = UUID()
+        let now = Date(timeIntervalSince1970: 0)
         let p0 = GeoPoint(latitude: 49.5900, longitude: 17.2500)!
         let p1 = GeoPoint(latitude: 49.5930, longitude: 17.2500)!
         let p2 = GeoPoint(latitude: 49.5960, longitude: 17.2500)!
-        let s0 = RouteManeuver(instruction: "Continue north", distance: 330, geometry: [p0, p1], source: .fixture)
-        let s1 = RouteManeuver(instruction: "Turn right onto Main St", distance: 330, geometry: [p1, p2], source: .fixture)
-        let s2 = RouteManeuver(instruction: "Arrive at destination", distance: 10, geometry: [p2], source: .fixture)
+        let s0 = RouteManeuver(instruction: "Continue north", notice: nil, distance: 330, geometry: [p0, p1], source: .fixture)
+        let s1 = RouteManeuver(instruction: "Turn right onto Main St", notice: nil, distance: 330, geometry: [p1, p2], source: .fixture)
+        let s2 = RouteManeuver(instruction: "Arrive at destination", notice: nil, distance: 10, geometry: [p2], source: .fixture)
         let leg = RouteLeg(index: 0, option: LegOption(name: "Test", distance: 670, duration: 120,
                                                        geometry: [p0, p1, p2], steps: [s0, s1, s2],
                                                        notices: [], tolls: .unavailable, highways: .unavailable),
-                           departure: .coordinate(p0), arrival: .coordinate(p2))
-        let route = RouteAlternative(id: routeID, legs: [leg])
+                           departure: now, arrival: now)
+        let route = RouteAlternative(legs: [leg])
+        let routeID = route.id
         let index = RouteGeometryIndex(route)!
         let maneuvers = ManeuverPreviewController.upcomingManeuvers(from: index, legIndex: 0, currentOffset: 0, currentManeuverID: nil)
         XCTAssertGreaterThanOrEqual(maneuvers.count, 2)
