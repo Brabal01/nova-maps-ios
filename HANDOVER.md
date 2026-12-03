@@ -8,7 +8,9 @@
 - **Integration:** `PlaceProviderPreference.googlePlaces`, `PlaceSuggestionToken.google`, `PlaceSelectionCoordinator` instant resolution, `HybridPlaceSearchProvider` `.googlePlaces` branch with fallback. Provider label: *Google Places (experimental)*.
 - **Diagnostics:** camera authority, camera reason and requested vs rendered span in runtime health.
 - **Tests:** `Tests/V64GooglePlacesTests.swift`.
-- **Next step:** final `Full Verification`, targeted regression suites, iPhone 14 field pass (Directions, Šantovka, Google provider).
+- **Fast IPA (`3f627d5`):** [run 47196334215](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215) **succeeded** (compile, package, `validate-ipa.py`). Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215/artifacts/15769917920), `3,664,938` bytes.
+- **Note:** the build-19 run for `3feeba1` was cancelled by the workflow concurrency group when checkpoint 3 was pushed, so no separate build-19 IPA exists; build 20 contains both checkpoints. The commits remain independently buildable.
+- **Next step:** manual `Full Verification` + iPhone 14 field pass (Directions, Šantovka, Google provider).
 
 ## V6.4 (`1.6.0` build `19`) — Checkpoint 2: Search Camera Authority & Local Zoom Recovery
 

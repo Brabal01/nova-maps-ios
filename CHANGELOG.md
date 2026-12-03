@@ -9,6 +9,7 @@
 - **Diagnostics:** runtime health now records camera authority, camera reason and requested vs. rendered camera span.
 - **Tests:** `V64GooglePlacesTests` (record shape, consent/HTML rejection, parameter construction, mapping, category mapping, bounded spans, instant selection).
 - See [V6.4 tracking](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).
+- **Fast IPA Build (`3f627d5`):** [run 47196334215](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215) succeeded. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215/artifacts/15769917920) (`3,664,938` bytes) is `UNVERIFIED — DEVICE TEST BUILD` with automated tests `NOT RUN`.
 
 ## 1.6.0 build 19 — V6.4 Checkpoint 2: Search Camera Authority & Local Zoom Recovery
 

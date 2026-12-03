@@ -105,7 +105,7 @@ No coordinates, queries, place names, identifiers or account data are stored.
 ### Checkpoint 3 — Milestones D + E (Google Places + release)
 
 - **Version:** `1.6.0` build `20`.
-- **Status:** implemented, awaiting CI. Google Places is **experimental and never default**.
+- **Status:** committed at `3f627d5`; Fast IPA [47196334215](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215) **succeeded**. Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215/artifacts/15769917920), `3,664,938` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
 - **New files:** `Sources/Search/Google/GooglePlacesClient.swift`, `GooglePlacesParser.swift`, `GooglePlacesProvider.swift`.
 - **Clean-room client (Q1):** the request parameter is built independently (`!1s…!4m8!1m3!1d…!2d…!3d…` instead of the reference template) and was verified to return data: `Šantovka` → 200, 19 KB, 8 feature IDs, `Galerie Šantovka` present with coordinates and rating. No GPL code was copied; Nova Maps keeps its licensing status.
 - **No fabricated consent (Q2):** the client sends no cookies, never solves or bypasses a consent wall, CAPTCHA or authentication. A consent page, HTML page, 401/403 or 429 marks the provider `restricted`/`unavailable`, and the caller falls back to Apple + Photon with the query and geographic context preserved.

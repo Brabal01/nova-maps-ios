@@ -5,6 +5,7 @@
 - Branch `feature/v6-4-routing-search-google-places`. See [V6.4 tracking](V6_4_ROUTING_SEARCH_GOOGLE.md).
 - **Scope:** experimental clean-room Google Places provider (search, suggestions, nearby, place fields), provider selection and automatic Apple + Photon fallback, `PlaceSuggestionToken.google` instant selection, camera-authority diagnostics.
 - **Tests added:** `V64GooglePlacesTests`. **Executed:** on GitHub Actions only.
+- **Fast IPA Build:** [run 47196334215](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215) **succeeded** at `3f627d5`. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47196334215/artifacts/15769917920) (`3,664,938` bytes) is `UNVERIFIED — DEVICE TEST BUILD` with automated tests `NOT RUN`.
 - **Known limitation:** Google autocomplete reuses the search endpoint; phone/photo/review-text metadata are not requested and stay absent.
 
 ## V6.4 (`1.6.0` build `19`) — Checkpoint 2
