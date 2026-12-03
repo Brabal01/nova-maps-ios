@@ -1,5 +1,11 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.3.2 (1.5.5 build 16)
+
+- Active branch `feature/v6-3-2-google-traffic-road-intelligence` from `e0bf3ad66327214a204ddac55232512a5ac66ab4`.
+- The [recovery plan and checkpoint log](docs/V6_3_2_RECOVERY.md) contain the approved scope, provider decisions, verification state and next implementation step.
+- Current step. Isolate the Release road-object data path. Source changes and V6.3.2 verification are pending.
+
 ## V6.3.1 (`1.5.4` build `15`)
 
 - Branch `feature/v6-3-1-google-places-navigation-polish` from `e61210e`. Maintain the automatic Release SideStore Fast IPA and the manual-only Full Verification workflow.
