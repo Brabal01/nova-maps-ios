@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.1 build 21 - V6.4.1 Checkpoint 1: Native Driving Renderer Recovery
+
+- **P0 renderer recovery:** the custom `SegmentedDrivingRouteRenderer` and `TranslucentTrafficCorridorRenderer` are removed from the application target after physical breadcrumbs stopped at `route.renderer.create.driving`. The driving route is now a casing polyline plus a solid blue fill polyline, both drawn by MapKit's own `MKPolylineRenderer`; no custom `draw`, transparency layer or CoreGraphics masking remains on any route path.
+- **Traffic pipeline preserved:** `DrivingRoutePaint` (now `Sources/Map/DrivingRoutePaint.swift`) still slices measured segments and feeds `trafficSegmentCount` diagnostics. Congestion colours are intentionally not painted in this build; native band overlays follow in build 22.
+- **Diagnostics:** breadcrumbs now separate `route.renderer.native.*`, `route.overlay.add.*` and `route.camera.apply.*`, so the next abnormal termination is attributable to renderer creation, overlay registration or the route camera write.
+- **Tests:** new `V641RoutingRendererRecoveryTests` (two-leg casing/fill, overlay identity across five replacements, world-scale and degenerate geometry, mixed styles, no custom renderer class). Existing renderer tests updated to the native path.
+- **Limitation:** compilation and packaging are verified on GitHub Actions; the Windows host cannot build. The crash is not considered fixed until the iPhone 14 reproduces the Directions flow without termination.
+- See [V6.4.1 tracking](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
+
 ## 1.6.0 build 20 — V6.4 Checkpoint 3: Experimental Google Places Provider
 
 - **New experimental provider:** `GooglePlacesPlaceSearchProvider` implements the existing `PlaceSearchProvider`/`NearbyRouteSearchProvider` with a clean-room Swift client (independent request parameter, shape-based parser, no copied GPL code). Selectable as *Google Places (experimental)*, never a default, with automatic fallback to Apple + Photon.

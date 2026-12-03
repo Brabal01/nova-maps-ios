@@ -78,9 +78,9 @@ final class TrafficRenderingEngineTests: XCTestCase {
         XCTAssertEqual(manager.diagnostics.trafficSegmentCount, 3)
         XCTAssertEqual(manager.diagnostics.trafficRenderState, TrafficRenderState.segmentedActive.rawValue)
         XCTAssertEqual(manager.diagnostics.renderState, "rendered")
-        XCTAssertEqual(map.overlays.count, 3)
+        XCTAssertEqual(map.overlays.count, 4) // alternative casing+fill, driving casing+fill
         let route = try? XCTUnwrap(map.overlays.last)
-        XCTAssertTrue(route.flatMap { map.renderer(for: $0) } is SegmentedDrivingRouteRenderer)
+        XCTAssertTrue(route.flatMap { map.renderer(for: $0) } is MKPolylineRenderer)
 
         let overlays = map.overlays.map { ObjectIdentifier($0 as AnyObject) }
         content.drivingPaint[routeID] = DrivingRoutePaint.make(legs: [polyline], segments: segments,
@@ -89,60 +89,27 @@ final class TrafficRenderingEngineTests: XCTestCase {
         XCTAssertEqual(map.overlays.map { ObjectIdentifier($0 as AnyObject) }, overlays)
     }
 
-    func testDrivingPaintHasEqualWidthAtTwoZoomsAndAcrossTileClips() throws {
-        let start = GeoPoint(latitude: 49, longitude: 17)!
-        let end = GeoPoint(latitude: 49, longitude: 17.02)!
-        let polyline = [start, end]
-        let length = TrafficRouteSlicer.polylineLength(polyline)
-        let coordinates = polyline.map(\.coordinate)
-        let overlay = MKPolyline(coordinates: coordinates, count: coordinates.count)
-        let renderer = SegmentedDrivingRouteRenderer(polyline: overlay, imagery: false,
-                                                     traits: UITraitCollection(userInterfaceStyle: .light))
-        let traffic = TrafficSegment(startOffsetMeters: length * 0.4, endOffsetMeters: length * 0.8, severity: .heavy)
-        renderer.update(from: DrivingRoutePaint.make(legs: [polyline], segments: [traffic],
-                                                     traveledMeters: length * 0.15).first, invalidate: false)
-        let a = MKMapPoint(start.coordinate)
-        let b = MKMapPoint(end.coordinate)
-        let local = renderer.point(for: a)
-        for span in [64, 112] {
-            let zoom = CGFloat(Double(span) / (b.x - a.x))
-            let width = 140
-            let height = 40
-            var pixels = [UInt8](repeating: 0, count: width * height * 4)
-            try pixels.withUnsafeMutableBytes { buffer in
-                let context = try XCTUnwrap(CGContext(
-                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                    bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                ))
-                let originX = a.x - 12 / Double(zoom)
-                let originY = a.y - 20 / Double(zoom)
-                context.scaleBy(x: zoom, y: zoom)
-                context.translateBy(x: 12 / zoom - local.x, y: 20 / zoom - local.y)
-                let boundary = 12 + span / 2
-                for (left, right) in [(0, boundary), (boundary, width)] {
-                    let rect = MKMapRect(x: originX + Double(left) / Double(zoom), y: originY,
-                                         width: Double(right - left) / Double(zoom), height: Double(height) / Double(zoom))
-                    context.saveGState()
-                    context.clip(to: renderer.rect(for: rect))
-                    renderer.draw(rect, zoomScale: zoom, in: context)
-                    context.restoreGState()
-                }
-            }
-            func rows(at x: Int, matching: (UInt8, UInt8) -> Bool) -> [Int] {
-                (0..<height).filter { row in
-                    let index = (row * width + x) * 4
-                    return matching(pixels[index], pixels[index + 2])
-                }
-            }
-            let blue = rows(at: 12 + span / 4) { $0 < 25 && $1 > 245 }
-            let redLeft = rows(at: 11 + span / 2) { $0 > 240 && $1 < 80 }
-            let redRight = rows(at: 12 + span / 2) { $0 > 240 && $1 < 80 }
-            let traveled = rows(at: 12 + span / 10) { $0 > 180 && $0 < 230 && abs(Int($0) - Int($1)) < 22 }
-            XCTAssertFalse(blue.isEmpty)
-            XCTAssertEqual(redLeft, blue)
-            XCTAssertEqual(redRight, blue)
-            XCTAssertEqual(traveled, blue)
+    func testNativeDrivingStyleKeepsCasingAndFillWidthsAcrossMapStyles() {
+        let manager = RouteOverlayManager()
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        map.delegate = ImmediateOverlayDelegate(manager: manager)
+
+        let leg = sampleRoutePolyline()
+        let content = RouteMapContent(
+            paths: [.init(id: UUID(), geometry: [leg], style: .driving)],
+            markers: []
+        )
+
+        for style in [MapStyle.standard, .satellite, .hybrid] {
+            manager.update(on: map, content: content, mapStyle: style, provider: .apple,
+                           trafficState: .segmentedActive, trafficSource: .structuredFeed)
+            let renderers = map.overlays.compactMap { map.renderer(for: $0) as? MKPolylineRenderer }
+            XCTAssertEqual(renderers.count, 2)
+            XCTAssertEqual(Set(renderers.map(\.lineWidth)),
+                           [RouteStyleSpec.drivingCasingWidth, RouteStyleSpec.drivingFillWidth])
+            XCTAssertTrue(renderers.allSatisfy { $0.lineCap == .round && $0.lineJoin == .round })
+            // Traffic bands are intentionally suppressed in build 21; the solid blue fill always exists.
+            XCTAssertTrue(renderers.contains { $0.strokeColor == RouteStyleSpec.drivingBlue })
         }
     }
 
@@ -183,8 +150,11 @@ final class TrafficRenderingEngineTests: XCTestCase {
         )
 
         XCTAssertEqual(manager.diagnostics.missingRendererHits, 0)
-        XCTAssertEqual(manager.diagnostics.activeOverlayCount, 1) // single TranslucentTrafficCorridorRenderer
+        XCTAssertEqual(manager.diagnostics.activeOverlayCount, 2) // native casing + translucent fill
         XCTAssertEqual(manager.diagnostics.trafficRenderState, TrafficRenderState.appleCorridorFallback.rawValue)
+        for overlay in map.overlays {
+            XCTAssertTrue(map.renderer(for: overlay) is MKPolylineRenderer)
+        }
     }
 
     func testTrafficSettingsRemainIndependentAndResetToDefaults() {

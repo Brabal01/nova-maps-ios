@@ -86,77 +86,11 @@ enum RouteStyleSpec {
     static let cyclingCasingEmerald = UIColor(red: 0.02, green: 0.42, blue: 0.30, alpha: 0.65)
 }
 
-/// Renders an opt-in Apple Native Traffic fallback route with a crisp outer border and a continuous
-/// semi-translucent blue inner fill (replacing the V6.2 hollow two-rail corridor so the route always
-/// reads as a single bold navigation line while still allowing strong native traffic hints through).
-final class TranslucentTrafficCorridorRenderer: MKOverlayPathRenderer {
-    let outerColor: UIColor
-    let innerFillColor: UIColor
-    let outerWidth: CGFloat
-    let innerFillWidth: CGFloat
-
-    init(
-        polyline: MKPolyline,
-        outerColor: UIColor,
-        innerFillColor: UIColor = RouteStyleSpec.drivingTranslucentFallbackBlue,
-        outerWidth: CGFloat = RouteStyleSpec.translucentCorridorOuterWidth,
-        innerFillWidth: CGFloat = RouteStyleSpec.translucentCorridorFillWidth
-    ) {
-        self.outerColor = outerColor
-        self.innerFillColor = innerFillColor
-        self.outerWidth = outerWidth
-        self.innerFillWidth = innerFillWidth
-        super.init(overlay: polyline)
-        self.lineCap = .round
-        self.lineJoin = .round
-        self.strokeColor = outerColor
-        self.lineWidth = outerWidth
-    }
-
-    override func createPath() {
-        guard let polyline = overlay as? MKPolyline, polyline.pointCount >= 2 else {
-            path = nil
-            return
-        }
-        let mutable = CGMutablePath()
-        let pts = polyline.points()
-        mutable.move(to: point(for: pts[0]))
-        for idx in 1..<polyline.pointCount {
-            mutable.addLine(to: point(for: pts[idx]))
-        }
-        path = mutable
-    }
-
-    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
-        guard let cgPath = path else { return }
-        let safeZoom = max(zoomScale, 1e-6)
-        let scaledOuter = outerWidth / safeZoom
-        let scaledInner = innerFillWidth / safeZoom
-
-        context.saveGState()
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
-
-        // 1. Stroke the crisp outer casing border
-        context.addPath(cgPath)
-        context.setStrokeColor(outerColor.cgColor)
-        context.setLineWidth(scaledOuter)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-
-        // 2. Replace the inner band cleanly with a continuous semi-translucent blue fill (never hollow)
-        context.addPath(cgPath)
-        context.setBlendMode(.copy)
-        context.setStrokeColor(innerFillColor.cgColor)
-        context.setLineWidth(scaledInner)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.strokePath()
-
-        context.endTransparencyLayer()
-        context.restoreGState()
-    }
-}
+// V6.4.1: the previous `TranslucentTrafficCorridorRenderer` and `SegmentedDrivingRouteRenderer`
+// custom `draw(_:zoomScale:in:)` implementations were removed from the application target after
+// physical-device breadcrumbs stopped at `route.renderer.create.driving`. Every driving/corridor
+// route is now drawn exclusively by MapKit's own `MKPolylineRenderer` over separate casing and
+// fill polylines, so no route code path allocates a transparency layer or a custom CGContext.
 
 final class RouteMarkerAnnotation: NSObject, MKAnnotation {
     let descriptor: RouteMapMarker
@@ -186,7 +120,6 @@ final class RouteOverlayManager {
     private var annotations: [RouteMarkerAnnotation] = []
     private var lastMapStyle: MapStyle = .standard
     private var drivingPaint: [UUID: [DrivingRoutePaint]] = [:]
-    private var mapTraits = UITraitCollection()
     private(set) var diagnostics = RouteRenderDiagnostics()
 
     var overlayAccessibilitySummary: String {
@@ -201,7 +134,6 @@ final class RouteOverlayManager {
                 reason: String? = nil) {
         let styleChanged = mapStyle != lastMapStyle
         lastMapStyle = mapStyle
-        mapTraits = map.traitCollection
 
         if let provider {
             diagnostics.activeProvider = provider.rawValue
@@ -211,7 +143,6 @@ final class RouteOverlayManager {
 
         let pathsChanged = content.paths != newContent.paths
         let hasDesync = detectDesync(on: map)
-        let oldPaint = drivingPaint
         drivingPaint = newContent.drivingPaint
 
         if pathsChanged || styleChanged || hasDesync {
@@ -229,14 +160,6 @@ final class RouteOverlayManager {
                 effectiveReason = "route-update"
             }
             reconcilePaths(on: map, newPaths: newContent.paths, forceRebuild: styleChanged || hasDesync, reason: effectiveReason)
-        }
-        if oldPaint != drivingPaint {
-            for entry in lines where entry.path.style == .driving {
-                let paint = paint(for: entry, in: drivingPaint)
-                guard self.paint(for: entry, in: oldPaint) != paint,
-                      let renderer = map.renderer(for: entry.line) as? SegmentedDrivingRouteRenderer else { continue }
-                renderer.update(from: paint)
-            }
         }
 
         if content.markers != newContent.markers {
@@ -392,7 +315,9 @@ final class RouteOverlayManager {
             map.removeOverlays(toRemove)
         }
         if !added.isEmpty {
+            CrashBreadcrumbs.mark("route.overlay.add.begin")
             map.addOverlays(added.map(\.line), level: .aboveRoads)
+            CrashBreadcrumbs.mark("route.overlay.add.end")
         }
     }
 
@@ -432,8 +357,10 @@ final class RouteOverlayManager {
 
     private func needsCasing(_ style: RouteMapContent.Path.Style) -> Bool {
         switch style {
-        case .selected, .alternative, .cycling, .walking, .transit: return true
-        case .driving, .selectedTrafficCorridor, .partial, .traveled: return false
+        case .selected, .driving, .selectedTrafficCorridor, .alternative, .cycling, .walking, .transit:
+            return true
+        case .partial, .traveled:
+            return false
         }
     }
 
@@ -449,20 +376,45 @@ final class RouteOverlayManager {
 
         let imageryContrast = lastMapStyle != .standard
 
-        // Custom vector renderers for opt-in translucent Apple traffic corridor and segmented driving routes
+        CrashBreadcrumbs.mark("route.renderer.native.begin")
+
+        // V6.4.1 P0: every route style is drawn by MapKit's native `MKPolylineRenderer`.
+        // The casing and the fill are separate registered polylines, so no custom `draw` is used.
         switch line.path.style {
         case .driving:
+            CrashBreadcrumbs.mark(line.isCasing ? "route.renderer.native.casing" : "route.renderer.native.fill")
+            let renderer = MKPolylineRenderer(polyline: line.line)
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            if line.isCasing {
+                renderer.strokeColor = imageryContrast
+                    ? UIColor.white.withAlphaComponent(0.82)
+                    : RouteStyleSpec.drivingCasingBlue
+                renderer.lineWidth = RouteStyleSpec.drivingCasingWidth
+            } else {
+                renderer.strokeColor = RouteStyleSpec.drivingBlue
+                renderer.lineWidth = RouteStyleSpec.drivingFillWidth
+            }
             diagnostics.renderersCreated += 1
-            CrashBreadcrumbs.mark("route.renderer.create.driving")
-            let renderer = SegmentedDrivingRouteRenderer(polyline: line.line, imagery: imageryContrast, traits: mapTraits)
-            renderer.update(from: paint(for: line, in: drivingPaint), invalidate: false)
+            CrashBreadcrumbs.mark("route.renderer.native.end")
             return renderer
         case .selectedTrafficCorridor:
-            let railColor = imageryContrast
-                ? UIColor.white.withAlphaComponent(0.90)
-                : RouteStyleSpec.drivingCasingBlue
+            CrashBreadcrumbs.mark(line.isCasing ? "route.renderer.native.casing" : "route.renderer.native.fill")
+            let renderer = MKPolylineRenderer(polyline: line.line)
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            if line.isCasing {
+                renderer.strokeColor = imageryContrast
+                    ? UIColor.white.withAlphaComponent(0.90)
+                    : RouteStyleSpec.drivingCasingBlue
+                renderer.lineWidth = RouteStyleSpec.translucentCorridorOuterWidth
+            } else {
+                renderer.strokeColor = RouteStyleSpec.drivingTranslucentFallbackBlue
+                renderer.lineWidth = RouteStyleSpec.translucentCorridorFillWidth
+            }
             diagnostics.renderersCreated += 1
-            return TranslucentTrafficCorridorRenderer(polyline: line.line, outerColor: railColor)
+            CrashBreadcrumbs.mark("route.renderer.native.end")
+            return renderer
         default:
             break
         }
@@ -723,8 +675,10 @@ enum RouteCameraController {
         let padding = MapGeometrySafety.safeEdgePadding(
             top: top, left: 24, bottom: bottom, right: trailing, bounds: map.bounds.size
         )
+        CrashBreadcrumbs.mark("route.camera.apply.begin")
         map.setVisibleMapRect(safeRect, edgePadding: padding,
                               animated: animated && !UIAccessibility.isReduceMotionEnabled)
+        CrashBreadcrumbs.mark("route.camera.apply.end")
     }
 }
 

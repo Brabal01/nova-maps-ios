@@ -54,42 +54,66 @@ final class V64RoutingRecoveryTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(capped.size.width, points * 520 - 1)
     }
 
-    // MARK: - P0: renderer paints extreme zooms without an inflated transparency layer
+    // MARK: - P0: the real overlay path creates only native renderers at any zoom
 
-    func testDrivingRendererDrawsCountryZoomWithoutInflation() {
+    func testDrivingOverlayPathCreatesNativeRenderersAndKeepsOverlayIdentity() throws {
+        let manager = RouteOverlayManager()
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        map.delegate = V64OverlayDelegate(manager: manager)
+
         let coordinates = (0..<64).map { index in
             CLLocationCoordinate2D(latitude: 49.59 + Double(index) * 0.01,
                                    longitude: 17.25 + Double(index) * 0.01)
         }
-        let polyline = MKPolyline(coordinates: coordinates, count: coordinates.count)
-        let renderer = SegmentedDrivingRouteRenderer(polyline: polyline, imagery: false, traits: UITraitCollection())
-        renderer.update(from: nil, invalidate: false)
+        let leg = coordinates.compactMap(GeoPoint.init(coordinate:))
+        let routeID = UUID()
+        var content = RouteMapContent()
+        content.paths = [.init(id: routeID, geometry: [leg], style: .driving)]
+        content.drivingPaint[routeID] = DrivingRoutePaint.make(
+            legs: [leg],
+            segments: [TrafficSegment(startOffsetMeters: 100, endOffsetMeters: 900, severity: .heavy,
+                                      source: .structuredFeed, isMeasured: true)]
+        )
 
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let imageRenderer = UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256), format: format)
-        _ = imageRenderer.image { ctx in
-            // Country/continent zoom: `casingWidth` would be ~13 000 map points per side.
-            renderer.draw(polyline.boundingMapRect, zoomScale: 1e-4, in: ctx.cgContext)
-            // Normal city zoom.
-            renderer.draw(polyline.boundingMapRect, zoomScale: 0.5, in: ctx.cgContext)
+        manager.update(on: map, content: content, mapStyle: .standard, provider: .apple,
+                       trafficState: .segmentedActive, trafficSource: .structuredFeed)
+
+        XCTAssertEqual(manager.diagnostics.missingRendererHits, 0)
+        XCTAssertEqual(manager.diagnostics.renderersCreated, 2)
+        XCTAssertEqual(map.overlays.count, 2)
+        for overlay in map.overlays {
+            XCTAssertTrue(map.renderer(for: overlay) is MKPolylineRenderer)
         }
+
+        // Re-applying identical content must not recreate the overlays.
+        let identities = map.overlays.map { ObjectIdentifier($0 as AnyObject) }
+        manager.update(on: map, content: content, mapStyle: .standard, provider: .apple,
+                       trafficState: .segmentedActive, trafficSource: .structuredFeed)
+        XCTAssertEqual(map.overlays.map { ObjectIdentifier($0 as AnyObject) }, identities)
+
+        // Switching to satellite recolours the casing without a second custom renderer.
+        manager.update(on: map, content: content, mapStyle: .satellite, provider: .apple,
+                       trafficState: .segmentedActive, trafficSource: .structuredFeed)
+        XCTAssertEqual(map.overlays.count, 2)
+        XCTAssertEqual(manager.diagnostics.missingRendererHits, 0)
     }
 
-    func testDrivingRendererIgnoresDegenerateGeometry() {
-        let single = [CLLocationCoordinate2D(latitude: 49.59, longitude: 17.25)]
-        let renderer = SegmentedDrivingRouteRenderer(
-            polyline: MKPolyline(coordinates: single, count: 1),
-            imagery: false,
-            traits: UITraitCollection()
-        )
-        renderer.update(from: nil, invalidate: false)
+    func testDrivingOverlayIgnoresDegenerateGeometryWithoutCrashing() {
+        let manager = RouteOverlayManager()
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        map.delegate = V64OverlayDelegate(manager: manager)
 
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        _ = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32), format: format).image { ctx in
-            renderer.draw(MKMapRect.world, zoomScale: 0.25, in: ctx.cgContext)
-        }
+        let single = GeoPoint(latitude: 49.59, longitude: 17.25)!
+        let duplicate = [single, single, single]
+        let routeID = UUID()
+        var content = RouteMapContent()
+        content.paths = [.init(id: routeID, geometry: [duplicate], style: .driving)]
+        content.drivingPaint[routeID] = DrivingRoutePaint.make(legs: [duplicate], segments: [])
+
+        manager.update(on: map, content: content, mapStyle: .standard)
+        XCTAssertEqual(map.overlays.count, 0)
+        XCTAssertGreaterThanOrEqual(manager.diagnostics.invalidGeometrySegments, 1)
+        XCTAssertEqual(manager.diagnostics.renderState, "empty-geometry")
     }
 
     // MARK: - P0: every place kind becomes a safe RouteWaypoint
@@ -191,5 +215,15 @@ final class V64RoutingRecoveryTests: XCTestCase {
         XCTAssertLessThanOrEqual(steps.count, 64)
         XCTAssertEqual(steps.last?.stage, "stage.199")
         XCTAssertFalse(steps.contains { $0.stage.count > 64 })
+    }
+}
+
+@MainActor
+private final class V64OverlayDelegate: NSObject, MKMapViewDelegate {
+    let manager: RouteOverlayManager
+    init(manager: RouteOverlayManager) { self.manager = manager }
+
+    func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+        manager.renderer(for: overlay) ?? MKOverlayRenderer(overlay: overlay)
     }
 }

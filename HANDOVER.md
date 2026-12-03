@@ -1,5 +1,15 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1: Native Driving Renderer Recovery
+
+- **Branch:** `feature/v6-4-1-crash-google-places-completion` from `d56b57d`. Tracking doc: [docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
+- **Physical evidence:** iPhone 14 breadcrumbs ended at `route.renderer.create.driving` after `route.calculate.ready`; no `.ips` report.
+- **Fix:** removed `SegmentedDrivingRouteRenderer` and `TranslucentTrafficCorridorRenderer` from the target. Driving and corridor routes now use two native `MKPolylineRenderer` overlays (casing + fill) created from registered polylines. `DrivingRoutePaint` moved to `Sources/Map/DrivingRoutePaint.swift` and still feeds diagnostics; traffic bands are intentionally not painted in build 21.
+- **Breadcrumbs:** added `route.renderer.native.begin/casing/fill/end`, `route.overlay.add.begin/end`, `route.camera.apply.begin/end`.
+- **Tests:** `V641RoutingRendererRecoveryTests` plus updated `TrafficRenderingEngineTests`, `GlobalTrafficAndRenderingV62Tests`, `V633CrashStabilityTests`, `V64RoutingRecoveryTests`.
+- **Fast IPA:** pending push.
+- **Next step:** owner installs build 21 and repeats place -> Directions -> planner -> route -> close; build 22 continues with native traffic bands and Google Places.
+
 ## V6.4 (`1.6.0` build `20`) — Checkpoint 3: Experimental Google Places
 
 - **Branch:** `feature/v6-4-routing-search-google-places`. Tracking doc: [docs/V6_4_ROUTING_SEARCH_GOOGLE.md](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).

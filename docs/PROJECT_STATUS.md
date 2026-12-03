@@ -1,5 +1,12 @@
 # Project status
 
+## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1
+
+- Branch `feature/v6-4-1-crash-google-places-completion`. See [V6.4.1 tracking](V6_4_1_CRASH_GOOGLE_COMPLETION.md).
+- **Scope:** remove the custom driving/corridor renderers from the target and render every route through native `MKPolylineRenderer` casing + fill overlays, based on the physical breadcrumb trail ending at `route.renderer.create.driving`.
+- **Tests added/updated:** `V641RoutingRendererRecoveryTests`, `TrafficRenderingEngineTests`, `GlobalTrafficAndRenderingV62Tests`, `V633CrashStabilityTests`, `V64RoutingRecoveryTests`. **Executed:** on GitHub Actions only.
+- **Unconfirmed:** no `.ips` report; device reproduction required.
+
 ## V6.4 (`1.6.0` build `20`) — Checkpoint 3
 
 - Branch `feature/v6-4-routing-search-google-places`. See [V6.4 tracking](V6_4_ROUTING_SEARCH_GOOGLE.md).

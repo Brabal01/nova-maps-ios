@@ -232,58 +232,30 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         XCTAssertNotEqual(snapA?.routeID, snapB?.routeID)
     }
 
-    // MARK: - Pixel-Level Translucent Corridor Verification (V6.3 B1 Solid Route Hotfix)
+    // MARK: - Native translucent corridor (V6.4.1 renderer recovery)
 
-    func testTranslucentTrafficCorridorRendererHasContinuousTranslucentBlueFillAndOpaqueOuterBorder() throws {
-        let coords = [
-            CLLocationCoordinate2D(latitude: 49.5900, longitude: 17.2500),
-            CLLocationCoordinate2D(latitude: 49.5920, longitude: 17.2500)
-        ]
-        let polyline = MKPolyline(coordinates: coords, count: coords.count)
-        let renderer = TranslucentTrafficCorridorRenderer(
-            polyline: polyline,
-            outerColor: RouteStyleSpec.drivingCasingBlue,
-            innerFillColor: RouteStyleSpec.drivingTranslucentFallbackBlue,
-            outerWidth: 14.0,
-            innerFillWidth: 8.5
+    func testTranslucentTrafficCorridorUsesNativeCasingAndTranslucentFill() throws {
+        let manager = RouteOverlayManager()
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let delegate = V62OverlayDelegate(manager: manager)
+        map.delegate = delegate
+
+        let content = RouteMapContent(
+            paths: [.init(id: UUID(), geometry: [sampleNorthboundRoute()], style: .selectedTrafficCorridor)],
+            markers: []
         )
+        manager.update(on: map, content: content, mapStyle: .standard, provider: .apple,
+                       trafficState: .appleCorridorFallback, trafficSource: .appleNativeMapLayer)
 
-        // Render straight horizontal test stroke into a deterministic 60x60 RGBA bitmap
-        let size = CGSize(width: 60, height: 60)
-        let width = Int(size.width)
-        let height = Int(size.height)
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
-        guard let ctx = CGContext(
-            data: &pixels,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: colorSpace,
-            bitmapInfo: bitmapInfo
-        ) else {
-            return XCTFail("Unable to create CGContext")
-        }
-
-        let horizontalPath = CGMutablePath()
-        horizontalPath.move(to: CGPoint(x: 5, y: 30))
-        horizontalPath.addLine(to: CGPoint(x: 55, y: 30))
-        renderer.path = horizontalPath
-        renderer.draw(.world, zoomScale: 1.0, in: ctx)
-
-        func alphaAt(x: Int, y: Int) -> UInt8 {
-            pixels[(y * width + x) * 4 + 3]
-        }
-
-        // Center of the route (y = 30) MUST have continuous translucent blue fill (never hollow alpha == 0).
-        let centerAlpha = alphaAt(x: 30, y: 30)
-        XCTAssertGreaterThan(centerAlpha, 120, "Translucent fallback center must have visible blue fill")
-        XCTAssertLessThan(centerAlpha, 220, "Translucent fallback center must remain semi-translucent")
-        // Outer border at y = 24 and y = 36 MUST remain crisp and opaque.
-        XCTAssertGreaterThan(alphaAt(x: 30, y: 24), 180, "Top corridor border must be visible")
-        XCTAssertGreaterThan(alphaAt(x: 30, y: 36), 180, "Bottom corridor border must be visible")
+        XCTAssertEqual(map.overlays.count, 2)
+        let renderers = map.overlays.compactMap { map.renderer(for: $0) as? MKPolylineRenderer }
+        XCTAssertEqual(renderers.count, 2)
+        let casing = try XCTUnwrap(renderers.first { $0.lineWidth == RouteStyleSpec.translucentCorridorOuterWidth })
+        let fill = try XCTUnwrap(renderers.first { $0.lineWidth == RouteStyleSpec.translucentCorridorFillWidth })
+        XCTAssertEqual(casing.strokeColor, RouteStyleSpec.drivingCasingBlue)
+        XCTAssertEqual(fill.strokeColor, RouteStyleSpec.drivingTranslucentFallbackBlue)
+        XCTAssertGreaterThan(fill.strokeColor.cgColor.alpha, 0.5)
+        XCTAssertLessThan(fill.strokeColor.cgColor.alpha, 1.0)
     }
 
     // MARK: - Full-Width Traffic, Solid Walking Route, F-014, F-015, F-016

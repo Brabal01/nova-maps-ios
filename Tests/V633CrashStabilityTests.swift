@@ -6,22 +6,24 @@ import XCTest
 @MainActor
 final class V633CrashStabilityTests: XCTestCase {
 
-    // MARK: - P0-1: SegmentedDrivingRouteRenderer & DrivingRoutePaint
+    // MARK: - P0-1: native driving route rendering (V6.4.1 renderer recovery)
 
-    func testSegmentedDrivingRouteRendererHandlesEmptyAndExtremeZoomScalesSafely() {
-        let empty = MKPolyline(coordinates: [], count: 0)
-        let emptyRenderer = SegmentedDrivingRouteRenderer(polyline: empty, imagery: false, traits: UITraitCollection())
-        emptyRenderer.update(from: nil, invalidate: false)
+    func testDrivingRouteRendersThroughNativePolylineRenderersOnly() throws {
+        let manager = RouteOverlayManager()
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let delegate = V633OverlayDelegate(manager: manager)
+        map.delegate = delegate
 
         let coords = [
             CLLocationCoordinate2D(latitude: 49.5938, longitude: 17.2509),
             CLLocationCoordinate2D(latitude: 49.5960, longitude: 17.2580),
             CLLocationCoordinate2D(latitude: 49.6010, longitude: 17.2690)
         ]
-        let polyline = MKPolyline(coordinates: coords, count: coords.count)
-        let renderer = SegmentedDrivingRouteRenderer(polyline: polyline, imagery: true, traits: UITraitCollection())
         let leg = coords.compactMap(GeoPoint.init(coordinate:))
-        let paint = DrivingRoutePaint.make(
+        let routeID = UUID()
+        var content = RouteMapContent()
+        content.paths = [.init(id: routeID, geometry: [leg], style: .driving)]
+        content.drivingPaint[routeID] = DrivingRoutePaint.make(
             legs: [leg],
             segments: [
                 TrafficSegment(startOffsetMeters: 20, endOffsetMeters: 250, severity: .heavy,
@@ -29,20 +31,19 @@ final class V633CrashStabilityTests: XCTestCase {
             ],
             traveledMeters: 60
         )
-        renderer.update(from: paint.first, invalidate: false)
 
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let imageRenderer = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format)
-        _ = imageRenderer.image { ctx in
-            let rect = polyline.boundingMapRect
-            renderer.draw(rect, zoomScale: 0, in: ctx.cgContext)
-            renderer.draw(rect, zoomScale: -1, in: ctx.cgContext)
-            renderer.draw(rect, zoomScale: .nan, in: ctx.cgContext)
-            renderer.draw(rect, zoomScale: .infinity, in: ctx.cgContext)
-            renderer.draw(rect, zoomScale: 1e-5, in: ctx.cgContext)
-            renderer.draw(rect, zoomScale: 0.25, in: ctx.cgContext)
+        manager.update(on: map, content: content, mapStyle: .standard, provider: .apple,
+                       trafficState: .segmentedActive, trafficSource: .structuredFeed)
+
+        XCTAssertEqual(manager.diagnostics.missingRendererHits, 0)
+        XCTAssertEqual(map.overlays.count, 2, "driving renders exactly a casing polyline and a fill polyline")
+        for overlay in map.overlays {
+            let renderer = try XCTUnwrap(map.renderer(for: overlay) as? MKPolylineRenderer)
+            XCTAssertNil(renderer.lineDashPattern)
+            XCTAssertEqual(ObjectIdentifier(renderer.overlay as AnyObject), ObjectIdentifier(overlay as AnyObject))
         }
+        let widths = map.overlays.compactMap { (map.renderer(for: $0) as? MKPolylineRenderer)?.lineWidth }
+        XCTAssertEqual(Set(widths), [RouteStyleSpec.drivingCasingWidth, RouteStyleSpec.drivingFillWidth])
     }
 
     // MARK: - P0-2: Duplicate IDs never crash
@@ -257,5 +258,15 @@ final class V633CrashStabilityTests: XCTestCase {
         )
         let emptyRoute = RouteAlternative(legs: [emptyLeg])
         XCTAssertNil(RouteGeometryIndex(emptyRoute))
+    }
+}
+
+@MainActor
+private final class V633OverlayDelegate: NSObject, MKMapViewDelegate {
+    let manager: RouteOverlayManager
+    init(manager: RouteOverlayManager) { self.manager = manager }
+
+    func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+        manager.renderer(for: overlay) ?? MKOverlayRenderer(overlay: overlay)
     }
 }

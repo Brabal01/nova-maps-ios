@@ -1,5 +1,11 @@
 # Known issues & verified limitations
 
+## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1
+
+- **Driving traffic colours are temporarily suppressed.** Build 21 draws a solid blue route with a casing through native `MKPolylineRenderer` overlays only. Measured congestion bands (orange/red/dark red) and the gray traveled prefix are not painted; the data pipeline and diagnostics are intact and native band overlays are scheduled for build 22.
+- **The Directions crash is not confirmed fixed.** Removing the custom renderer is evidence-driven, but only the iPhone 14 reproduction can confirm it.
+- **Automated iOS tests:** `Fast IPA Build` compiles and packages only. `V641RoutingRendererRecoveryTests` requires a manual targeted `Full Verification`.
+
 ## V6.4 (`1.6.0` build `20`) — Checkpoint 3
 
 - **Google Places is experimental and opt-in.** It relies on the public Google Maps web interface, which is undocumented and may change or restrict access without notice. A restriction makes the provider unavailable and the app falls back to Apple + Photon; it is never bypassed.
