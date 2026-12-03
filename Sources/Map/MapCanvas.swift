@@ -28,6 +28,8 @@ struct MapCanvas: UIViewRepresentable {
     var forceTraffic = true
     var navigationFrame: NavigationCameraFrame?
     var onNavigationGesture: ((Bool) -> Void)?
+    var onRecenterCompleted: (() -> Void)? = nil
+    var onNavigationHeadingChange: ((Double) -> Void)? = nil
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
     var activeProvider: RoutingProviderKind? = nil
@@ -173,7 +175,10 @@ struct MapCanvas: UIViewRepresentable {
                 Task { @MainActor in onRenderDiagnostics(snapshot) }
             }
         }
-        coordinator.updateRouteCamera(on: map, request: routeCamera)
+        coordinator.navigationCamera.onRecenterCompleted = { [weak coordinator] in
+            coordinator?.parent.onRecenterCompleted?()
+        }
+        coordinator.updateRouteCamera(on: map, request: navigationActive && navigationFrame?.cameraState != .routeOverview ? nil : routeCamera)
         coordinator.navigationCamera.update(on: map, frame: navigationFrame)
     }
 
@@ -262,7 +267,10 @@ struct MapCanvas: UIViewRepresentable {
             let id = ObjectIdentifier(gesture)
             switch gesture.state {
             case .began, .changed:
-                if navigationGestures.insert(id).inserted { parent.onNavigationGesture?(true) }
+                if navigationGestures.insert(id).inserted {
+                    navigationCamera.interruptForManualGesture()
+                    parent.onNavigationGesture?(true)
+                }
             case .ended, .cancelled, .failed:
                 if navigationGestures.remove(id) != nil && navigationGestures.isEmpty { parent.onNavigationGesture?(false) }
             default: break
@@ -298,6 +306,16 @@ struct MapCanvas: UIViewRepresentable {
             parent.engine.region = mapView.region
             if parent.navigationActive {
                 navigationCamera.rotate(on: mapView)
+                if let onHeading = parent.onNavigationHeadingChange {
+                    let heading = mapView.camera.heading
+                    guard !pendingCameraUpdate else { return }
+                    pendingCameraUpdate = true
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        self.pendingCameraUpdate = false
+                        onHeading(heading)
+                    }
+                }
                 return
             }
             guard !pendingCameraUpdate else { return }

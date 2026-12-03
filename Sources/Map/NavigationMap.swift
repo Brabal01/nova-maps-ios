@@ -2,7 +2,27 @@ import MapKit
 import UIKit
 
 enum MapCameraState: String, Equatable, Sendable {
-    case freeBrowsing, followUser, followRoute, routeOverview, manualExploration
+    case following
+    case freeExploration
+    case recentering
+    case routeOverview
+    case maneuverPreview
+}
+
+struct ManeuverPreviewCameraTarget: Equatable, Sendable {
+    let maneuverID: UUID
+    let focusPoint: GeoPoint
+    let approachBearing: Double?
+    let framingPoints: [GeoPoint]
+}
+
+struct NavigationCameraMetrics: Equatable, Sendable {
+    var recenterAnimationsStarted: Int = 0
+    var coalescedUpdatesDuringRecenter: Int = 0
+    var skippedRedundantCameraUpdates: Int = 0
+    var manualInterruptions: Int = 0
+    var maneuverPreviewTransitions: Int = 0
+    var steadyFollowUpdatesApplied: Int = 0
 }
 
 /// Pure, deterministic camera look-ahead & adaptive zoom calculations for Navigation Camera 2.0.
@@ -111,6 +131,15 @@ enum NavigationCameraMath {
         let maxAhead = distance * (pitchDegrees > 5 ? 0.44 : 0.34)
         return min(maxAhead, max(minAhead, rawAhead))
     }
+
+    /// Computes camera distance suitable for framing a previewed maneuver junction and its approach/exit legs.
+    static func previewDistance(for target: ManeuverPreviewCameraTarget, mode: RouteMode) -> Double {
+        let minDistance: Double = mode == .walking ? 240 : 340
+        let maxDistance: Double = mode == .walking ? 520 : 900
+        guard target.framingPoints.count >= 2 else { return minDistance }
+        let maxRadius = target.framingPoints.map { target.focusPoint.distance(to: $0) }.max() ?? 0
+        return min(maxDistance, max(minDistance, maxRadius * 3.1))
+    }
 }
 
 struct NavigationCameraFrame: Equatable {
@@ -130,6 +159,9 @@ struct NavigationCameraFrame: Equatable {
     var upcomingManeuverKind: NavigationManeuver.Kind? = nil
     var isStationary: Bool = false
     var gpsSignalLost: Bool = false
+    var cameraState: MapCameraState = .following
+    var recenterNonce: UUID? = nil
+    var maneuverPreview: ManeuverPreviewCameraTarget? = nil
 
     var targetDistance: Double {
         let activeMode = walking ? .walking : mode
@@ -200,18 +232,59 @@ final class NavigationMapPinView: MKAnnotationView {
 
 @MainActor
 final class NavigationCameraController {
+    private struct AppliedCamera {
+        let center: GeoPoint
+        let distance: Double
+        let pitch: Double
+        let heading: Double
+    }
+
+    static let recenterDuration: TimeInterval = 0.38
+    static let maneuverPreviewDuration: TimeInterval = 0.36
+
     private var pin: NavigationMapPin?
     private var lastFrame: NavigationCameraFrame?
     private var lastDistance: Double?
     private var lastReliableHeading: Double?
+    private var lastAppliedCamera: AppliedCamera?
+    private var lastRecenterNonce: UUID?
+    private var lastPreviewManeuverID: UUID?
+    private var pendingFollowFrame: NavigationCameraFrame?
+    private var recenterTask: Task<Void, Never>?
+
+    private(set) var state: MapCameraState = .following
+    private(set) var metrics = NavigationCameraMetrics()
+    var onRecenterCompleted: (() -> Void)?
+
+    func reset() {
+        recenterTask?.cancel()
+        recenterTask = nil
+        pendingFollowFrame = nil
+        lastFrame = nil
+        lastDistance = nil
+        lastReliableHeading = nil
+        lastAppliedCamera = nil
+        lastRecenterNonce = nil
+        lastPreviewManeuverID = nil
+        state = .following
+    }
+
+    func interruptForManualGesture() {
+        if state == .recentering {
+            recenterTask?.cancel()
+            recenterTask = nil
+            pendingFollowFrame = nil
+        }
+        lastPreviewManeuverID = nil
+        state = .freeExploration
+        metrics.manualInterruptions += 1
+    }
 
     func update(on map: MKMapView, frame: NavigationCameraFrame?) {
         guard let frame else {
             if let pin { map.removeAnnotation(pin) }
             pin = nil
-            lastFrame = nil
-            lastDistance = nil
-            lastReliableHeading = nil
+            reset()
             return
         }
         guard frame != lastFrame else { return }
@@ -230,6 +303,61 @@ final class NavigationCameraController {
         }
 
         let animated = frame.renderMotion && !UIAccessibility.isReduceMotionEnabled
+        updatePin(on: map, frame: frame, effectiveHeading: effectiveHeading, animated: animated)
+
+        // Route overview and free exploration: never override user's camera with GPS updates.
+        if frame.cameraState == .freeExploration || frame.cameraState == .routeOverview {
+            if state == .recentering {
+                recenterTask?.cancel()
+                recenterTask = nil
+                pendingFollowFrame = nil
+            }
+            lastPreviewManeuverID = nil
+            state = frame.cameraState
+            return
+        }
+
+        // Maneuver preview: frame the selected maneuver junction with a single smooth animation.
+        if frame.cameraState == .maneuverPreview, let target = frame.maneuverPreview {
+            if state == .recentering {
+                recenterTask?.cancel()
+                recenterTask = nil
+                pendingFollowFrame = nil
+            }
+            state = .maneuverPreview
+            guard lastPreviewManeuverID != target.maneuverID else { return }
+            lastPreviewManeuverID = target.maneuverID
+            applyManeuverPreview(target, frame: frame, on: map, animated: animated)
+            return
+        }
+
+        // On GPS loss or non-following state, hold camera safely without fabricating movement.
+        guard frame.follows, frame.fresh, !frame.gpsSignalLost else { return }
+
+        // Detect an explicit recenter request (return from manual exploration, overview, or preview).
+        let isNewRecenter = frame.cameraState == .recentering ||
+            (frame.recenterNonce != nil && frame.recenterNonce != lastRecenterNonce && state != .following)
+
+        if state == .recentering {
+            // Coalesce incoming GPS frames while a recenter animation is in flight so animations never stack.
+            pendingFollowFrame = frame
+            metrics.coalescedUpdatesDuringRecenter += 1
+            return
+        }
+
+        if isNewRecenter {
+            lastRecenterNonce = frame.recenterNonce
+            lastPreviewManeuverID = nil
+            performSingleRecenter(frame: frame, effectiveHeading: effectiveHeading, on: map, animated: animated)
+            return
+        }
+
+        state = .following
+        lastPreviewManeuverID = nil
+        applySteadyFollow(frame: frame, previous: previous, effectiveHeading: effectiveHeading, on: map, animated: animated)
+    }
+
+    private func updatePin(on map: MKMapView, frame: NavigationCameraFrame, effectiveHeading: Double, animated: Bool) {
         if let pin {
             pin.bearing = effectiveHeading
             if animated {
@@ -247,10 +375,53 @@ final class NavigationCameraController {
             pin = newPin
             map.addAnnotation(newPin)
         }
+    }
 
-        // On GPS loss or manual exploration, hold camera safely without fabricating movement.
-        guard frame.follows, frame.fresh, !frame.gpsSignalLost else { return }
+    private func performSingleRecenter(frame: NavigationCameraFrame, effectiveHeading: Double,
+                                       on map: MKMapView, animated: Bool) {
+        recenterTask?.cancel()
+        recenterTask = nil
+        pendingFollowFrame = nil
+        state = .recentering
+        metrics.recenterAnimationsStarted += 1
 
+        // Snap distance directly to targetDistance during recenter so zoom settles in one smooth motion.
+        let distance = frame.targetDistance
+        lastDistance = distance
+        let target = buildFollowCamera(frame: frame, distance: distance, effectiveHeading: effectiveHeading, on: map)
+        lastAppliedCamera = AppliedCamera(center: target.centerPoint, distance: distance,
+                                          pitch: target.pitch, heading: target.heading)
+
+        if animated {
+            UIView.animate(
+                withDuration: Self.recenterDuration,
+                delay: 0,
+                options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
+            ) {
+                map.camera = target.camera
+            }
+            recenterTask = Task { @MainActor [weak self, weak map] in
+                do { try await Task.sleep(for: .milliseconds(Int(Self.recenterDuration * 1_000))) } catch { return }
+                guard let self, self.state == .recentering else { return }
+                self.recenterTask = nil
+                self.state = .following
+                self.onRecenterCompleted?()
+                if let coalesced = self.pendingFollowFrame, let map {
+                    self.pendingFollowFrame = nil
+                    let heading = coalesced.isStationary ? (self.lastReliableHeading ?? coalesced.heading) : coalesced.heading
+                    self.applySteadyFollow(frame: coalesced, previous: self.lastFrame,
+                                           effectiveHeading: heading, on: map, animated: true)
+                }
+            }
+        } else {
+            map.setCamera(target.camera, animated: false)
+            state = .following
+            onRecenterCompleted?()
+        }
+    }
+
+    private func applySteadyFollow(frame: NavigationCameraFrame, previous: NavigationCameraFrame?,
+                                   effectiveHeading: Double, on map: MKMapView, animated: Bool) {
         let target = frame.targetDistance
         let distance: Double
         if let lastDistance, previous?.pitch == frame.pitch {
@@ -262,6 +433,57 @@ final class NavigationCameraController {
         }
         lastDistance = distance
 
+        let built = buildFollowCamera(frame: frame, distance: distance, effectiveHeading: effectiveHeading, on: map)
+        if let prev = lastAppliedCamera {
+            let centerDelta = prev.center.distance(to: built.centerPoint)
+            let headingDelta = abs(NavigationMath.delta(prev.heading, built.heading))
+            let distDelta = abs(prev.distance - distance)
+            let pitchDelta = abs(prev.pitch - built.pitch)
+            if centerDelta < 0.8 && headingDelta < 1.0 && distDelta < 5.0 && pitchDelta < 0.5 {
+                metrics.skippedRedundantCameraUpdates += 1
+                return
+            }
+        }
+
+        lastAppliedCamera = AppliedCamera(center: built.centerPoint, distance: distance,
+                                          pitch: built.pitch, heading: built.heading)
+        metrics.steadyFollowUpdatesApplied += 1
+        map.setCamera(built.camera, animated: animated)
+    }
+
+    private func applyManeuverPreview(_ target: ManeuverPreviewCameraTarget, frame: NavigationCameraFrame,
+                                      on map: MKMapView, animated: Bool) {
+        let distance = NavigationCameraMath.previewDistance(for: target, mode: frame.mode)
+        let pitchDegrees: Double = frame.pitch ? 30 : 0
+        let heading = target.approachBearing ?? 0
+        let camera = MKMapCamera(
+            lookingAtCenter: target.focusPoint.coordinate,
+            fromDistance: distance,
+            pitch: pitchDegrees,
+            heading: heading
+        )
+        lastAppliedCamera = AppliedCamera(center: target.focusPoint, distance: distance,
+                                          pitch: pitchDegrees, heading: heading)
+        metrics.maneuverPreviewTransitions += 1
+        if animated {
+            UIView.animate(
+                withDuration: Self.maneuverPreviewDuration,
+                delay: 0,
+                options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
+            ) {
+                map.camera = camera
+            }
+        } else {
+            map.setCamera(camera, animated: false)
+        }
+    }
+
+    private func buildFollowCamera(
+        frame: NavigationCameraFrame,
+        distance: Double,
+        effectiveHeading: Double,
+        on map: MKMapView
+    ) -> (camera: MKMapCamera, centerPoint: GeoPoint, pitch: Double, heading: Double) {
         let pitchDegrees: Double = frame.pitch ? (frame.walking ? 44 : 52) : 0
         let aheadMeters = NavigationCameraMath.forwardLookAheadMeters(
             distance: distance,
@@ -277,7 +499,7 @@ final class NavigationCameraController {
             pitch: pitchDegrees,
             heading: effectiveHeading
         )
-        map.setCamera(camera, animated: animated)
+        return (camera, center, pitchDegrees, effectiveHeading)
     }
 
     func rotate(on map: MKMapView) {

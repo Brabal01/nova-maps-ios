@@ -4,7 +4,6 @@ import UIKit
 
 @MainActor
 struct NavigationScreen: View {
-    private enum Camera { case following, manual, overview }
     private enum Sheet: String, Identifiable {
         case configuration, waypoints, layers
         var id: String { rawValue }
@@ -21,7 +20,9 @@ struct NavigationScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var map = MapEngine()
-    @State private var camera: Camera = .following
+    @State private var camera: MapCameraState = .following
+    @State private var recenterNonce: UUID? = nil
+    @State private var liveMapHeading: Double = 0
     @State private var pitch = false
     @State private var fit: RouteCameraRequest?
     @State private var sheet: Sheet?
@@ -67,6 +68,12 @@ struct NavigationScreen: View {
                           onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
                           navigationActive: true, forceTraffic: session.guided,
                           navigationFrame: cameraFrame, onNavigationGesture: gesture,
+                          onRecenterCompleted: {
+                              if camera == .recentering { camera = .following }
+                          },
+                          onNavigationHeadingChange: { heading in
+                              if abs(liveMapHeading - heading) >= 0.5 { liveMapHeading = heading }
+                          },
                           topOverlayInset: topInset, bottomOverlayInset: bottomInset,
                           activeProvider: session.activeProvider,
                           routeTrafficState: navigationTrafficState,
@@ -233,7 +240,7 @@ struct NavigationScreen: View {
             speed: speed,
             maneuverDistance: session.progress?.maneuverDistance,
             walking: session.mode == .walking,
-            follows: camera == .following,
+            follows: camera == .following || camera == .recentering,
             pitch: pitch,
             autoZoom: session.settings.value.automaticZoom,
             fresh: ![.gpsUnavailable, .paused, .arrived].contains(session.state),
@@ -243,7 +250,9 @@ struct NavigationScreen: View {
             bottomOverlayInset: bottomBarHeight,
             upcomingManeuverKind: session.progress?.current?.kind,
             isStationary: isStationary,
-            gpsSignalLost: gpsLost
+            gpsSignalLost: gpsLost,
+            cameraState: camera,
+            recenterNonce: recenterNonce
         )
     }
 
@@ -535,7 +544,7 @@ struct NavigationScreen: View {
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(camera == .overview ? NovaPalette.accent : Color.primary)
+                        .foregroundStyle(camera == .routeOverview ? NovaPalette.accent : Color.primary)
                         .novaGlassCircle(size: 46)
                 }
                 .buttonStyle(.plain)
@@ -543,7 +552,7 @@ struct NavigationScreen: View {
                 .accessibilityIdentifier("navigationOverview")
             }
 
-            if camera != .following {
+            if camera != .following && camera != .recentering {
                 Button {
                     NovaHaptics.selection(enabled: mapSettings.haptics)
                     follow()
@@ -1120,7 +1129,7 @@ struct NavigationScreen: View {
 
     private func showOverview() {
         guard let geometry = session.geometry else { return }
-        camera = .overview
+        camera = .routeOverview
         recentre?.cancel()
         let remaining = geometry.paths(from: session.geometryOffset, through: geometry.length).flatMap { $0 }
         let alternative = session.offer?.route.legs.flatMap(\.option.geometry) ?? []
@@ -1128,20 +1137,23 @@ struct NavigationScreen: View {
     }
 
     private func follow() {
+        guard camera != .recentering else { return }
         recentre?.cancel()
         fit = nil
-        camera = .following
+        if camera == .following { return }
+        recenterNonce = UUID()
+        camera = .recentering
     }
 
     private func gesture(_ active: Bool) {
-        guard camera != .overview else { return }
+        guard camera != .routeOverview else { return }
         recentre?.cancel()
-        camera = .manual
+        camera = .freeExploration
         if !active && session.settings.value.resumeCamera {
             let time = session.settings.value.resumeSeconds
             recentre = Task {
                 do { try await Task.sleep(for: .seconds(time)) } catch { return }
-                if camera == .manual { follow() }
+                if camera == .freeExploration { follow() }
             }
         }
     }
