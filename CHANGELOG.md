@@ -9,6 +9,7 @@
 - **Duplicate-free results:** repeated Google records collapse on place ID, then feature ID, then normalized name + quantized coordinates; branches and same-building businesses remain distinct. Google stays authoritative; fallback replaces the batch instead of mixing.
 - **Native traffic bands:** `RouteMapContent.appendDrivingBands` creates stable native overlays for each measured congestion band (orange/red/dark red) and the traveled prefix, drawn by `MKPolylineRenderer` at full inner width with fill < band < traveled ordering. Only the traveled overlay is replaced per GPS tick.
 - **Tests:** `V641GooglePlacesCompletionTests` covers metadata extraction, opening-hours decisions, photo RPC request/response, dedup identity, typed record propagation and native band identity/rendering.
+- **Fast IPA Build (`48aaf21`):** [run 47215582150](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150) succeeded. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150/artifacts/15779739758) (`3,759,442` bytes) is `UNVERIFIED - DEVICE TEST BUILD` with automated tests `NOT RUN`.
 - See [V6.4.1 tracking](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).
 
 ## 1.6.1 build 21 - V6.4.1 Checkpoint 1: Native Driving Renderer Recovery

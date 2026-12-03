@@ -10,7 +10,9 @@
 - **Duplicates:** `deduplicated` collapses repeated Google records by place ID / feature ID / normalized name + quantized coordinates; distinct branches and same-building businesses stay separate; Google batches remain authoritative with a clean Apple + Photon fallback.
 - **Native traffic bands:** `RouteMapContent.appendDrivingBands` emits one native `MKPolylineRenderer` overlay per congestion band plus the traveled prefix, with deterministic IDs, full inner width and z-order fill < band < traveled. No custom draw.
 - **Tests:** new `V641GooglePlacesCompletionTests`; locale keys added for the new Google surfaces.
-- **Fast IPA:** pending.
+- **Fast IPA (`48aaf21`):** [run 47215582150](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150) **succeeded**. Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150/artifacts/15779739758), `3,759,442` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
+- **CI diagnostic:** a failed Fast IPA build now publishes its compiler errors to the run summary.
+- **Next step:** install build 24, verify the Directions flow and Google Places on the iPhone 14, and dispatch a targeted Full Verification for the unit suites.
 
 ## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1: Native Driving Renderer Recovery
 

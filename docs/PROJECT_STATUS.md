@@ -6,7 +6,8 @@
 - **Scope:** complete Google metadata from the existing search response, public photo-gallery page, typed propagation into the detail sheet, provider status/diagnostics, duplicate-free authoritative batches, and native `MKPolylineRenderer` traffic bands.
 - **Tests added:** `V641GooglePlacesCompletionTests`. **Executed:** on GitHub Actions only.
 - **Not supported:** review text, rating distribution, owner responses, popular times, live busyness.
-- **Fast IPA:** pending.
+- **Fast IPA Build (`48aaf21`):** [run 47215582150](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150) **succeeded**. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150/artifacts/15779739758) (`3,759,442` bytes) is `UNVERIFIED - DEVICE TEST BUILD` with automated tests `NOT RUN`.
+- **CI note:** a failed Fast IPA now writes its compiler `error:` lines into the run summary, so a compile failure is diagnosable without authenticated log access.
 
 ## V6.4.1 (`1.6.1` build `21`) - Checkpoint 1
 

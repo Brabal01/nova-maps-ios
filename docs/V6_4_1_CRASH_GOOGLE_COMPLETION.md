@@ -113,7 +113,9 @@ No field is invented. Missing data stays absent and the detail view shows only s
 
 - Build `22` failed: untyped heterogeneous `JSONSerialization` literal in the gallery request.
 - Build `23` failed: `block[0] as String` in `features` is not a valid downcast from `Any`; replaced with `guard let ... as? String`.
-- Fast IPA for build `24`: pending.
+- **Fast IPA Build [47215582150](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150): succeeded** at `48aaf21c52183602470ead0dd807a71b7bc55071` (compile, Release SideStore ARM64, package, `validate-ipa.py`).
+- Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47215582150/artifacts/15779739758), `3,759,442` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
+- `NovaMaps-v1.6.1-SideStore.ipa` validated against `project.yml` (version `1.6.1`, build `24`).
 - Automated tests: `V641GooglePlacesCompletionTests` (metadata extraction, hours decision, photo RPC parameter/response, dedup by place ID, typed record propagation, native band identity and rendering, traveled-only replacement). Full Verification is manual.
 - Reviews, popular times and live busyness are documented limitations, not implemented and not simulated.
 
