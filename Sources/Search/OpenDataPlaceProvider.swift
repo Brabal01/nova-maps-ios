@@ -361,7 +361,9 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         )
     }
 
-    private static func photonLanguageCode() -> String {
+    /// `nonisolated` so the request URL builder can run off the main actor. The body only reads
+    /// `Locale.current`, which is Sendable and thread-safe, so no isolated state is touched.
+    nonisolated private static func photonLanguageCode() -> String {
         // Photon officially supports "default", "en", "de", "fr". Use "default" for Czech so local Czech names stay native.
         let lang = Locale.current.language.languageCode?.identifier.lowercased() ?? "en"
         if ["en", "de", "fr"].contains(lang) { return lang }
