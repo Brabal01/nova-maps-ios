@@ -17,6 +17,11 @@
   - Resolved audit findings **F-006** (`HybridSearchQualityEvaluator` true hybrid augmentation), **F-007** (official Photon `osm_tag=key:value` filters), and **F-024** (`PlaceResult.areLikelySamePlace` safe multi-attribute deduplication).
   - Enhanced `LocalLibrary` with `RecentPlaceEntry` (separate `library.recentPlaces.v1` key preserving V6.1 schema v2), individual history deletion, Home/Work quick shortcuts, `POIProviderMode.off`, and `MapOrientationSettingsView`.
   - Preserved `PlaceEnrichmentPolicy.isTemporarilySuspended = true` (until V6.4).
+- **Build Recovery (`72e5996`, Fast IPA Build [47159886674](https://github.com/Brabal01/nova-maps-ios/actions/runs/47159886674) — success):**
+  - Fixed the exit-65 compile failure from run [47156217351](https://github.com/Brabal01/nova-maps-ios/actions/runs/47156217351): `photonLanguageCode()` is now `nonisolated private static` because `nonisolated buildRequestURL` called it synchronously from outside the `@MainActor` class. Safe: the body only reads Sendable `Locale.current`.
+  - Reviewed the other `nonisolated` declarations in V6.3 files (`NavigationCameraController.resolvedCameraHeading`, `RouteStyleSpec.color(fromHex:)`, `NavigationEventLog.Entry.==`, Core Location delegate shims) — no further isolation conflicts.
+  - Repaired invalid call sites in the new test suites (`RouteManeuver` missing `notice:`, `RouteLeg` waypoints passed as `Date`, `RouteAlternative(id:)`); no new features, no refactoring.
+  - Artifact: `NovaMaps-SideStore-Fast` (run artifacts of `47159886674`), still `UNVERIFIED — DEVICE TEST BUILD` with automated tests `NOT RUN`.
 - **Handover to Codex for V6.3.1 (Google Places Integration):**
   - Per owner decision, Google Places SDK/REST/API key/billing were deferred to **V6.3.1**.
   - `PlaceProviderKind.googlePlaces` (with `requiresLicenseIsolation == true`), `PlaceSelectionCoordinator`, and `PlaceSearchProvider` are ready for V6.3.1 to plug in official **Google Places UI Kit** (`GooglePlacesSwift` from `https://github.com/googlemaps/ios-places-sdk`) in compliance with EEA July 2025 terms — see [docs/GOOGLE_PLACES_INTEGRATION_POLICY.md](docs/GOOGLE_PLACES_INTEGRATION_POLICY.md) and [docs/GOOGLE_PLACES_SETUP.md](docs/GOOGLE_PLACES_SETUP.md).
