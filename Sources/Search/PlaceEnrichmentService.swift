@@ -102,6 +102,24 @@ enum PlaceEntityMatcher {
     }
 }
 
+/// V6.1 temporary safety gate for F-004 (false cross-business matching) and F-005 (automatic unconsented requests).
+/// Full entity matcher reconstruction and explicit opt-in enrichment are deferred to V6.4.
+enum PlaceEnrichmentPolicy {
+    static let isTemporarilySuspended = true
+
+    @MainActor
+    static func isAllowed(settings: MapSettings) -> Bool {
+        !isTemporarilySuspended && settings.externalPlaceEnrichmentEnabled
+    }
+}
+
+protocol EnrichmentNetworkClient: Sendable {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse)
+    func data(from url: URL) async throws -> (Data, URLResponse)
+}
+
+extension URLSession: EnrichmentNetworkClient {}
+
 @MainActor @Observable
 final class PlaceEnrichmentService {
     enum Status: Equatable {
@@ -115,27 +133,27 @@ final class PlaceEnrichmentService {
 
     @ObservationIgnored private static var sharedCache: [String: CacheEntry] = [:]
     @ObservationIgnored private static let cacheTTL: TimeInterval = 1_800
-    @ObservationIgnored private let session: URLSession
+    @ObservationIgnored private let network: any EnrichmentNetworkClient
     @ObservationIgnored private var task: Task<Void, Never>?
 
     private(set) var status: Status = .idle
     private(set) var details: EnrichedPlaceDetails?
 
-    init(session: URLSession? = nil) {
-        if let session {
-            self.session = session
+    init(network: (any EnrichmentNetworkClient)? = nil) {
+        if let network {
+            self.network = network
         } else {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 8
             config.timeoutIntervalForResource = 12
-            config.httpAdditionalHeaders = ["User-Agent": "NovaMaps-iOS/1.5.0 (OpenStreetMap/Wikimedia client)"]
-            self.session = URLSession(configuration: config)
+            config.httpAdditionalHeaders = ["User-Agent": "NovaMaps-iOS/1.5.1 (OpenStreetMap/Wikimedia client)"]
+            self.network = URLSession(configuration: config)
         }
     }
 
     func enrich(selection: MapSelection, settings: MapSettings, isOffline: Bool) {
         cancel()
-        guard !isOffline, settings.searchProvider != .appleMaps else {
+        guard PlaceEnrichmentPolicy.isAllowed(settings: settings), !isOffline else {
             status = .idle
             details = nil
             return
@@ -272,7 +290,7 @@ final class PlaceEnrichmentService {
         request.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query)".data(using: .utf8)
 
         OpenDataRequestTracker.shared.recordRequest(for: .openStreetMap)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await network.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
 
         let decoded = try JSONDecoder().decode(OverpassResponse.self, from: data)
@@ -336,7 +354,7 @@ final class PlaceEnrichmentService {
            let encoded = pageTitle.replacingOccurrences(of: " ", with: "_").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
            let url = URL(string: "https://\(lang).wikipedia.org/api/rest_v1/page/summary/\(encoded)") {
             OpenDataRequestTracker.shared.recordRequest(for: .wikidata)
-            if let (data, response) = try? await session.data(from: url),
+            if let (data, response) = try? await network.data(from: url),
                let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let text = json["extract"] as? String {
@@ -357,7 +375,7 @@ final class PlaceEnrichmentService {
     private func fetchWikidataEntity(id: String, preferredLang: String) async -> WikidataEntityInfo? {
         guard let url = URL(string: "https://www.wikidata.org/wiki/Special:EntityData/\(id).json") else { return nil }
         OpenDataRequestTracker.shared.recordRequest(for: .wikidata)
-        guard let (data, response) = try? await session.data(from: url),
+        guard let (data, response) = try? await network.data(from: url),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let entities = root["entities"] as? [String: Any],
@@ -403,7 +421,7 @@ final class PlaceEnrichmentService {
         guard let url = components.url else { return nil }
 
         OpenDataRequestTracker.shared.recordRequest(for: .wikimedia)
-        guard let (data, response) = try? await session.data(from: url),
+        guard let (data, response) = try? await network.data(from: url),
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let query = root["query"] as? [String: Any],

@@ -546,6 +546,17 @@ private struct DataProvidersSettingsView: View {
                 }
             }
 
+            Section("Place enrichment") {
+                LabeledContent("External place enrichment") {
+                    Text("Paused until V6.4")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(NovaPalette.warning)
+                }
+                Text("Automatic third-party enrichment (OpenStreetMap Overpass, Wikidata, Wikimedia Commons) is temporarily suspended in V6.1 to prevent misattributed business details and unconsented requests. Apple Maps and Photon search continue to work with native provider data.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Map basemap") {
                 LabeledContent("Active basemap", value: "Apple MapKit")
                 Text("Apple MapKit is used as the default basemap. No paid services or API keys are required.")

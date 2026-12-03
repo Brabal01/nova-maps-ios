@@ -141,6 +141,9 @@ final class MapSettings {
     var haptics: Bool { didSet { defaults.set(haptics, forKey: "map.haptics") } }
     var searchProvider: PlaceProviderPreference { didSet { defaults.set(searchProvider.rawValue, forKey: "search.provider") } }
     var poiProvider: POIProviderMode { didSet { defaults.set(poiProvider.rawValue, forKey: "search.poiMode") } }
+    /// Separate opt-in flag for third-party place detail enrichment (never inferred from `searchProvider`).
+    /// Temporarily suspended in V6.1 until V6.4 entity matching reconstruction.
+    var externalPlaceEnrichmentEnabled: Bool { didSet { defaults.set(externalPlaceEnrichmentEnabled, forKey: "search.externalEnrichment.enabled") } }
     var basemapProvider: BasemapProviderMode { didSet { defaults.set(basemapProvider.rawValue, forKey: "map.basemapProvider") } }
     var lowDataMode: Bool { didSet { defaults.set(lowDataMode, forKey: "data.lowDataMode") } }
     #if DEBUG
@@ -163,6 +166,7 @@ final class MapSettings {
         haptics = defaults.object(forKey: "map.haptics") as? Bool ?? true
         searchProvider = defaults.string(forKey: "search.provider").flatMap(PlaceProviderPreference.init(rawValue:)) ?? .automaticHybrid
         poiProvider = defaults.string(forKey: "search.poiMode").flatMap(POIProviderMode.init(rawValue:)) ?? .automaticHybrid
+        externalPlaceEnrichmentEnabled = defaults.object(forKey: "search.externalEnrichment.enabled") as? Bool ?? false
         basemapProvider = defaults.string(forKey: "map.basemapProvider").flatMap(BasemapProviderMode.init(rawValue:)) ?? .appleMapKit
         lowDataMode = defaults.object(forKey: "data.lowDataMode") as? Bool ?? false
         #if DEBUG
@@ -185,6 +189,7 @@ final class MapSettings {
         haptics = true
         searchProvider = .automaticHybrid
         poiProvider = .automaticHybrid
+        externalPlaceEnrichmentEnabled = false
         basemapProvider = .appleMapKit
         lowDataMode = false
         #if DEBUG
