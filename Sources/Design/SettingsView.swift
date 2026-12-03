@@ -496,15 +496,29 @@ private struct AdvancedRoutingSettingsView: View {
 @MainActor
 private struct TrafficSettingsView: View {
     @Bindable var settings: MapSettings
+    @State private var tomtomEnabled: Bool = TrafficAPIKeyStore.isTomTomEnabled()
+    @State private var tomtomKeyInput: String = TrafficAPIKeyStore.loadTomTomKey() ?? ""
+    @State private var keySavedNotice = false
+
+    private var activeProviderSummary: LocalizedStringKey {
+        if tomtomEnabled {
+            return "TomTom Traffic (User Key) + Open Regional Feeds"
+        }
+        if settings.appleNativeTrafficFallback {
+            return "Apple Native Corridor Fallback + Open Regional Feeds"
+        }
+        return "Open Regional Feeds only (no global segment feed)"
+    }
 
     var body: some View {
         Form {
             Section("Active and planned route") {
                 Toggle("Integrate traffic into active route", isOn: $settings.integrateTrafficIntoRoute)
+                Toggle("Apple Native Traffic fallback", isOn: $settings.appleNativeTrafficFallback)
+                    .accessibilityIdentifier("appleTrafficFallbackToggle")
                 Toggle("Show traffic incidents", isOn: $settings.showTrafficIncidents)
                 Toggle("Show traffic delays", isOn: $settings.showTrafficDelays)
-                Toggle("Auto-show driving traffic", isOn: $settings.autoTrafficInDriving)
-                Text("Traffic on your planned and active route stays enabled independently of the surrounding-roads traffic switch. When a provider does not supply per-segment data, Nova Maps uses Apple MapKit’s native traffic layer inside a clear blue route corridor without inventing congestion.")
+                Text("Structured per-segment traffic colors the full route width independently of surrounding roads. When structured data is unavailable, Apple Native Traffic fallback opens a transparent corridor so native MapKit traffic shows through (MapKit also shows traffic on surrounding roads in this mode). You can turn this fallback off at any time.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -512,6 +526,72 @@ private struct TrafficSettingsView: View {
             Section("Surrounding roads") {
                 Toggle("Surrounding roads traffic", isOn: $settings.traffic)
                 Text("Controls traffic visibility on roads outside your active route.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Segment data status") {
+                LabeledContent("Active provider") {
+                    Text(activeProviderSummary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                LabeledContent("Structured segment data") {
+                    Text(LocalizedStringKey(tomtomEnabled ? "Configured (global)" : "Regional open data only"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(tomtomEnabled ? NovaPalette.positive : NovaPalette.warning)
+                }
+                Text("Apple MapKit does not expose public per-segment traffic arrays. Open keyless feeds (such as German Autobahn GmbH) cover supported motorways only. Nova Maps never invents congestion segments.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section("Optional TomTom API key") {
+                Toggle("Enable TomTom live traffic", isOn: $tomtomEnabled)
+                    .onChange(of: tomtomEnabled) { _, newValue in
+                        if newValue && tomtomKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            tomtomEnabled = false
+                            return
+                        }
+                        if newValue {
+                            _ = TrafficAPIKeyStore.saveTomTomKey(tomtomKeyInput)
+                        }
+                        TrafficAPIKeyStore.setTomTomEnabled(newValue)
+                        Task { await GlobalTrafficCoordinator.shared.invalidateAll() }
+                    }
+                SecureField("TomTom Developer API key", text: $tomtomKeyInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                HStack {
+                    Button("Save key") {
+                        let saved = TrafficAPIKeyStore.saveTomTomKey(tomtomKeyInput)
+                        keySavedNotice = saved
+                        if saved {
+                            tomtomEnabled = true
+                            TrafficAPIKeyStore.setTomTomEnabled(true)
+                            Task { await GlobalTrafficCoordinator.shared.invalidateAll() }
+                        }
+                    }
+                    .disabled(tomtomKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Spacer()
+                    if TrafficAPIKeyStore.loadTomTomKey() != nil {
+                        Button("Remove key", role: .destructive) {
+                            TrafficAPIKeyStore.deleteTomTomKey()
+                            TrafficAPIKeyStore.setTomTomEnabled(false)
+                            tomtomKeyInput = ""
+                            tomtomEnabled = false
+                            keySavedNotice = false
+                            Task { await GlobalTrafficCoordinator.shared.invalidateAll() }
+                        }
+                    }
+                }
+                if keySavedNotice {
+                    Text("API key stored securely in Keychain.")
+                        .font(.caption)
+                        .foregroundStyle(NovaPalette.positive)
+                }
+                Text("Optional and disabled by default. Stored locally in iOS Keychain. Requires your own TomTom Developer key (© TomTom attribution).")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

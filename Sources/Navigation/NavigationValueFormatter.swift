@@ -37,7 +37,7 @@ enum NavigationValueFormatter {
         calendar.locale = locale
         formatter.calendar = calendar
         formatter.allowedUnits = [.hour, .minute]
-        formatter.unitsStyle = .abbreviated
+        formatter.unitsStyle = .short
         return formatter.string(from: rounded) ?? unavailable
     }
 

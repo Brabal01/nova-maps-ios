@@ -289,6 +289,14 @@ struct RoutePreviewContents: View {
 
     @ViewBuilder
     private func warnings(_ route: RouteAlternative) -> some View {
+        if !route.providerMetadata.unhonoredPreferences.isEmpty {
+            NovaNotice(
+                title: "Fallback routing could not apply all avoidance preferences (highways/tolls).",
+                icon: "exclamationmark.triangle.fill",
+                tone: .warning
+            )
+            .accessibilityIdentifier("routeFallbackPreferenceWarning")
+        }
         if session.draft.preferences.avoidHighways && route.highways == .present {
             NovaNotice(title: "This route still uses highways.", icon: "exclamationmark.triangle", tone: .warning)
         }

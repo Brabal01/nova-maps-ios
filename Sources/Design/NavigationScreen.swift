@@ -190,6 +190,14 @@ struct NavigationScreen: View {
            session.roadOptions.cameraEnabled(camera.kind) {
             content.markers.append(.init(point: camera.point, title: camera.kind.title, kind: .roadCamera))
         }
+        // V6.2 Milestone 10: Road objects (traffic signals, railway crossings, STOP signs) are shown
+        // strictly during active driving navigation and Free Drive (never during route planning).
+        if session.mode == .driving, let roadObjects = session.road.details?.roadObjects {
+            for obj in roadObjects {
+                content.markers.append(.init(point: obj.point, title: obj.kind.title,
+                                             kind: .roadObject(obj.kind, passed: obj.isPassed)))
+            }
+        }
         if session.roadOptions.showRoadName,
            session.validInstructions,
            let current = session.progress?.current,

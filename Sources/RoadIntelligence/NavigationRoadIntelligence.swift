@@ -18,6 +18,7 @@ struct RoadDrivingInfo: Equatable {
     let camera: SpeedCameraEncounter?
     let average: AverageSpeedZoneTracker.Reading?
     let lanes: LaneGuidance?
+    let roadObjects: [RoadObject]
 }
 
 @MainActor @Observable
@@ -112,11 +113,18 @@ final class NavigationRoadIntelligence {
                 drivingSide: drivingSide
             )
             : nil
+        let roadObjects = RoadObjectsEngine.extractAhead(
+            in: graph,
+            match: match,
+            includeSignals: options.showTrafficSignals,
+            includeStops: options.showStopSigns,
+            includeCrossings: options.showRailwayCrossings
+        )
         details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), roadRef: roadRef,
                                   structure: way.structure(),
                                   limit: limit, upcoming: upcoming, toll: toll(on: way, direction: match.direction),
                                   overspeed: alerts.overspeed, camera: enforcement.camera, average: enforcement.average,
-                                  lanes: osmLanes)
+                                  lanes: osmLanes, roadObjects: roadObjects)
         if alert { return .overspeed }
         return enforcement.alert.map(Alert.camera)
     }

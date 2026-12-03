@@ -164,13 +164,17 @@ final class RouteFlow {
             content.paths.append(.init(id: partialID, geometry: session.partialLegs.map(\.option.geometry), style: .partial))
         }
 
-        // Emit interactive ETA callout bubbles along each calculated alternative route.
+        // Emit interactive ETA callout bubbles placed on the unique divergent section of each alternative (audit F-022).
         if let selected = session.selected {
-            let fractions: [Double] = [0.50, 0.36, 0.64, 0.28, 0.72]
             let fastestDuration = session.alternatives.map(\.duration).min() ?? selected.duration
-            for (index, alt) in session.alternatives.enumerated() {
-                let allPoints = alt.legs.flatMap(\.option.geometry)
-                guard let anchor = Self.samplePoint(along: allPoints, fraction: fractions[index % fractions.count]) else { continue }
+            let routePolylines: [UUID: [GeoPoint]] = Dictionary(
+                uniqueKeysWithValues: session.alternatives.map { ($0.id, $0.legs.flatMap(\.option.geometry)) }
+            )
+            for alt in session.alternatives {
+                let allPoints = routePolylines[alt.id] ?? []
+                let others = session.alternatives.filter { $0.id != alt.id }.compactMap { routePolylines[$0.id] }
+                let rankedAnchors = ETABubbleLayout.rankedUniqueAnchors(for: allPoints, against: others)
+                guard let anchor = rankedAnchors.first else { continue }
                 let durationText = RouteText.duration(alt.duration, locale: .current)
                 let isSelected = alt.id == selected.id
                 let delayText = showDelays ? trafficByRoute[alt.id]?.formattedDelay : nil

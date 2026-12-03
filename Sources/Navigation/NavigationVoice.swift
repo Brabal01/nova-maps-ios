@@ -4,15 +4,32 @@ import OSLog
 
 @MainActor
 final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    enum SpeechPriority: Int, Comparable, Sendable {
+        case normal = 0
+        case immediate = 1
+        case critical = 2
+
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
     struct VoiceChoice: Sendable {
         let identifier: String
         let name: String
+    }
+
+    private struct QueuedSpeech {
+        let text: String
+        let settings: NavigationSettings.Values
+        let priority: SpeechPriority
+        let enqueuedAt: Date
     }
 
     private let synthesizer = AVSpeechSynthesizer()
     private let audio = AVAudioSession.sharedInstance()
     private var interruption: (any NSObjectProtocol)?
     private var current: AVSpeechUtterance?
+    private var currentPriority: SpeechPriority = .normal
+    private var queued: QueuedSpeech?
     private var player: AVAudioPlayer?
     private var speechAfterTone: (String, NavigationSettings.Values)?
     private var activeAudio = false
@@ -52,11 +69,24 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         return (choice.code ?? appLanguage).split(separator: "-").first.map(String.init) ?? "en"
     }
 
-    func speak(_ text: String, settings: NavigationSettings.Values, paused: Bool) {
+    func speak(_ text: String, settings: NavigationSettings.Values, paused: Bool, priority: SpeechPriority = .normal) {
         guard settings.voice != .muted, !paused, !interrupted, !text.isEmpty else { return }
+        // Audit F-013: Do not abruptly cut off an active utterance for equal/lower priority prompts;
+        // queue the latest prompt cleanly and play it immediately after the current utterance finishes.
+        if current != nil && priority <= currentPriority {
+            queued = QueuedSpeech(text: text, settings: settings, priority: priority, enqueuedAt: Date())
+            return
+        }
+        queued = nil
         if let current { retire(current, deactivate: false) }
         stopTone()
-        speak(text, settings: settings)
+        currentPriority = priority
+        speakNow(text, settings: settings)
+    }
+
+    /// Exposed for unit testing priority queue decisions without requiring AVAudioSession hardware.
+    static func shouldInterrupt(current: SpeechPriority, incoming: SpeechPriority) -> Bool {
+        incoming > current
     }
 
     func roadAlert(_ message: String, settings: NavigationSettings.Values, tone: Bool, spoken: Bool) {
@@ -75,10 +105,10 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 releaseAudio()
             }
         }
-        if spoken { speak(message, settings: settings) }
+        if spoken { speakNow(message, settings: settings) }
     }
 
-    private func speak(_ text: String, settings: NavigationSettings.Values) {
+    private func speakNow(_ text: String, settings: NavigationSettings.Values) {
         let utterance = AVSpeechUtterance(string: text)
         let preferred = settings.voiceIdentifier.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: settings.voiceIdentifier)
         if let preferred, preferred.language.hasPrefix(Self.languagePrefix(settings.language)) {
@@ -98,6 +128,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     }
 
     func stop() {
+        queued = nil
         stopTone()
         if let current { retire(current, deactivate: true) } else { releaseAudio() }
     }
@@ -131,7 +162,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             let speech = self.speechAfterTone
             self.stopTone()
             if let (message, settings) = speech, !self.interrupted {
-                self.speak(message, settings: settings)
+                self.speakNow(message, settings: settings)
             } else {
                 self.releaseAudio()
             }
@@ -156,7 +187,15 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         Task { @MainActor [weak self] in
             guard let self, let current = self.current, ObjectIdentifier(current) == identity else { return }
             self.current = nil
-            self.releaseAudio()
+            self.currentPriority = .normal
+            if let next = self.queued, !self.interrupted, Date().timeIntervalSince(next.enqueuedAt) <= 8.0 {
+                self.queued = nil
+                self.currentPriority = next.priority
+                self.speakNow(next.text, settings: next.settings)
+            } else {
+                self.queued = nil
+                self.releaseAudio()
+            }
         }
     }
 }

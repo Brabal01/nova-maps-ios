@@ -150,11 +150,25 @@ enum RouteDataQuality: String, Codable, Equatable, Sendable {
     case structured, textInferred, transitLive, transitScheduled, fixture
 }
 
+enum TollSystemKind: String, Codable, Equatable, Hashable, Sendable {
+    case electronicVignette
+    case physicalVignette
+    case tollBooth
+    case electronicToll
+    case urbanCongestionCharge
+    case tollBridge
+    case tollTunnel
+    case regionalRestriction
+    case unknown
+}
+
 struct RouteProviderMetadata: Equatable, Sendable {
     let provider: RoutingProviderKind
     let fallbackFrom: RoutingProviderKind?
     let dataQuality: RouteDataQuality
     let attribution: String
+    var unhonoredPreferences: [String] = []
+    var tollSystems: [TollSystemKind] = []
 
     static let apple = Self(provider: .apple, fallbackFrom: nil, dataQuality: .textInferred, attribution: RoutingProviderKind.apple.attribution)
     static let fixture = Self(provider: .apple, fallbackFrom: nil, dataQuality: .fixture, attribution: "Test Fixture")

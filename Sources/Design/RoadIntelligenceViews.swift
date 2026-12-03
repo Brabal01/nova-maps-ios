@@ -173,6 +173,10 @@ struct RoadIntelligenceSettingsView: View {
             }
             Section("Current road") {
                 Toggle("Show road name or number", isOn: $settings.road.showRoadName)
+                Toggle("Advanced lane guidance", isOn: $settings.road.showLaneGuidance)
+                Toggle("Show traffic signals", isOn: $settings.road.showTrafficSignals)
+                Toggle("Show stop signs", isOn: $settings.road.showStopSigns)
+                Toggle("Show railway crossings", isOn: $settings.road.showRailwayCrossings)
                 Toggle("Show tunnels and bridges", isOn: $settings.road.showStructures)
                 Toggle("Show toll roads", isOn: $settings.road.showToll)
                 Toggle("Show mapped camera markers", isOn: $settings.road.showCameraMarkers)

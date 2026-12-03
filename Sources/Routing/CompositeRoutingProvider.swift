@@ -39,12 +39,14 @@ final class CompositeRoutingProvider: RoutingProvider {
                 let normalized = rawOptions.compactMap { option -> LegOption? in
                     let validated = RouteValidator.normalize(option, start: request.start, end: request.end, rejectStraightLine: true)
                     guard var clean = validated.option else { return nil }
-                    if index > 0 {
+                    let unhonored = Self.unhonoredPreferences(for: kind, mode: request.mode, preferences: request.preferences)
+                    if index > 0 || !unhonored.isEmpty {
                         clean.providerMetadata = RouteProviderMetadata(
                             provider: kind,
-                            fallbackFrom: primaryKind,
+                            fallbackFrom: index > 0 ? primaryKind : clean.providerMetadata.fallbackFrom,
                             dataQuality: clean.providerMetadata.dataQuality,
-                            attribution: kind.attribution
+                            attribution: kind.attribution,
+                            unhonoredPreferences: unhonored
                         )
                     }
                     return clean
@@ -100,6 +102,19 @@ final class CompositeRoutingProvider: RoutingProvider {
         case .transitous:
             return [.apple, .valhalla, .osrm]
         }
+    }
+
+    static func unhonoredPreferences(for kind: RoutingProviderKind, mode: RouteMode, preferences: RoutePreferences) -> [String] {
+        guard mode == .driving else { return [] }
+        // OSRM public demo API does not support avoid_highways / avoid_tolls / avoid_ferries exclusions.
+        if kind == .osrm {
+            var lost: [String] = []
+            if preferences.avoidHighways { lost.append("highways") }
+            if preferences.avoidTolls { lost.append("tolls") }
+            if preferences.avoidFerries { lost.append("ferries") }
+            return lost
+        }
+        return []
     }
 
     private func provider(for kind: RoutingProviderKind) -> any RoutingProvider {

@@ -8,6 +8,7 @@ struct RouteMapMarker: Equatable {
         case routeBubble(routeID: UUID, duration: String, subtitle: String?, isSelected: Bool)
         case trafficIncident(severity: TrafficSeverity, delayText: String?)
         case maneuverStreetLabel(name: String, roadRef: String?)
+        case roadObject(RoadObject.Kind, passed: Bool)
     }
 
     let point: GeoPoint
@@ -596,6 +597,16 @@ final class RouteOverlayManager {
             labelView.accessibilityIdentifier = "maneuverStreetMapLabel"
             return labelView
         }
+        if case let .roadObject(kind, passed) = annotation.descriptor.kind {
+            let reuse = "NovaRoadObject"
+            let objView = map.dequeueReusableAnnotationView(withIdentifier: reuse) as? RoadObjectAnnotationView
+                ?? RoadObjectAnnotationView(annotation: annotation, reuseIdentifier: reuse)
+            objView.annotation = annotation
+            objView.configure(kind: kind, passed: passed)
+            objView.accessibilityLabel = kind.title
+            objView.accessibilityIdentifier = "roadObjectMarker"
+            return objView
+        }
         let reuse = "NovaRoutePin"
         let marker = map.dequeueReusableAnnotationView(withIdentifier: reuse) as? MKMarkerAnnotationView
             ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: reuse)
@@ -636,7 +647,7 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: severity.symbolName)
             marker.displayPriority = .required
             marker.titleVisibility = delayText != nil ? .visible : .adaptive
-        case .routeBubble, .maneuverStreetLabel:
+        case .routeBubble, .maneuverStreetLabel, .roadObject:
             break
         }
         marker.accessibilityLabel = annotation.title
@@ -739,7 +750,7 @@ final class RouteBubbleAnnotationView: MKAnnotationView {
     private func setup() {
         canShowCallout = false
         displayPriority = .required
-        collisionMode = .none
+        collisionMode = .rectangle
         isAccessibilityElement = true
         accessibilityTraits = .button
 
@@ -795,6 +806,7 @@ final class RouteBubbleAnnotationView: MKAnnotationView {
         let fitted = systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
         bounds = CGRect(origin: .zero, size: fitted)
         centerOffset = CGPoint(x: 0, y: -fitted.height / 2)
+        displayPriority = selected ? .required : .defaultHigh
         zPriority = selected ? .max : .defaultUnselected
     }
 
@@ -930,5 +942,65 @@ final class StreetLabelAnnotationView: MKAnnotationView {
         pill.layer.borderWidth = 1.0
         pill.layer.borderColor = (dark ? UIColor.white.withAlphaComponent(0.18) : UIColor.black.withAlphaComponent(0.12)).cgColor
         nameLabel.textColor = .label
+    }
+}
+
+/// Compact map annotation for verified road objects (traffic signals, railway crossings, STOP signs).
+/// Traffic signal icon represents physical existence only — never live signal phase.
+@MainActor
+final class RoadObjectAnnotationView: MKAnnotationView {
+    private let badge = UIView()
+    private let iconView = UIImageView()
+
+    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        setup()
+    }
+
+    @available(*, unavailable)
+    required init?(coder aDecoder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setup() {
+        canShowCallout = false
+        displayPriority = .defaultHigh
+        collisionMode = .circle
+        isAccessibilityElement = true
+
+        frame = CGRect(x: 0, y: 0, width: 26, height: 26)
+        badge.frame = bounds
+        badge.layer.cornerRadius = 13
+        badge.layer.borderWidth = 1.5
+        badge.layer.borderColor = UIColor.white.cgColor
+        badge.layer.shadowColor = UIColor.black.cgColor
+        badge.layer.shadowOpacity = 0.25
+        badge.layer.shadowRadius = 4
+        badge.layer.shadowOffset = CGSize(width: 0, height: 1.5)
+
+        iconView.frame = CGRect(x: 5, y: 5, width: 16, height: 16)
+        iconView.contentMode = .scaleAspectFit
+        iconView.tintColor = .white
+
+        badge.addSubview(iconView)
+        addSubview(badge)
+    }
+
+    func configure(kind: RoadObject.Kind, passed: Bool) {
+        switch kind {
+        case .trafficSignal:
+            badge.backgroundColor = UIColor(red: 0.16, green: 0.17, blue: 0.20, alpha: 0.94)
+            iconView.image = UIImage(systemName: "light.beacon.max.fill") ?? UIImage(systemName: "circle.grid.3x3.fill")
+            iconView.tintColor = UIColor(red: 1.0, green: 0.78, blue: 0.16, alpha: 1.0)
+        case .railwayCrossing:
+            badge.backgroundColor = UIColor(red: 0.86, green: 0.16, blue: 0.18, alpha: 0.96)
+            iconView.image = UIImage(systemName: "tram.fill")
+            iconView.tintColor = .white
+        case .stopSign:
+            badge.backgroundColor = UIColor(red: 0.85, green: 0.11, blue: 0.14, alpha: 0.96)
+            iconView.image = UIImage(systemName: "octagon.fill")
+            iconView.tintColor = .white
+        }
+        alpha = passed ? 0.38 : 1.0
     }
 }
