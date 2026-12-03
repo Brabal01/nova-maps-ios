@@ -277,19 +277,20 @@ enum ManeuverResolver {
     /// Detects a roundabout maneuver from the localized instruction without turning ordinary
     /// turns into roundabouts (for example a street actually named "U Kruhového objezdu").
     static func isRoundaboutInstruction(_ text: String) -> Bool {
-        if matches(text, roundaboutInstruction) { return true }
+        let folded = normalized(text)
+        if matches(folded, roundaboutInstruction) { return true }
 
         // Explicit roundabout verb forms that do not start the sentence, e.g.
         // "Použijte druhý výjezd na kruhovém objezdu" or "Go around the roundabout and take exit 2".
-        if matches(text, #"^(?:pouzijte|vezmete|vyjedte|sjedte|vjedte|projedte|take|use|enter|keep).{0,90}\#(roundaboutTerm)"#) {
+        if matches(folded, #"^(?:pouzijte|vezmete|vyjedte|sjedte|vjedte|projedte|take|use|enter|keep).{0,90}\#(roundaboutTerm)"#) {
             return true
         }
-        if matches(text, #"(?:go|drive|continue|walk|turn) (?:around|through|onto|into) (?:the |a )?\#(roundaboutTerm)"#) {
+        if matches(folded, #"(?:go|drive|continue|walk|turn) (?:around|through|onto|into) (?:the |a )?\#(roundaboutTerm)"#) {
             return true
         }
         // An explicit exit ordinal next to roundabout terminology is strong enough even when the
         // provider uses a sentence opening we do not enumerate.
-        if matches(text, #"(?:\#(roundaboutTerm)).{0,60}(?:\#(roundaboutExitWord))|(?:\#(roundaboutExitWord)).{0,60}(?:\#(roundaboutTerm))"#) {
+        if matches(folded, #"(?:\#(roundaboutTerm)).{0,60}(?:\#(roundaboutExitWord))|(?:\#(roundaboutExitWord)).{0,60}(?:\#(roundaboutTerm))"#) {
             return true
         }
         return false
@@ -298,21 +299,22 @@ enum ManeuverResolver {
     /// Extracts an exit ordinal from a localized roundabout instruction.
     /// Numeric road references are rejected: "Silnice 55" / "Route 55 exit" never becomes exit 55.
     static func exitNumber(_ text: String) -> Int? {
+        let folded = normalized(text)
         // 1. A number immediately followed by an exit word. Ordinal suffixes and a decimal point
         //    are accepted; plain numbers require an explicit "take/use" cue so a road reference
         //    before the word "exit" cannot be mistaken for an ordinal.
         let numberBeforeExit = #"(?<![\p{L}\d.,])([1-9]|1[0-2])(st|nd|rd|th|e|er|a|o|\.|º|ª)?\s+\#(roundaboutExitWord)\b"#
         if let regex = try? NSRegularExpression(pattern: numberBeforeExit, options: [.caseInsensitive]) {
-            let range = NSRange(text.startIndex..., in: text)
-            for match in regex.matches(in: text, range: range) {
-                let suffix = Range(match.range(at: 2), in: text).map { String(text[$0]) } ?? ""
-                let prefix = String(text[text.startIndex..<Range(match.range, in: text)!.lowerBound])
+            let range = NSRange(folded.startIndex..., in: folded)
+            for match in regex.matches(in: folded, range: range) {
+                let suffix = Range(match.range(at: 2), in: folded).map { String(folded[$0]) } ?? ""
+                let prefix = String(folded[folded.startIndex..<Range(match.range, in: folded)!.lowerBound])
                     .suffix(28)
                     .lowercased()
                 let hasTakeCue = ["take", "use", "using", "pouzijte", "vezmete", "vyjedte", "sjedte", "vjedte"]
                     .contains { prefix.contains($0) }
                 if !suffix.isEmpty || hasTakeCue,
-                   let value = Range(match.range(at: 1), in: text).flatMap({ Int(text[$0]) }) {
+                   let value = Range(match.range(at: 1), in: folded).flatMap({ Int(folded[$0]) }) {
                     return value
                 }
             }
@@ -321,9 +323,9 @@ enum ManeuverResolver {
         // 2. "Exit 3", "exit number 3", "výjezd 3".
         let exitBeforeNumber = #"\b\#(roundaboutExitWord)\s+(?:(?:number|no|cislo|numero|nummer)\s*)?([1-9]|1[0-2])(?!(?:\d|[.,]\d))\b"#
         if let regex = try? NSRegularExpression(pattern: exitBeforeNumber, options: [.caseInsensitive]),
-           let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-           let range = Range(match.range(at: 1), in: text),
-           let value = Int(text[range]) {
+           let match = regex.firstMatch(in: folded, range: NSRange(folded.startIndex..., in: folded)),
+           let range = Range(match.range(at: 1), in: folded),
+           let value = Int(folded[range]) {
             return value
         }
 
@@ -341,7 +343,7 @@ enum ManeuverResolver {
             "twelfth|dvanact(?:y|ym|eho)|zwolfte[nr]?"
         ]
         return ordinals.firstIndex {
-            matches(text, "\\b(?:\($0))\\s+\#(roundaboutExitWord)\\b")
+            matches(folded, "\\b(?:\($0))\\s+\(roundaboutExitWord)\\b")
         }.map { $0 + 1 }
     }
 }

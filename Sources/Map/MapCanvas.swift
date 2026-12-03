@@ -184,8 +184,10 @@ struct MapCanvas: UIViewRepresentable {
                 Task { @MainActor in onSearchMarkerCount(markerCount) }
             }
         }
+        // Saved locations stay available in browse and search. Route planning/navigation owns the
+        // map surface and keeps its own route-specific annotations.
         coordinator.savedMarkers.update(on: map, pins: savedPins, collections: savedCollections,
-                                        visible: !navigationActive && !planningRoute && searchPlaces.isEmpty)
+                                        visible: !navigationActive && !planningRoute)
         coordinator.updateSelection(on: map, selection: navigationActive || planningRoute || searchSelection ? nil : engine.selection,
                                     origin: navigationActive ? nil : engine.measurementOrigin)
         coordinator.routeOverlays.update(on: map, content: routeContent, mapStyle: settings.style,
