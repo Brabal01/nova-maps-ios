@@ -1,6 +1,26 @@
+import Foundation
 import MapKit
 import Observation
 import OSLog
+
+/// Anonymized Search Engine 3.0 telemetry snapshot (zero raw queries, zero addresses, zero exact GPS).
+struct SearchDiagnosticsSnapshot: Equatable, Encodable, Sendable {
+    var intent: SearchIntentKind? = nil
+    var returnedProviders: [String] = []
+    var rawResultCount: Int = 0
+    var uniqueResultCount: Int = 0
+    var locallyRelevantCount: Int = 0
+    var cameraTargetCount: Int = 0
+    var visibleMarkerCount: Int = 0
+    var filteredOutlierCount: Int = 0
+    var cameraStrategy: SearchCameraStrategy = .keepCurrent
+    var zoomReason: String = "idle"
+    var requestState: String = "idle"
+    var activeFallback: String? = nil
+    var processingDurationMs: Int? = nil
+    var cacheHit: Bool = false
+    var cacheEntryCount: Int = 0
+}
 
 @MainActor @Observable
 final class SearchEngine {
@@ -11,6 +31,18 @@ final class SearchEngine {
     struct ResultBatch {
         let id = UUID()
         let places: [PlaceResult]
+        let parsed: ParsedSearchQuery?
+        let partition: SearchSpatialPartition?
+        let cameraDecision: SearchCameraDecision?
+        let inVisibleAreaSearch: Bool
+    }
+
+    private struct CacheEntry {
+        let rawCount: Int
+        let places: [PlaceResult]
+        let fallback: String?
+        let storedAt: Date
+        var lastAccessed: Date
     }
 
     @ObservationIgnored let provider: any PlaceSearchProvider
@@ -20,18 +52,25 @@ final class SearchEngine {
     @ObservationIgnored private var lastQuery: SearchQuery?
     @ObservationIgnored private var lastScope = false
     @ObservationIgnored private var lastTextSignature: (text: String, lat: Double, lon: Double, scoped: Bool)?
+    @ObservationIgnored private var queryCache: [String: CacheEntry] = [:]
+    @ObservationIgnored private static let cacheTTL: TimeInterval = 180
+    @ObservationIgnored private static let maxCacheEntries = 40
 
     var query = ""
     var inVisibleRegion = false
     private(set) var suggestions: [PlaceSuggestion] = []
     private(set) var state: State = .idle
     private(set) var batch: ResultBatch?
+    private(set) var diagnostics = SearchDiagnosticsSnapshot()
 
     init(provider: any PlaceSearchProvider) {
         self.provider = provider
     }
 
     var places: [PlaceResult] { batch?.places ?? [] }
+    var partition: SearchSpatialPartition? { batch?.partition }
+    var lastCameraDecision: SearchCameraDecision? { batch?.cameraDecision }
+    var lastScopedSearch: Bool { lastScope }
 
     var canSearchArea: Bool {
         guard batch != nil, let lastQuery else { return false }
@@ -41,12 +80,34 @@ final class SearchEngine {
         }
     }
 
+    func updateVisibleMarkerCount(_ count: Int) {
+        let safe = max(0, count)
+        if diagnostics.visibleMarkerCount != safe {
+            diagnostics.visibleMarkerCount = safe
+        }
+    }
+
+    func providerPreferenceChanged() {
+        queryCache.removeAll()
+        diagnostics.cacheEntryCount = 0
+        if case .loading = state {
+            resetWork()
+            state = places.isEmpty ? .idle : .results(places)
+            diagnostics.requestState = places.isEmpty ? "idle" : "results"
+        } else {
+            suggestionTask?.cancel()
+            suggestionTask = nil
+            provider.cancelSuggestions()
+        }
+    }
+
     func queryChanged(region: MKCoordinateRegion) {
         resetWork()
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         batch = nil
         lastQuery = nil
         state = text.isEmpty ? .idle : .typing
+        diagnostics.requestState = text.isEmpty ? "idle" : "typing"
         guard text.count >= 2, GeoPoint.parse(text) == nil else { return }
         let id = requestID
         let restrictToRegion = inVisibleRegion
@@ -57,12 +118,19 @@ final class SearchEngine {
                 guard let self, self.requestID == id else { return }
                 self.suggestions = suggestions
                 self.state = suggestions.isEmpty ? .typing : .suggesting
+                self.diagnostics.requestState = suggestions.isEmpty ? "typing" : "suggesting"
             }
         }
     }
 
-    func run(_ query: SearchQuery, region: MKCoordinateRegion, inArea: Bool = false,
-             retainingResults: Bool = false) {
+    func run(
+        _ query: SearchQuery,
+        region: MKCoordinateRegion,
+        userLocation: GeoPoint? = nil,
+        inArea: Bool = false,
+        retainingResults: Bool = false,
+        bypassCache: Bool = false
+    ) {
         let restrictToRegion = inArea || inVisibleRegion
         if case let .text(rawText) = query {
             let normalized = rawText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -81,26 +149,83 @@ final class SearchEngine {
         resetWork()
         if !retainingResults { batch = nil }
         lastQuery = query
-        state = .loading
-        let id = requestID
         lastScope = restrictToRegion
+        state = .loading
+        diagnostics.requestState = "loading"
+
+        let initialParsed = SearchIntentParser.parse(query, inVisibleRegion: restrictToRegion)
+        let cacheKey = Self.makeCacheKey(query: query, region: region, inVisibleRegion: restrictToRegion)
+        let now = Date()
+        if !bypassCache, var cached = queryCache[cacheKey], now.timeIntervalSince(cached.storedAt) < Self.cacheTTL {
+            cached.lastAccessed = now
+            queryCache[cacheKey] = cached
+            finalizeBatch(
+                rawCount: cached.rawCount,
+                uniquePlaces: cached.places,
+                initialParsed: initialParsed,
+                region: region,
+                userLocation: userLocation,
+                inArea: restrictToRegion,
+                fallback: cached.fallback,
+                durationMs: 0,
+                cacheHit: true
+            )
+            return
+        }
+
+        let id = requestID
+        let clock = ContinuousClock()
+        let start = clock.now
         searchTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
             do {
-                let places = try await self.provider.results(for: query, region: region, inVisibleRegion: restrictToRegion)
+                let rawPlaces = try await self.provider.results(for: query, region: region, inVisibleRegion: restrictToRegion)
                 guard !Task.isCancelled, self.requestID == id else { return }
-                let unique = PlaceResult.unique(places)
-                self.batch = ResultBatch(places: unique)
-                self.state = unique.isEmpty ? .empty : .results(unique)
+                let unique = PlaceResult.unique(rawPlaces)
+                let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: userLocation)
+                    ?? GeoPoint(coordinate: region.center)
+                let refined = SearchIntentParser.refine(initialParsed, with: unique, contextCenter: contextCenter)
+                let ranked: [PlaceResult]
+                if let contextCenter {
+                    ranked = PlaceResult.ranked(unique, parsedQuery: refined, contextCenter: contextCenter)
+                } else {
+                    ranked = unique
+                }
+                let elapsed = start.duration(to: clock.now)
+                let durationMs = max(0, Int(elapsed.components.seconds * 1_000 + elapsed.components.attoseconds / 1_000_000_000_000_000))
+                let fallback = (self.provider as? HybridPlaceSearchProvider)?.lastFallbackUsed
+                self.storeInCache(key: cacheKey, rawCount: rawPlaces.count, places: ranked, fallback: fallback)
+                self.finalizeBatch(
+                    rawCount: rawPlaces.count,
+                    uniquePlaces: ranked,
+                    initialParsed: refined,
+                    region: region,
+                    userLocation: userLocation,
+                    inArea: restrictToRegion,
+                    fallback: fallback,
+                    durationMs: durationMs,
+                    cacheHit: false
+                )
             } catch {
                 guard !Task.isCancelled, self.requestID == id else { return }
                 let failure = error as NSError
                 if failure.domain == MKError.errorDomain, failure.code == MKError.Code.placemarkNotFound.rawValue {
-                    self.batch = ResultBatch(places: [])
-                    self.state = .empty
+                    self.finalizeBatch(
+                        rawCount: 0,
+                        uniquePlaces: [],
+                        initialParsed: initialParsed,
+                        region: region,
+                        userLocation: userLocation,
+                        inArea: restrictToRegion,
+                        fallback: nil,
+                        durationMs: nil,
+                        cacheHit: false
+                    )
                 } else {
                     Diagnostics.search.error("Place search failed, error code \(failure.code, privacy: .public)")
                     self.state = .failed
+                    self.diagnostics.requestState = "failed"
+                    self.diagnostics.intent = initialParsed.intent
                 }
             }
         }
@@ -110,23 +235,150 @@ final class SearchEngine {
         query = ""
         lastQuery = nil
         lastTextSignature = nil
+        lastScope = false
         resetWork()
         batch = nil
         state = .idle
+        diagnostics = SearchDiagnosticsSnapshot(cacheEntryCount: queryCache.count)
     }
 
-    func repeatLast(region: MKCoordinateRegion, inArea: Bool = false) {
+    func repeatLast(region: MKCoordinateRegion, userLocation: GeoPoint? = nil, inArea: Bool = false) {
         guard let lastQuery else { return }
-        run(lastQuery, region: region, inArea: inArea || lastScope, retainingResults: true)
+        run(lastQuery, region: region, userLocation: userLocation,
+            inArea: inArea || lastScope, retainingResults: true, bypassCache: true)
     }
 
-    func installResolvedBatch(_ places: [PlaceResult], queryText: String) {
+    func searchWiderArea(from region: MKCoordinateRegion, userLocation: GeoPoint? = nil) {
+        guard let lastQuery else { return }
+        inVisibleRegion = false
+        lastScope = false
+        let expanded = SearchViewport.expandedRegion(from: region)
+        run(lastQuery, region: expanded, userLocation: userLocation,
+            inArea: false, retainingResults: false, bypassCache: true)
+    }
+
+    func installResolvedBatch(
+        _ places: [PlaceResult],
+        queryText: String,
+        region: MKCoordinateRegion? = nil,
+        userLocation: GeoPoint? = nil
+    ) {
         resetWork()
         query = queryText
         lastQuery = .text(queryText)
         let unique = PlaceResult.unique(places)
-        batch = ResultBatch(places: unique)
+        let parsed = SearchIntentParser.parseText(queryText, inVisibleRegion: false)
+        let targetRegion = region ?? MKCoordinateRegion(
+            center: unique.first?.point.coordinate ?? CLLocationCoordinate2D(latitude: 49.82, longitude: 15.47),
+            span: MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+        )
+        let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: targetRegion, userLocation: userLocation)
+        let refined = SearchIntentParser.refine(parsed, with: unique, contextCenter: contextCenter)
+        let partition = SearchSpatialAnalyzer.partition(
+            results: unique, parsed: refined, viewport: targetRegion, userLocation: userLocation
+        )
+        let decision = SearchCameraController.planCamera(
+            partition: partition, parsed: refined, currentRegion: targetRegion,
+            movedWhileSearching: false, inVisibleAreaSearch: false
+        )
+        batch = ResultBatch(
+            places: unique, parsed: refined, partition: partition,
+            cameraDecision: decision, inVisibleAreaSearch: false
+        )
         state = unique.isEmpty ? .empty : .results(unique)
+        diagnostics = SearchDiagnosticsSnapshot(
+            intent: refined.intent,
+            returnedProviders: Set(unique.map(\.provider.displayName)).sorted(),
+            rawResultCount: places.count,
+            uniqueResultCount: unique.count,
+            locallyRelevantCount: partition.localCount,
+            cameraTargetCount: partition.cameraTargets.count,
+            visibleMarkerCount: diagnostics.visibleMarkerCount,
+            filteredOutlierCount: partition.filteredOutlierCount,
+            cameraStrategy: decision.strategy,
+            zoomReason: decision.reason,
+            requestState: unique.isEmpty ? "empty" : "results",
+            activeFallback: nil,
+            processingDurationMs: nil,
+            cacheHit: false,
+            cacheEntryCount: queryCache.count
+        )
+    }
+
+    private func finalizeBatch(
+        rawCount: Int,
+        uniquePlaces: [PlaceResult],
+        initialParsed: ParsedSearchQuery,
+        region: MKCoordinateRegion,
+        userLocation: GeoPoint?,
+        inArea: Bool,
+        fallback: String?,
+        durationMs: Int?,
+        cacheHit: Bool
+    ) {
+        let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: userLocation)
+        let refined = SearchIntentParser.refine(initialParsed, with: uniquePlaces, contextCenter: contextCenter)
+        let partition = SearchSpatialAnalyzer.partition(
+            results: uniquePlaces,
+            parsed: refined,
+            viewport: region,
+            userLocation: userLocation
+        )
+        let decision = SearchCameraController.planCamera(
+            partition: partition,
+            parsed: refined,
+            currentRegion: region,
+            movedWhileSearching: false,
+            inVisibleAreaSearch: inArea
+        )
+        batch = ResultBatch(
+            places: uniquePlaces,
+            parsed: refined,
+            partition: partition,
+            cameraDecision: decision,
+            inVisibleAreaSearch: inArea
+        )
+        state = uniquePlaces.isEmpty ? .empty : .results(uniquePlaces)
+        diagnostics = SearchDiagnosticsSnapshot(
+            intent: refined.intent,
+            returnedProviders: Set(uniquePlaces.map(\.provider.displayName)).sorted(),
+            rawResultCount: rawCount,
+            uniqueResultCount: uniquePlaces.count,
+            locallyRelevantCount: partition.localCount,
+            cameraTargetCount: partition.cameraTargets.count,
+            visibleMarkerCount: diagnostics.visibleMarkerCount,
+            filteredOutlierCount: partition.filteredOutlierCount,
+            cameraStrategy: decision.strategy,
+            zoomReason: decision.reason,
+            requestState: uniquePlaces.isEmpty ? "empty" : "results",
+            activeFallback: fallback,
+            processingDurationMs: durationMs,
+            cacheHit: cacheHit,
+            cacheEntryCount: queryCache.count
+        )
+    }
+
+    private func storeInCache(key: String, rawCount: Int, places: [PlaceResult], fallback: String?) {
+        let now = Date()
+        queryCache = queryCache.filter { now.timeIntervalSince($0.value.storedAt) < Self.cacheTTL }
+        if queryCache.count >= Self.maxCacheEntries,
+           let oldest = queryCache.min(by: { $0.value.lastAccessed < $1.value.lastAccessed })?.key {
+            queryCache.removeValue(forKey: oldest)
+        }
+        queryCache[key] = CacheEntry(rawCount: rawCount, places: places, fallback: fallback, storedAt: now, lastAccessed: now)
+    }
+
+    private static func makeCacheKey(query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) -> String {
+        let latB = (region.center.latitude * 100).rounded() / 100
+        let lonB = (region.center.longitude * 100).rounded() / 100
+        let spanB = (region.span.latitudeDelta * 50).rounded() / 50
+        let queryKey: String
+        switch query {
+        case let .text(text): queryKey = "t:\(SearchIntentParser.normalize(text))"
+        case let .category(cat): queryKey = "c:\(cat.rawValue)"
+        case let .suggestion(sug): queryKey = "s:\(SearchIntentParser.normalize(sug.title))|\(SearchIntentParser.normalize(sug.subtitle))"
+        }
+        return "\(queryKey)|\(latB)|\(lonB)|\(spanB)|\(inVisibleRegion)"
     }
 
     private func resetWork() {

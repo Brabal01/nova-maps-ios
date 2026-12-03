@@ -91,6 +91,7 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     private struct CacheEntry {
         let records: [PhotonPlaceRecord]
         let timestamp: Date
+        var lastAccessed: Date
     }
 
     private let session: URLSession
@@ -98,6 +99,9 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     private var searchTask: Task<[PlaceResult], Error>?
     private var cache: [String: CacheEntry] = [:]
     private static let cacheTTL: TimeInterval = 300
+    private static let maxCacheEntries = 64
+
+    var cacheEntryCount: Int { cache.count }
 
     init(session: URLSession? = nil) {
         if let session {
@@ -250,7 +254,10 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         let lonBucket = (region.center.longitude * 100).rounded() / 100
         let tagKey = osmTags.joined(separator: ",")
         let cacheKey = "\(query.lowercased())|\(tagKey)|\(latBucket)|\(lonBucket)|\(inVisibleRegion)|\(limit)"
-        if let cached = cache[cacheKey], Date().timeIntervalSince(cached.timestamp) < Self.cacheTTL {
+        let now = Date()
+        if var cached = cache[cacheKey], now.timeIntervalSince(cached.timestamp) < Self.cacheTTL {
+            cached.lastAccessed = now
+            cache[cacheKey] = cached
             OpenDataRequestTracker.shared.recordCacheHit()
             return cached.records
         }
@@ -263,9 +270,20 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
-        let records = try Self.parseGeoJSON(data)
-        if cache.count > 64 { cache.removeAll() }
-        cache[cacheKey] = CacheEntry(records: records, timestamp: Date())
+        // Decode JSON off the main actor so large Photon responses never block UI responsiveness.
+        let records = try await Task.detached(priority: .userInitiated) {
+            try Self.parseGeoJSON(data)
+        }.value
+        try Task.checkCancellation()
+
+        // Bounded LRU eviction instead of wiping the entire cache.
+        let storeTime = Date()
+        cache = cache.filter { storeTime.timeIntervalSince($0.value.timestamp) < Self.cacheTTL }
+        if cache.count >= Self.maxCacheEntries,
+           let oldestKey = cache.min(by: { $0.value.lastAccessed < $1.value.lastAccessed })?.key {
+            cache.removeValue(forKey: oldestKey)
+        }
+        cache[cacheKey] = CacheEntry(records: records, timestamp: storeTime, lastAccessed: storeTime)
         return records
     }
 
@@ -394,6 +412,8 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     private let apple: any PlaceSearchProvider & NearbyRouteSearchProvider
     private let photon: any PlaceSearchProvider & NearbyRouteSearchProvider
     private let settings: MapSettings
+    private var suggestionGeneration = UUID()
+    private(set) var lastFallbackUsed: String?
 
     init(
         settings: MapSettings,
@@ -408,19 +428,24 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
                  onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void) {
         cancelSuggestions()
+        let token = suggestionGeneration
         switch settings.searchProvider {
         case .appleMaps:
-            apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion, onUpdate: onUpdate)
+            apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] suggestions in
+                guard let self, self.suggestionGeneration == token else { return }
+                onUpdate(suggestions)
+            }
         case .automaticHybrid:
             apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] appleSuggestions in
-                guard let self else { return }
+                guard let self, self.suggestionGeneration == token else { return }
                 if appleSuggestions.count >= 3 || query.count < 3 || self.settings.lowDataMode {
                     onUpdate(appleSuggestions)
                     return
                 }
                 // Augment sparse Apple autocomplete with Photon suggestions (F-006)
                 onUpdate(appleSuggestions)
-                self.photon.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { photonSuggestions in
+                self.photon.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] photonSuggestions in
+                    guard let self, self.suggestionGeneration == token else { return }
                     var merged = appleSuggestions
                     let seenTitles = Set(appleSuggestions.map { $0.title.lowercased() })
                     for item in photonSuggestions where !seenTitles.contains(item.title.lowercased()) {
@@ -432,23 +457,29 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             }
         case .photonOSM:
             photon.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] results in
+                guard let self, self.suggestionGeneration == token else { return }
                 if !results.isEmpty {
                     onUpdate(results)
                 } else {
-                    self?.apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion, onUpdate: onUpdate)
+                    self.apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] appleResults in
+                        guard let self, self.suggestionGeneration == token else { return }
+                        onUpdate(appleResults)
+                    }
                 }
             }
         }
     }
 
     func cancelSuggestions() {
+        suggestionGeneration = UUID()
         apple.cancelSuggestions()
         photon.cancelSuggestions()
     }
 
     func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
+        lastFallbackUsed = nil
         let center = GeoPoint(coordinate: region.center)
-        let queryText: String? = if case let .text(text) = query { text } else { nil }
+        let parsed = SearchIntentParser.parse(query, inVisibleRegion: inVisibleRegion)
 
         if case .category = query {
             switch settings.poiProvider {
@@ -461,9 +492,10 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                     let results = try await photon.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
                     if !results.isEmpty { return results }
                 } catch {}
+                lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
                 return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
             case .automaticHybrid:
-                return try await runHybridQuery(query, queryText: nil, region: region,
+                return try await runHybridQuery(query, parsed: parsed, region: region,
                                                 inVisibleRegion: inVisibleRegion, center: center)
             }
         }
@@ -478,18 +510,20 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             } catch {
                 Diagnostics.search.debug("Photon search failed, falling back to Apple Maps.")
             }
+            lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
             return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
         case .automaticHybrid:
-            return try await runHybridQuery(query, queryText: queryText, region: region,
+            return try await runHybridQuery(query, parsed: parsed, region: region,
                                             inVisibleRegion: inVisibleRegion, center: center)
         }
     }
 
-    /// True Hybrid Search 2.0 (fixes audit F-006): evaluates Apple result quality and augments
-    /// sparse or low-relevance results with Photon/OSM, then deduplicates safely (F-024) and ranks globally.
+    /// True Hybrid Search 3.0 (fixes audit F-006 + prevents distant secondary flood):
+    /// evaluates Apple result quality and augments sparse or geographically irrelevant results with Photon/OSM,
+    /// then deduplicates safely (F-024) and ranks with intent awareness.
     private func runHybridQuery(
         _ query: SearchQuery,
-        queryText: String?,
+        parsed: ParsedSearchQuery,
         region: MKCoordinateRegion,
         inVisibleRegion: Bool,
         center: GeoPoint?
@@ -506,26 +540,43 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         let needsPhoton = HybridSearchQualityEvaluator.shouldAugmentWithSecondary(
             primaryResults: appleResults,
             query: query,
+            parsed: parsed,
             center: center,
             lowDataMode: settings.lowDataMode
         )
         guard needsPhoton else {
-            return center.map { PlaceResult.ranked(PlaceResult.unique(appleResults), query: queryText, around: $0) }
+            return center.map { PlaceResult.ranked(PlaceResult.unique(appleResults), parsedQuery: parsed, contextCenter: $0) }
                 ?? PlaceResult.unique(appleResults)
         }
 
         var photonResults: [PlaceResult] = []
         do {
             photonResults = try await photon.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+            if appleResults.isEmpty && !photonResults.isEmpty {
+                lastFallbackUsed = PlaceProviderKind.photonOSM.displayName
+            }
         } catch {
             if appleResults.isEmpty, let appleError {
                 throw appleError
             }
         }
 
-        let combined = PlaceResult.unique(appleResults + photonResults)
+        // Anti-flood protection: when primary already returned strong local results for a local query,
+        // do not let distant (> 50 km) non-exact secondary results drown them out.
+        let filteredSecondary: [PlaceResult]
+        if parsed.intent.isLocalBiased, let center,
+           appleResults.contains(where: { $0.point.distance(to: center) <= 25_000 }) {
+            filteredSecondary = photonResults.filter { candidate in
+                candidate.point.distance(to: center) <= 50_000 ||
+                    SearchIntentParser.normalize(candidate.title) == parsed.normalizedQuery
+            }
+        } else {
+            filteredSecondary = photonResults
+        }
+
+        let combined = PlaceResult.unique(appleResults + filteredSecondary)
         if let center {
-            return PlaceResult.ranked(combined, query: queryText, around: center)
+            return PlaceResult.ranked(combined, parsedQuery: parsed, contextCenter: center)
         }
         return combined
     }

@@ -41,6 +41,15 @@
 ## 4. Checkpoint Log
 
 ### Checkpoint 1 — Milestone A (Crash, Stability & Swift Concurrency Fixes)
-- **Status:** Completed locally on `feature/v6-3-3-stability-search-experience`.
+- **Status:** Committed at `9a6ea92` on `feature/v6-3-3-stability-search-experience`.
 - **Files:** `Sources/Map/{MapGeometrySafety,SegmentedDrivingRouteRenderer,SearchMapMarkers,RouteOverlayManager,MapCanvas,GlobalTrafficProviders}.swift`, `Sources/Design/{RouteFlow,InteractivePanel,ExplorerView,NavigationScreen}.swift`, `Sources/Navigation/{NavigationEventLog,RouteGeometryIndex,TransitNavigationTracker}.swift`, `Sources/Routing/OSRMRoutingProvider.swift`, `Sources/RoadIntelligence/{RoadGraph,OverpassRoadData}.swift`, `Tests/V633CrashStabilityTests.swift`.
-- **Next step:** Checkpoint 2 — Milestone B & C (`SearchIntent.swift`, `SearchCameraController.swift`, `SearchViewport.swift`, `PlaceSearchProvider.swift`, `OpenDataPlaceProvider.swift`, `SearchEngine.swift`, `PlaceSelectionCoordinator.swift`, `Tests/V633SearchEngineAndCameraTests.swift`).
+
+### Checkpoint 2 — Milestone B & C (Search Camera Engine 3.0 & Search Experience 3.0)
+- **Status:** Completed locally on `feature/v6-3-3-stability-search-experience`.
+- **Implemented:**
+  - `Sources/Search/SearchIntent.swift`: Deterministic multilingual intent parser (`coordinates`, `specificPlace`, `specificAddress`, `localCategory`, `localChain`, `categoryInCity`, `chainInCity`, `city`, `regionOrCountry`, `distantExplicit`, `visibleArea`) with Czech locative normalization and provider-metadata refinement.
+  - `Sources/Search/SearchCameraController.swift` & `SearchViewport.swift`: Outlier Detection 2.0 (`SearchSpatialAnalyzer.partition` separating `allResults`, `inAreaResults`, `nearbyResults`, `distantResults`, `cameraTargets`, `clusters`), Date-Line-safe clustering, 2-result outlier rejection, Q2 continent-cap guard, keep-current-viewport when already visible, bottom-panel-aware `MapGeometrySafety.safeEdgePadding` application.
+  - `Sources/Search/PlaceSearchProvider.swift` & `OpenDataPlaceProvider.swift`: Deterministic refresh-stable UUIDs (`PlaceResult.deterministicID` + collision-free `unique`), Smart Relevance Ranking 3.0 (diacritics, 1-edit typo tolerance, explicit locality boost, intent-aware distance decay), Hybrid Search 3.0 geographic irrelevance trigger + anti-flood guard, stale autocomplete token guard, bounded LRU cache (64 entries), off-main `parseGeoJSON` decoding.
+  - `Sources/Search/SearchEngine.swift`: Bounded LRU query cache (40 entries, 180 s TTL), `SearchDiagnosticsSnapshot` (zero PII, measured processing ms), provider-switch cancellation, `searchWiderArea`.
+  - `Tests/V633SearchEngineAndCameraTests.swift`: All 20 Milestone H2 regression scenarios.
+- **Next step:** Checkpoint 3 — Milestone D, E, F, G (Map Results 3.0 collision-aware labels & same-building cluster sheet, Interactive Search UX, Release & Search diagnostics, EN/CS localizations, `V633MapRenderingAndMarkersTests.swift`, `ReleaseSmokeTests.swift`).

@@ -170,7 +170,7 @@ struct PlaceSuggestion: Identifiable {
 }
 
 struct PlaceResult: Identifiable {
-    let id = UUID()
+    let id: UUID
     let item: MKMapItem
     let point: GeoPoint
     let provider: PlaceProviderKind
@@ -180,6 +180,7 @@ struct PlaceResult: Identifiable {
     let osmTags: [String: String]?
 
     init(
+        id: UUID? = nil,
         item: MKMapItem,
         point: GeoPoint,
         provider: PlaceProviderKind = .appleMaps,
@@ -195,6 +196,71 @@ struct PlaceResult: Identifiable {
         self.customSubtitle = customSubtitle
         self.customCategory = customCategory
         self.osmTags = osmTags
+        self.id = id ?? Self.deterministicID(
+            item: item,
+            point: point,
+            provider: provider,
+            externalID: externalID,
+            customCategory: customCategory
+        )
+    }
+
+    /// Generates a deterministic, refresh-stable UUID so map annotations and list rows retain identity
+    /// across query refreshes without flickering or duplicate-ID crashes.
+    static func deterministicID(
+        item: MKMapItem,
+        point: GeoPoint,
+        provider: PlaceProviderKind,
+        externalID: PlaceIdentifier?,
+        customCategory: PlaceCategory?,
+        salt: Int = 0
+    ) -> UUID {
+        let seed: String
+        if let appleID = item.identifier?.rawValue, !appleID.isEmpty {
+            seed = "apple:\(appleID)"
+        } else if let externalID {
+            seed = "ext:\(externalID.provider.rawValue):\(externalID.rawValue)"
+        } else {
+            let normTitle = normalize(item.name ?? "")
+            let latQ = Int((point.latitude * 10_000).rounded())
+            let lonQ = Int((point.longitude * 10_000).rounded())
+            let house = item.placemark.subThoroughfare?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+            let cat = customCategory?.rawValue ?? item.pointOfInterestCategory?.rawValue ?? ""
+            seed = "geo:\(provider.rawValue):\(normTitle):\(latQ):\(lonQ):\(house):\(cat)"
+        }
+        let salted = salt == 0 ? seed : "\(seed)#\(salt)"
+        return stableUUID(from: salted)
+    }
+
+    private static func stableUUID(from string: String) -> UUID {
+        var h1: UInt64 = 0xcbf29ce484222325
+        var h2: UInt64 = 0x84222325cbf29ce4
+        let prime: UInt64 = 0x100000001b3
+        for (idx, byte) in string.utf8.enumerated() {
+            if idx & 1 == 0 {
+                h1 ^= UInt64(byte)
+                h1 = h1 &* prime
+            } else {
+                h2 ^= UInt64(byte)
+                h2 = h2 &* prime
+            }
+        }
+        h1 ^= h2 >> 17
+        h2 ^= h1 << 13
+        var bytes: [UInt8] = Array(repeating: 0, count: 16)
+        for i in 0..<8 {
+            bytes[i] = UInt8((h1 >> (i * 8)) & 0xFF)
+            bytes[i + 8] = UInt8((h2 >> (i * 8)) & 0xFF)
+        }
+        // RFC 4122 version 5 / variant 1 bit layout
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3],
+            bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11],
+            bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
     }
 
     var title: String { item.name ?? String(localized: "Place") }
@@ -222,16 +288,17 @@ struct PlaceResult: Identifiable {
         case external(PlaceIdentifier)
     }
 
-    /// Multi-attribute safe deduplication (fixes audit F-024):
+    /// Multi-attribute safe deduplication (fixes audit F-024 & guarantees 100% unique stable UUIDs):
     /// Merges two results ONLY on exact provider ID match or strict normalized name + compatible category
     /// + non-conflicting address + tight spatial proximity (<= 35 m). Distinct businesses in the same building
     /// (e.g. a hotel and a café, or two shops at the same address) are never collapsed.
     static func unique(_ places: [PlaceResult]) -> [PlaceResult] {
         var knownIDs = Set<Identity>()
+        var usedUUIDs = Set<UUID>()
         var kept: [PlaceResult] = []
         kept.reserveCapacity(places.count)
         for place in places {
-            if let appleID = place.item.identifier?.rawValue {
+            if let appleID = place.item.identifier?.rawValue, !appleID.isEmpty {
                 guard knownIDs.insert(.apple(appleID)).inserted else { continue }
             }
             if let externalID = place.externalID {
@@ -240,8 +307,34 @@ struct PlaceResult: Identifiable {
             let isDuplicate = kept.contains { existing in
                 areLikelySamePlace(existing, place)
             }
-            if !isDuplicate {
+            guard !isDuplicate else { continue }
+
+            // Guarantee unique UUID even if two distinct businesses in the same building hashed identically.
+            if usedUUIDs.insert(place.id).inserted {
                 kept.append(place)
+            } else {
+                var salt = 1
+                var candidateID = deterministicID(
+                    item: place.item, point: place.point, provider: place.provider,
+                    externalID: place.externalID, customCategory: place.customCategory, salt: salt
+                )
+                while !usedUUIDs.insert(candidateID).inserted {
+                    salt += 1
+                    candidateID = deterministicID(
+                        item: place.item, point: place.point, provider: place.provider,
+                        externalID: place.externalID, customCategory: place.customCategory, salt: salt
+                    )
+                }
+                kept.append(PlaceResult(
+                    id: candidateID,
+                    item: place.item,
+                    point: place.point,
+                    provider: place.provider,
+                    externalID: place.externalID,
+                    customSubtitle: place.customSubtitle,
+                    customCategory: place.customCategory,
+                    osmTags: place.osmTags
+                ))
             }
         }
         return kept
@@ -274,61 +367,142 @@ struct PlaceResult: Identifiable {
     }
 
     static func ranked(_ places: [PlaceResult], query: String?, around center: GeoPoint) -> [PlaceResult] {
-        let normalizedQuery = query.map(normalize) ?? ""
+        let parsed = query.map { SearchIntentParser.parseText($0) }
+        return ranked(places, parsedQuery: parsed, contextCenter: center)
+    }
+
+    static func ranked(
+        _ places: [PlaceResult],
+        parsedQuery: ParsedSearchQuery?,
+        contextCenter: GeoPoint
+    ) -> [PlaceResult] {
+        let normalizedQuery = parsedQuery?.normalizedQuery ?? ""
         return places.sorted { lhs, rhs in
-            let lScore = relevanceScore(lhs, query: normalizedQuery, center: center)
-            let rScore = relevanceScore(rhs, query: normalizedQuery, center: center)
+            let lScore = relevanceScore(lhs, query: normalizedQuery, parsedQuery: parsedQuery, center: contextCenter)
+            let rScore = relevanceScore(rhs, query: normalizedQuery, parsedQuery: parsedQuery, center: contextCenter)
             if abs(lScore - rScore) > 0.01 { return lScore > rScore }
-            return lhs.point.distance(to: center) < rhs.point.distance(to: center)
+            return lhs.point.distance(to: contextCenter) < rhs.point.distance(to: contextCenter)
         }
     }
 
-    static func relevanceScore(_ place: PlaceResult, query: String, center: GeoPoint) -> Double {
+    static func relevanceScore(
+        _ place: PlaceResult,
+        query: String,
+        parsedQuery: ParsedSearchQuery? = nil,
+        center: GeoPoint
+    ) -> Double {
         var score = 0.0
+        let name = normalize(place.title)
+        let subtitle = place.shortAddress.map(normalize) ?? ""
+        let locality = place.item.placemark.locality.map(normalize) ?? ""
+        let combined = "\(name) \(subtitle) \(locality)"
+
         if !query.isEmpty {
-            let name = normalize(place.title)
-            let subtitle = place.shortAddress.map(normalize) ?? ""
-            if name == query {
-                score += 120
-            } else if name.hasPrefix(query) {
-                score += 75
-            } else if name.contains(query) {
-                score += 40
+            let subjectText = parsedQuery?.subjectTerms.joined(separator: " ") ?? query
+            let matchTarget = subjectText.isEmpty ? query : subjectText
+            if name == query || name == matchTarget {
+                score += 140
+            } else if name.hasPrefix(query) || name.hasPrefix(matchTarget) {
+                score += 88
+            } else if name.contains(query) || name.contains(matchTarget) {
+                score += 52
             } else {
-                // Token overlap for multi-word global queries (e.g. "Tokyo Tower", "Prague Castle")
-                let queryTokens = query.split(separator: " ").filter { $0.count >= 2 }
-                let combined = "\(name) \(subtitle)"
-                let matched = queryTokens.filter { combined.contains($0) }.count
-                if !queryTokens.isEmpty && matched == queryTokens.count {
-                    score += 55
-                } else if matched > 0 {
-                    score += Double(matched) * 14
+                let queryTokens = (parsedQuery?.subjectTerms ?? query.split(separator: " ").map(String.init))
+                    .filter { $0.count >= 2 }
+                let nameTokens = name.split(separator: " ").map(String.init)
+                var exactHits = 0
+                var fuzzyHits = 0
+                for token in queryTokens {
+                    if combined.contains(token) {
+                        exactHits += 1
+                    } else if token.count >= 4 && nameTokens.contains(where: { isWithinOneEdit(token, $0) }) {
+                        fuzzyHits += 1
+                    }
+                }
+                if !queryTokens.isEmpty && exactHits == queryTokens.count {
+                    score += 64
+                } else {
+                    score += Double(exactHits) * 18 + Double(fuzzyHits) * 10
                 }
             }
             if !subtitle.isEmpty && subtitle.contains(query) {
-                score += 18
+                score += 22
             }
         }
-        // Logarithmic distance decay keeps nearby results preferred while never suppressing exact distant matches.
+
+        // Explicit locality match boost (e.g. "Lidl Olomouc" while viewing Prague ranks Olomouc branches #1).
+        if let explicitLocality = parsedQuery?.explicitLocality, !explicitLocality.isEmpty {
+            if locality.contains(explicitLocality) || subtitle.contains(explicitLocality) || name.contains(explicitLocality) {
+                score += 95
+            }
+        }
+
+        // Category alignment bonus
+        if let wantedCategory = parsedQuery?.matchedCategory, place.category == wantedCategory {
+            score += 24
+        }
+
+        // Intent-aware distance weighting: steep local preference for local categories/chains,
+        // gentler decay for explicit distant places so exact landmarks outrank weak local matches.
         let distanceKm = max(0.05, place.point.distance(to: center) / 1_000.0)
-        score += max(0, 34 - log10(distanceKm + 1) * 14)
+        let isLocalBiased = parsedQuery?.intent.isLocalBiased ?? true
+        if isLocalBiased {
+            score += max(-30, 48 - log10(distanceKm + 1) * 26)
+        } else if parsedQuery?.explicitLocality != nil {
+            score += max(0, 14 - log10(distanceKm + 1) * 4)
+        } else {
+            score += max(0, 30 - log10(distanceKm + 1) * 11)
+        }
+
+        // Completeness bonuses
         if place.category != nil { score += 6 }
-        if let addr = place.shortAddress, !addr.isEmpty { score += 4 }
+        if let addr = place.shortAddress, !addr.isEmpty { score += 5 }
+        if place.item.phoneNumber != nil || place.item.url != nil { score += 3 }
         return score
     }
 
+    /// Bounded 1-edit Damerau-Levenshtein check for typo tolerance without matching unrelated words.
+    private static func isWithinOneEdit(_ a: String, _ b: String) -> Bool {
+        let aChars = Array(a)
+        let bChars = Array(b)
+        let diff = abs(aChars.count - bChars.count)
+        guard diff <= 1, min(aChars.count, bChars.count) >= 4 else { return false }
+        var i = 0, j = 0, edits = 0
+        while i < aChars.count && j < bChars.count {
+            if aChars[i] == bChars[j] {
+                i += 1; j += 1
+            } else {
+                edits += 1
+                if edits > 1 { return false }
+                if aChars.count == bChars.count {
+                    // Check adjacent transposition
+                    if i + 1 < aChars.count && aChars[i] == bChars[j + 1] && aChars[i + 1] == bChars[j] {
+                        i += 2; j += 2
+                    } else {
+                        i += 1; j += 1
+                    }
+                } else if aChars.count > bChars.count {
+                    i += 1
+                } else {
+                    j += 1
+                }
+            }
+        }
+        return edits + (aChars.count - i) + (bChars.count - j) <= 1
+    }
+
     private static func normalize(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        SearchIntentParser.normalize(text)
     }
 }
 
 /// Evaluates whether primary Apple Maps search results are sufficient or should be augmented
-/// with Photon/OpenStreetMap results in true Hybrid Search 2.0 mode (fixes audit F-006).
+/// with Photon/OpenStreetMap results in Hybrid Search 3.0 (fixes audit F-006 + geographic relevance).
 enum HybridSearchQualityEvaluator {
     static func shouldAugmentWithSecondary(
         primaryResults: [PlaceResult],
         query: SearchQuery,
+        parsed: ParsedSearchQuery? = nil,
         center: GeoPoint?,
         lowDataMode: Bool
     ) -> Bool {
@@ -338,16 +512,22 @@ enum HybridSearchQualityEvaluator {
         switch query {
         case .suggestion:
             return primaryResults.isEmpty
-        case .category:
-            return primaryResults.count < 5
+        case .category(let category):
+            if primaryResults.count < 5 { return true }
+            if let center, primaryResults.allSatisfy({ $0.point.distance(to: center) > 35_000 }) { return true }
+            return !primaryResults.contains(where: { $0.category == category })
         case let .text(raw):
-            if primaryResults.count < 3 { return true }
-            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            if primaryResults.count < 4 { return true }
+            let trimmed = SearchIntentParser.normalize(raw)
             guard !trimmed.isEmpty else { return false }
+            let resolvedParsed = parsed ?? SearchIntentParser.parseText(raw)
+            // If local query returned only distant results (> 35 km), augment with Photon.
+            if resolvedParsed.intent.isLocalBiased, let center,
+               primaryResults.allSatisfy({ $0.point.distance(to: center) > 35_000 }) {
+                return true
+            }
             let hasStrongTitleMatch = primaryResults.prefix(5).contains { place in
-                let name = place.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                let name = SearchIntentParser.normalize(place.title)
                 return name == trimmed || name.hasPrefix(trimmed) || name.contains(trimmed)
             }
             if !hasStrongTitleMatch { return true }
