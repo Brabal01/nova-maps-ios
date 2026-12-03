@@ -14,17 +14,19 @@ enum SearchViewport {
 
     static func fitPoints(_ points: [GeoPoint]) -> [GeoPoint] {
         let ranked = Array(points.prefix(40))
-        guard ranked.count >= 4 else { return ranked }
+        guard ranked.count >= 3 else { return ranked }
 
-        // A center drawn from actual results works at the date line and avoids a distant point biasing the fit.
+        // A medoid center drawn from actual results works at the date line and rejects distant outliers
+        // so a single faraway result never zooms the map out excessively during category search.
         let center = ranked.min { a, b in
             ranked.reduce(0) { $0 + a.distance(to: $1) } < ranked.reduce(0) { $0 + b.distance(to: $1) }
         }
         guard let center else { return ranked }
         let distances = ranked.map { center.distance(to: $0) }.sorted()
-        let radius = max(1_800, distances[distances.count / 2] * 3.2)
+        let median = distances[distances.count / 2]
+        let radius = max(1_800, median * 3.0)
         let nearby = ranked.filter { center.distance(to: $0) <= radius }
-        return nearby.count >= max(3, (ranked.count * 2 + 2) / 3) ? nearby : ranked
+        return nearby.count >= max(2, (ranked.count * 2 + 2) / 3) ? nearby : ranked
     }
 
     static func changedMeaningfully(from previous: MKCoordinateRegion, to next: MKCoordinateRegion) -> Bool {

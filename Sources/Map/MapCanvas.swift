@@ -421,9 +421,15 @@ struct MapCanvas: UIViewRepresentable {
             guard annotation is MKPointAnnotation else { return nil }
             let view = mapView.dequeueReusableAnnotationView(withIdentifier: "NovaPin", for: annotation)
             if let marker = view as? MKMarkerAnnotationView {
-                marker.markerTintColor = NovaPalette.route
-                marker.glyphImage = (annotation as AnyObject) === originPin ? UIImage(systemName: "ruler") : nil
-                marker.titleVisibility = .adaptive
+                let isOrigin = (annotation as AnyObject) === originPin
+                marker.markerTintColor = isOrigin ? NovaPalette.route : SearchMapMarkers.selectedPinTint
+                marker.glyphImage = isOrigin
+                    ? UIImage(systemName: "ruler")
+                    : UIImage(systemName: "mappin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .bold))
+                marker.glyphTintColor = .white
+                marker.displayPriority = .required
+                marker.zPriority = .max
+                marker.titleVisibility = isOrigin ? .adaptive : .visible
             }
             return view
         }

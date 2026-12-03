@@ -273,6 +273,8 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             return .restaurants
         case ("amenity", "cafe"), ("amenity", "bakery"):
             return .cafes
+        case ("shop", "supermarket"), ("shop", "convenience"), ("shop", "greengrocer"):
+            return .supermarkets
         case ("amenity", "fuel"):
             return .fuel
         case ("amenity", "parking"), ("amenity", "parking_entrance"):
@@ -281,10 +283,16 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             return .charging
         case ("shop", _):
             return .shops
-        case ("amenity", "hospital"), ("amenity", "clinic"), ("amenity", "pharmacy"):
+        case ("amenity", "pharmacy"):
+            return .pharmacies
+        case ("amenity", "hospital"), ("amenity", "clinic"):
             return .hospitals
         case ("tourism", "hotel"), ("tourism", "hostel"), ("tourism", "guest_house"), ("tourism", "motel"):
             return .hotels
+        case ("tourism", "attraction"), ("tourism", "museum"), ("historic", _):
+            return .sights
+        case ("amenity", "atm"), ("amenity", "bank"):
+            return .atms
         case ("public_transport", _), ("railway", "station"), ("railway", "halt"), ("highway", "bus_stop"), ("amenity", "bus_station"):
             return .transit
         default:
@@ -328,13 +336,17 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         switch category {
         case .restaurants: "restaurant"
         case .cafes: "cafe"
+        case .supermarkets: "supermarket"
+        case .hotels: "hotel"
         case .fuel: "fuel"
         case .parking: "parking"
-        case .charging: "charging station"
-        case .shops: "supermarket"
-        case .hospitals: "hospital"
-        case .hotels: "hotel"
+        case .pharmacies: "pharmacy"
+        case .sights: "museum"
+        case .atms: "atm"
         case .transit: "station"
+        case .charging: "charging station"
+        case .shops: "shop"
+        case .hospitals: "hospital"
         }
     }
 }

@@ -52,7 +52,7 @@ enum PlaceSuggestionToken {
 }
 
 enum PlaceCategory: String, CaseIterable, Identifiable {
-    case restaurants, cafes, fuel, parking, charging, shops, hospitals, hotels, transit
+    case restaurants, cafes, supermarkets, hotels, fuel, parking, pharmacies, sights, atms, transit, charging, shops, hospitals
 
     var id: String { rawValue }
 
@@ -63,13 +63,17 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         switch self {
         case .restaurants: "Restaurants"
         case .cafes: "Cafés"
+        case .supermarkets: "Supermarkets"
+        case .hotels: "Hotels"
         case .fuel: "Fuel"
         case .parking: "Parking"
+        case .pharmacies: "Pharmacies"
+        case .sights: "Sights"
+        case .atms: "ATMs"
+        case .transit: "Transit stops"
         case .charging: "EV charging"
         case .shops: "Shops"
         case .hospitals: "Hospitals"
-        case .hotels: "Hotels"
-        case .transit: "Transit stops"
         }
     }
 
@@ -77,13 +81,17 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         switch self {
         case .restaurants: "fork.knife"
         case .cafes: "cup.and.saucer.fill"
+        case .supermarkets: "cart.fill"
+        case .hotels: "bed.double"
         case .fuel: "fuelpump"
         case .parking: "parkingsign"
+        case .pharmacies: "pills.fill"
+        case .sights: "building.columns.fill"
+        case .atms: "banknote.fill"
+        case .transit: "bus"
         case .charging: "bolt.car"
         case .shops: "bag"
         case .hospitals: "cross.case"
-        case .hotels: "bed.double"
-        case .transit: "bus"
         }
     }
 
@@ -91,13 +99,17 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         switch self {
         case .restaurants: [.restaurant]
         case .cafes: [.cafe]
+        case .supermarkets: [.foodMarket]
+        case .hotels: [.hotel]
         case .fuel: [.gasStation]
         case .parking: [.parking]
-        case .charging: [.evCharger]
-        case .shops: [.store, .foodMarket]
-        case .hospitals: [.hospital]
-        case .hotels: [.hotel]
+        case .pharmacies: [.pharmacy]
+        case .sights: [.landmark, .museum]
+        case .atms: [.atm, .bank]
         case .transit: [.publicTransport]
+        case .charging: [.evCharger]
+        case .shops: [.store]
+        case .hospitals: [.hospital]
         }
     }
 
@@ -105,9 +117,18 @@ enum PlaceCategory: String, CaseIterable, Identifiable {
         switch value.trimmingCharacters(in: .whitespacesAndNewlines)
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "cs")) {
         case "restaurace", "restaurant", "restaurants": .restaurants
-        case "kavarna", "kavarny", "cafe", "cafes", "coffee shops": .cafes
+        case "kavarna", "kavarny", "cafe", "cafes", "coffee", "coffee shops": .cafes
+        case "supermarket", "supermarkety", "supermarkets", "grocery", "groceries", "potraviny": .supermarkets
+        case "hotel", "hotely", "hotels": .hotels
+        case "cerpaci stanice", "benzinky", "benzinka", "fuel", "gas", "gas stations", "petrol stations": .fuel
         case "parkoviste", "parking", "parking lots": .parking
-        case "cerpaci stanice", "benzinky", "gas stations", "petrol stations": .fuel
+        case "lekarna", "lekarny", "pharmacy", "pharmacies": .pharmacies
+        case "pamatky", "pamatka", "sights", "landmarks", "attractions": .sights
+        case "bankomat", "bankomaty", "atm", "atms": .atms
+        case "mhd", "zastavka", "zastavky", "verejna doprava", "transit", "public transport", "bus stop": .transit
+        case "nabijeni", "ev charging", "charging", "charging station": .charging
+        case "obchody", "obchod", "shops", "store", "stores": .shops
+        case "nemocnice", "hospital", "hospitals": .hospitals
         default: nil
         }
     }

@@ -98,10 +98,14 @@ extension PlaceCategory {
         switch self {
         case .restaurants: .systemOrange
         case .cafes: .systemBrown
+        case .supermarkets: .systemGreen
         case .parking: .systemBlue
         case .fuel, .charging: .systemTeal
         case .hotels: .systemPurple
         case .shops: .systemIndigo
+        case .pharmacies: .systemMint
+        case .sights: .systemPink
+        case .atms: .systemCyan
         case .hospitals: .systemRed
         case .transit: .systemBlue
         }

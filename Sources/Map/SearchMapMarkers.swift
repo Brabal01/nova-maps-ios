@@ -69,23 +69,30 @@ final class SearchMapMarkers {
         return 40
     }
 
+    /// Prominent Google-Maps-inspired crimson red tint for the actively selected place pin.
+    static let selectedPinTint = UIColor(red: 0.918, green: 0.263, blue: 0.208, alpha: 1.0) // #EA4335
+
     func view(for annotation: SearchResultAnnotation, on map: MKMapView) -> MKMarkerAnnotationView {
         let view = map.dequeueReusableAnnotationView(withIdentifier: Self.reuseID) as? MKMarkerAnnotationView
             ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: Self.reuseID)
         view.annotation = annotation
         let isSelected = selection == annotation.place.id
-        view.markerTintColor = annotation.place.category?.markerTint ?? (isSelected ? NovaPalette.route : .systemGray)
+        view.markerTintColor = isSelected
+            ? Self.selectedPinTint
+            : (annotation.place.category?.markerTint ?? .systemGray)
         view.glyphImage = UIImage(systemName: annotation.place.symbol,
-                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: isSelected ? 19 : 15,
+                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: isSelected ? 20 : 14,
                                                                                  weight: isSelected ? .bold : .semibold))
+        view.glyphTintColor = .white
         view.displayPriority = isSelected ? .required : .defaultHigh
         view.zPriority = isSelected ? .max : .defaultUnselected
         view.collisionMode = .circle
         view.clusteringIdentifier = isSelected ? nil : "nova-search"
         view.titleVisibility = isSelected ? .visible : .adaptive
+        view.transform = isSelected ? CGAffineTransform(scaleX: 1.16, y: 1.16) : .identity
         view.isAccessibilityElement = true
         view.accessibilityLabel = annotation.place.title
-        view.accessibilityIdentifier = "searchPlaceMarker"
+        view.accessibilityIdentifier = isSelected ? "selectedSearchPlaceMarker" : "searchPlaceMarker"
         view.accessibilityTraits.insert(.button)
         if isSelected { view.accessibilityTraits.insert(.selected) }
         else { view.accessibilityTraits.remove(.selected) }
