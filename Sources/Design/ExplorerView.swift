@@ -840,7 +840,8 @@ struct ExplorerView: View {
         )
     }
 
-    private func openRoutePlanner(destination: RouteWaypoint? = nil, mode: RouteMode? = nil) {        // A rapid second tap must never tear down and restart an in-flight calculation.
+    private func openRoutePlanner(destination: RouteWaypoint? = nil, mode: RouteMode? = nil) {
+        // A rapid second tap must never tear down and restart an in-flight calculation.
         if routes.isOpen, routePlannerIsWorking,
            Date().timeIntervalSince(routePlannerOpenedAt) < 1.5 {
             return

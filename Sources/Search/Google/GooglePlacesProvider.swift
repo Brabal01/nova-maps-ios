@@ -108,8 +108,8 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
         let item = MKMapItem(placemark: placemark)
         item.name = record.name
         if let website = record.website, let url = URL(string: website) { item.url = url }
-        let category = category(for: record.category)
-        if let mapKitCategory = category?.mapKitCategories.first {
+        let resolvedCategory = Self.category(for: record.category)
+        if let mapKitCategory = resolvedCategory?.mapKitCategories.first {
             item.pointOfInterestCategory = mapKitCategory
         }
         return PlaceResult(
@@ -121,7 +121,7 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
                 rawValue: record.featureID ?? record.placeID ?? "\(record.latitude),\(record.longitude)"
             ),
             customSubtitle: record.subtitle,
-            customCategory: category
+            customCategory: resolvedCategory
         )
     }
 

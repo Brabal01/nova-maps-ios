@@ -140,7 +140,7 @@ struct MapCanvas: UIViewRepresentable {
         if !navigationActive, let command = engine.command, coordinator.lastCommand != command.id {
             coordinator.lastCommand = command.id
             // A stale one-shot command must never outrank the active camera context.
-            let permitted = command.action.authority.map { parent.cameraAuthority?.permits($0) ?? true } ?? true
+            let permitted = command.action.authority.map { cameraAuthority?.permits($0) ?? true } ?? true
             if permitted {
                 let camera = map.camera
                 switch command.action {
