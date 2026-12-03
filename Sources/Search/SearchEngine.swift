@@ -13,7 +13,7 @@ final class SearchEngine {
         let places: [PlaceResult]
     }
 
-    @ObservationIgnored private let provider: any PlaceSearchProvider
+    @ObservationIgnored let provider: any PlaceSearchProvider
     @ObservationIgnored private var suggestionTask: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var requestID = UUID()
@@ -118,6 +118,15 @@ final class SearchEngine {
     func repeatLast(region: MKCoordinateRegion, inArea: Bool = false) {
         guard let lastQuery else { return }
         run(lastQuery, region: region, inArea: inArea || lastScope, retainingResults: true)
+    }
+
+    func installResolvedBatch(_ places: [PlaceResult], queryText: String) {
+        resetWork()
+        query = queryText
+        lastQuery = .text(queryText)
+        let unique = PlaceResult.unique(places)
+        batch = ResultBatch(places: unique)
+        state = unique.isEmpty ? .empty : .results(unique)
     }
 
     private func resetWork() {

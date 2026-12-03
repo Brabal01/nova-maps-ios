@@ -14,6 +14,7 @@ struct ExplorerView: View {
     @State private var routes = RouteFlow()
     @State private var navigation = NavigationSession()
     @State private var presentation = ExplorerPresentation()
+    @State private var selectionCoordinator = PlaceSelectionCoordinator()
     @State private var searchCamera: RouteCameraRequest?
     @State private var searchAnchor: MKCoordinateRegion?
     @State private var returnSearchViewport: MKCoordinateRegion?
@@ -246,7 +247,9 @@ struct ExplorerView: View {
         .onChange(of: search.batch?.id) { _, _ in
             guard search.batch != nil, presentation.context == .search, !routes.isOpen else { return }
             offersAreaSearch = false
-            if !movedWhileSearching && !search.places.isEmpty {
+            if search.places.count == 1, let single = search.places.first, !movedWhileSearching {
+                selectSearchPlace(single)
+            } else if !movedWhileSearching && !search.places.isEmpty {
                 showSearchResultsOnMap()
             }
         }
@@ -610,10 +613,18 @@ struct ExplorerView: View {
         } else if presentation.context == .place, let selection = map.selection {
             PlaceDetailView(selection: selection, map: map, library: library, units: settings.units,
                             settings: settings, isOffline: connectivity.isOffline,
+                            batchIndex: selectionCoordinator.activeBatchIndex,
+                            batchCount: selectionCoordinator.activeBatch.count,
+                            onStepResult: { delta in
+                                if let next = selectionCoordinator.stepResult(delta: delta) {
+                                    pick(MapSelection(point: next.point, item: next.item, searchResultID: next.id,
+                                                      provider: next.provider, externalID: next.externalID))
+                                }
+                            },
                             onRoute: { openRoutePlanner(destination: RouteWaypoint(selection: selection)) },
                             onMeasure: { beginMeasurement(at: selection.point) })
                 .id(selection.id)
-        } else if presentation.context == .place && detail.status != .idle {
+        } else if presentation.context == .place && (detail.status != .idle || selectionCoordinator.isResolving || selectionCoordinator.resolutionError != nil) {
             detailStatus
         } else {
             SearchContents(search: search, library: library, map: map, units: settings.units,
@@ -801,11 +812,12 @@ struct ExplorerView: View {
 
     @ViewBuilder
     private var detailStatus: some View {
-        if detail.status == .loading {
+        if detail.status == .loading || selectionCoordinator.isResolving {
             ProgressView("Loading place details").frame(maxWidth: .infinity, alignment: .leading)
-        } else if detail.status == .unavailable {
+        } else if detail.status == .unavailable || selectionCoordinator.resolutionError != nil {
             HStack {
-                Label("Place details are unavailable", systemImage: "mappin.slash")
+                Label(selectionCoordinator.resolutionError ?? String(localized: "Place details are unavailable"),
+                      systemImage: "mappin.slash")
                 Spacer()
                 Button("Dismiss", systemImage: "xmark", action: closePlace).labelStyle(.iconOnly)
             }
@@ -833,6 +845,8 @@ struct ExplorerView: View {
 
     private func cancelSearch() {
         searchFocused = false
+        selectionCoordinator.cancel()
+        selectionCoordinator.clearBatch()
         search.clear()
         searchCamera = nil
         searchAnchor = nil
@@ -844,6 +858,7 @@ struct ExplorerView: View {
 
     private func closePlace() {
         detail.cancel()
+        selectionCoordinator.cancel()
         map.clearSelection()
         transition { $0.closePlace() }
         if presentation.context == .search, let previous = returnSearchViewport {
@@ -939,8 +954,35 @@ struct ExplorerView: View {
         map.clearSelection()
         search.query = suggestion.title
         library.record(suggestion.title)
-        prepareSubmittedSearch()
-        search.run(.suggestion(suggestion), region: map.region)
+        requestedTracking = nil
+        map.tracking = .off
+        searchCamera = nil
+        searchAnchor = nil
+        offersAreaSearch = false
+        movedWhileSearching = false
+
+        selectionCoordinator.resolveSuggestion(
+            suggestion,
+            provider: search.provider,
+            region: map.region,
+            inVisibleRegion: search.inVisibleRegion,
+            onCategory: { category in
+                prepareSubmittedSearch()
+                runCategory(category)
+            },
+            onResolved: { place in
+                search.installResolvedBatch([place], queryText: suggestion.title)
+                selectSearchPlace(place)
+            },
+            onMultiple: { places in
+                prepareSubmittedSearch()
+                search.installResolvedBatch(places, queryText: suggestion.title)
+                showSearchResultsOnMap()
+            }
+        )
+        if selectionCoordinator.isResolving {
+            transition { $0.selectPlace() }
+        }
     }
 
     private func showSearchResultsOnMap() {
@@ -991,6 +1033,7 @@ struct ExplorerView: View {
     }
 
     private func selectSearchPlace(_ place: PlaceResult) {
+        selectionCoordinator.bindBatch(search.places, selectedID: place.id)
         pick(MapSelection(point: place.point, item: place.item, searchResultID: place.id,
                           provider: place.provider, externalID: place.externalID))
     }

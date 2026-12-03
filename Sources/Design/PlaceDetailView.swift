@@ -31,6 +31,9 @@ struct PlaceDetailView: View {
     let units: DistanceUnits
     var settings: MapSettings? = nil
     var isOffline: Bool = false
+    var batchIndex: Int? = nil
+    var batchCount: Int = 0
+    var onStepResult: ((Int) -> Void)? = nil
     let onRoute: () -> Void
     let onMeasure: () -> Void
 
@@ -64,7 +67,22 @@ struct PlaceDetailView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let idx = batchIndex, batchCount > 1, let onStepResult {
+                resultPagerBar(index: idx, total: batchCount, onStep: onStepResult)
+            }
             heading
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 24).onEnded { value in
+                        guard let onStepResult, batchCount > 1,
+                              abs(value.translation.width) > abs(value.translation.height) * 1.2 else { return }
+                        if value.translation.width < -28 {
+                            onStepResult(1)
+                        } else if value.translation.width > 28 {
+                            onStepResult(-1)
+                        }
+                    }
+                )
             actionBar
             if let photos = enrichment.details?.photos, !photos.isEmpty {
                 photoGallery(photos)
@@ -104,6 +122,50 @@ struct PlaceDetailView: View {
             }
             await lookAroundTask
         }
+    }
+
+    private func resultPagerBar(index: Int, total: Int, onStep: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                NovaHaptics.selection()
+                onStep(-1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(index > 0 ? Color.primary : Color.secondary.opacity(0.4))
+                    .frame(width: 30, height: 30)
+                    .background(NovaPalette.inset, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(index <= 0)
+            .accessibilityLabel("Previous result")
+
+            Spacer()
+
+            Text("\(index + 1) / \(total)")
+                .font(.caption.weight(.bold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("placeDetailPagerCount")
+
+            Spacer()
+
+            Button {
+                NovaHaptics.selection()
+                onStep(1)
+            } label: {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(index + 1 < total ? Color.primary : Color.secondary.opacity(0.4))
+                    .frame(width: 30, height: 30)
+                    .background(NovaPalette.inset, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(index + 1 >= total)
+            .accessibilityLabel("Next result")
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .novaGlassCard(radius: 14)
     }
 
     private var heading: some View {
