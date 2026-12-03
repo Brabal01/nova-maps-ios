@@ -10,7 +10,8 @@ final class ReleaseSmokeTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        // 1. Explorer & coordinate search (no external network required)
+        // 1. Live map visible + Explorer & coordinate search (no external network required)
+        XCTAssertTrue(app.otherElements["liveMap"].waitForExistence(timeout: 12))
         let search = app.textFields["placeSearch"]
         XCTAssertTrue(search.waitForExistence(timeout: 12))
         search.tap()
@@ -23,6 +24,7 @@ final class ReleaseSmokeTests: XCTestCase {
         if app.buttons["cancelPlaceSearch"].waitForExistence(timeout: 3) {
             app.buttons["cancelPlaceSearch"].tap()
         }
+        XCTAssertTrue(app.otherElements["liveMap"].exists)
 
         // 2. Floating Map Layers
         let layers = app.buttons["mapLayersButton"]

@@ -38,7 +38,8 @@ struct NavigationDiagnosticsView: View {
                     .font(.footnote)
                 Button("Export navigation report") {
                     do {
-                        document = Report(data: try log.export(roadObjects: road.objectDiagnostics))
+                        document = Report(data: try log.export(roadObjects: road.objectDiagnostics,
+                                                               searchDiagnostics: search.diagnostics))
                         exporting = true
                     } catch { exportFailed = true }
                 }
@@ -48,21 +49,49 @@ struct NavigationDiagnosticsView: View {
                     .disabled(log.entries.isEmpty)
             }
 
-            Section("Search provider") {
+            Section("Search diagnostics") {
+                let sd = search.diagnostics
                 if let settings {
                     LabeledContent("Search provider") { Text(settings.searchProvider.title) }
                 }
                 LabeledContent("Google Places") { Text("Unavailable") }
-                LabeledContent("Last search results", value: search.places.count.formatted())
-                let providers = Set(search.places.map(\.provider))
-                if !providers.isEmpty {
-                    LabeledContent("Result providers", value: providers.map(\.displayName).sorted().joined(separator: ", "))
+                if let intent = sd.intent {
+                    LabeledContent("Search intent", value: intent.rawValue)
                 }
-                if settings?.searchProvider == .photonOSM, providers == [.appleMaps] {
-                    LabeledContent("Provider fallback", value: PlaceProviderKind.appleMaps.displayName)
+                LabeledContent("Request state", value: sd.requestState)
+                LabeledContent("Raw search results", value: sd.rawResultCount.formatted())
+                LabeledContent("Last search results", value: sd.uniqueResultCount.formatted())
+                LabeledContent("Local relevant results", value: sd.locallyRelevantCount.formatted())
+                LabeledContent("Viewport camera targets", value: sd.cameraTargetCount.formatted())
+                LabeledContent("Visible map markers", value: sd.visibleMarkerCount.formatted())
+                LabeledContent("Filtered outliers", value: sd.filteredOutlierCount.formatted())
+                LabeledContent("Camera strategy", value: sd.cameraStrategy.rawValue)
+                LabeledContent("Zoom change reason", value: sd.zoomReason)
+                if !sd.returnedProviders.isEmpty {
+                    LabeledContent("Result providers", value: sd.returnedProviders.joined(separator: ", "))
                 }
+                if let fallback = sd.activeFallback {
+                    LabeledContent("Provider fallback", value: fallback)
+                }
+                if let ms = sd.processingDurationMs {
+                    LabeledContent("Processing time", value: "\(ms) ms")
+                }
+                LabeledContent("Search cache entries", value: sd.cacheEntryCount.formatted())
                 if case .failed = search.state {
                     Text("Search request failed").foregroundStyle(.secondary)
+                }
+            }
+
+            Section("Runtime stability") {
+                let health = log.runtimeHealth
+                LabeledContent("App version", value: "\(health.version) (\(health.build))")
+                LabeledContent("Current screen", value: health.currentScreen)
+                LabeledContent("Active subsystem", value: health.activeSubsystem)
+                LabeledContent("Active overlays", value: log.renderDiagnostics.activeOverlayCount.formatted())
+                LabeledContent("Map annotations", value: health.mapAnnotationCount.formatted())
+                LabeledContent("Recorded transitions", value: health.recentTransitions.count.formatted())
+                if let lastError = health.lastErrorCode {
+                    LabeledContent("Last error", value: lastError)
                 }
             }
 

@@ -75,7 +75,7 @@ struct PlaceDetailView: View {
                 .gesture(
                     DragGesture(minimumDistance: 24).onEnded { value in
                         guard let onStepResult, batchCount > 1,
-                              abs(value.translation.width) > abs(value.translation.height) * 1.2 else { return }
+                              abs(value.translation.width) > abs(value.translation.height) * 1.35 else { return }
                         if value.translation.width < -28 {
                             onStepResult(1)
                         } else if value.translation.width > 28 {

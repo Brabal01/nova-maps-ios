@@ -15,7 +15,8 @@ struct ExplorerView: View {
     @State private var navigation = NavigationSession()
     @State private var presentation = ExplorerPresentation()
     @State private var selectionCoordinator = PlaceSelectionCoordinator()
-    @State private var searchCamera: RouteCameraRequest?
+    @State private var searchCameraDecision: SearchCameraDecision?
+    @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
     @State private var returnSearchViewport: MKCoordinateRegion?
     @State private var offersAreaSearch = false
@@ -91,6 +92,7 @@ struct ExplorerView: View {
             Text("Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.")
         }
         .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
+        .onChange(of: settings.searchProvider) { _, _ in search.providerPreferenceChanged() }
         .onChange(of: routes.session.alternatives.map(\.id)) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
         .onChange(of: settings.integrateTrafficIntoRoute) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
         .onChange(of: routes.selectedTrafficSnapshot) { recordPlannerTraffic() }
@@ -134,9 +136,21 @@ struct ExplorerView: View {
             ZStack(alignment: .bottom) {
                 MapCanvas(engine: map, settings: settings, locationEngine: location, showLocation: location.access == .allowed,
                           planningRoute: routes.isOpen, selectingRoutePoint: routes.isPickingOnMap,
-                          routeContent: routes.mapContent(settings: settings), routeCamera: routes.isOpen ? routes.session.camera : searchCamera,
+                          routeContent: routes.mapContent(settings: settings), routeCamera: routes.isOpen ? routes.session.camera : nil,
+                          searchCameraDecision: routes.isOpen ? nil : searchCameraDecision,
                           awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
                           searchPlaces: searchPlaces, onSearchPlace: selectSearchPlace,
+                          onClusterSelect: { places in
+                              clusterPlaces = places
+                              resize(.middle)
+                          },
+                          onSearchMarkerCount: { count in
+                              search.updateVisibleMarkerCount(count)
+                              navigation.log.recordRuntimeMetrics(
+                                  annotationCount: count,
+                                  searchCacheEntries: search.diagnostics.cacheEntryCount
+                              )
+                          },
                           savedPins: library.mapVisiblePins, savedCollections: library.collections,
                           onSavedPin: openSavedPin,
                           pickingMeasurement: presentation.context == .measurement,
@@ -206,25 +220,24 @@ struct ExplorerView: View {
                     .padding(.horizontal, NovaLayout.gutter)
                     .padding(.top, showsHomeCategories ? 2 : 6)
 
-                    Spacer(minLength: 0)
-                }
-
-                // Floating "Search this area" pill directly above the bottom sheet
-                if offersAreaSearch && !routes.isOpen && presentation.context == .search &&
-                    !searchFocused && search.canSearchArea {
-                    Button(action: searchVisibleArea) {
-                        Label("Search this area", systemImage: "viewfinder")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(NovaPalette.accent)
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 42)
-                            .novaGlassPill()
+                    // Floating "Search this area" pill near top-center after manual pan/zoom
+                    if offersAreaSearch && !routes.isOpen && presentation.context == .search &&
+                        !searchFocused && search.canSearchArea {
+                        Button(action: searchVisibleArea) {
+                            Label("Search this area", systemImage: "viewfinder")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(NovaPalette.accent)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 40)
+                                .novaGlassPill()
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(connectivity.isOffline)
+                        .accessibilityIdentifier("mapAreaSearch")
+                        .transition(.scale(scale: 0.92).combined(with: .opacity))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(connectivity.isOffline)
-                    .padding(.bottom, effectiveBottomInset + 14)
-                    .accessibilityIdentifier("mapAreaSearch")
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+
+                    Spacer(minLength: 0)
                 }
 
                 // Floating Liquid Glass Map Layers overlay (no full-screen interruption!)
@@ -281,11 +294,19 @@ struct ExplorerView: View {
             if command != nil { map.tracking = .off }
         }
         .onChange(of: search.batch?.id) { _, _ in
-            guard search.batch != nil, presentation.context == .search, !routes.isOpen else { return }
+            guard let batch = search.batch, presentation.context == .search, !routes.isOpen else { return }
             offersAreaSearch = false
-            if search.places.count == 1, let single = search.places.first, !movedWhileSearching {
+            clusterPlaces = nil
+            navigation.log.recordRuntimeMetrics(searchCacheEntries: search.diagnostics.cacheEntryCount)
+            if batch.inVisibleAreaSearch || movedWhileSearching {
+                searchAnchor = map.region
+                searchCameraDecision = nil
+                return
+            }
+            if let decision = batch.cameraDecision, decision.autoSelectSingleResult,
+               let single = batch.places.first {
                 selectSearchPlace(single)
-            } else if !movedWhileSearching && !search.places.isEmpty {
+            } else if !batch.places.isEmpty {
                 showSearchResultsOnMap()
             }
         }
@@ -474,7 +495,8 @@ struct ExplorerView: View {
                             detail.cancel()
                             map.clearSelection()
                             offersAreaSearch = false
-                            searchCamera = nil
+                            searchCameraDecision = nil
+                            clusterPlaces = nil
                             transition { $0.beginSearch() }
                         }
                     }
@@ -667,8 +689,10 @@ struct ExplorerView: View {
                             batchCount: selectionCoordinator.activeBatch.count,
                             onStepResult: { delta in
                                 if let next = selectionCoordinator.stepResult(delta: delta) {
+                                    let needsCameraMove = !SearchSpatialAnalyzer.contains(next.point, in: map.region, marginFactor: 0.72)
                                     pick(MapSelection(point: next.point, item: next.item, searchResultID: next.id,
-                                                      provider: next.provider, externalID: next.externalID))
+                                                      provider: next.provider, externalID: next.externalID),
+                                         focus: needsCameraMove)
                                 }
                             },
                             onRoute: { openRoutePlanner(destination: RouteWaypoint(selection: selection)) },
@@ -678,10 +702,14 @@ struct ExplorerView: View {
             detailStatus
         } else {
             SearchContents(search: search, library: library, map: map, units: settings.units,
-                           offline: connectivity.isOffline, onSubmit: submit, onCategory: searchCategory,
+                           offline: connectivity.isOffline,
+                           clusterPlaces: clusterPlaces,
+                           onClearCluster: { clusterPlaces = nil },
+                           onSubmit: submit, onCategory: searchCategory,
                            onSuggestion: searchSuggestion, onResult: selectSearchPlace, onSavedPin: openSavedPin,
                            onRecentPlace: openRecentPlace,
                            onShowResults: showSearchResultsOnMap,
+                           onSearchWider: { searchWiderArea() },
                            onRetry: { repeatSearch(area: false) })
         }
     }
@@ -776,7 +804,8 @@ struct ExplorerView: View {
         showLayersOverlay = false
         detail.cancel()
         searchFocused = false
-        searchCamera = nil
+        searchCameraDecision = nil
+        clusterPlaces = nil
         map.tracking = .off
         routes.open(destination: destination)
         if let mode { routes.session.setMode(mode) }
@@ -912,6 +941,12 @@ struct ExplorerView: View {
 
     private func transition(_ change: (inout ExplorerPresentation) -> Void) {
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { change(&presentation) }
+        let stateName = String(describing: presentation.context)
+        navigation.log.recordScreenTransition(
+            screen: stateName,
+            subsystem: routes.isOpen ? "routing" : "explorer",
+            event: "contextChanged"
+        )
     }
 
     private func restoreExplorerPanel() {
@@ -927,7 +962,8 @@ struct ExplorerView: View {
         selectionCoordinator.cancel()
         selectionCoordinator.clearBatch()
         search.clear()
-        searchCamera = nil
+        searchCameraDecision = nil
+        clusterPlaces = nil
         searchAnchor = nil
         returnSearchViewport = nil
         offersAreaSearch = false
@@ -948,7 +984,7 @@ struct ExplorerView: View {
 
     private func beginMeasurement(at point: GeoPoint) {
         map.measurementOrigin = point
-        searchCamera = nil
+        searchCameraDecision = nil
         transition { $0.startMeasurement() }
     }
 
@@ -1014,7 +1050,7 @@ struct ExplorerView: View {
             if let category = PlaceCategory.fromGeneralQuery(query) {
                 runCategory(category)
             } else {
-                search.run(.text(query), region: map.region)
+                search.run(.text(query), region: map.region, userLocation: map.routingLocation())
             }
         }
     }
@@ -1035,7 +1071,8 @@ struct ExplorerView: View {
         library.record(suggestion.title)
         requestedTracking = nil
         map.tracking = .off
-        searchCamera = nil
+        searchCameraDecision = nil
+        clusterPlaces = nil
         searchAnchor = nil
         offersAreaSearch = false
         movedWhileSearching = false
@@ -1050,12 +1087,14 @@ struct ExplorerView: View {
                 runCategory(category)
             },
             onResolved: { place in
-                search.installResolvedBatch([place], queryText: suggestion.title)
+                search.installResolvedBatch([place], queryText: suggestion.title,
+                                            region: map.region, userLocation: map.routingLocation())
                 selectSearchPlace(place)
             },
             onMultiple: { places in
                 prepareSubmittedSearch()
-                search.installResolvedBatch(places, queryText: suggestion.title)
+                search.installResolvedBatch(places, queryText: suggestion.title,
+                                            region: map.region, userLocation: map.routingLocation())
                 showSearchResultsOnMap()
             }
         )
@@ -1069,13 +1108,25 @@ struct ExplorerView: View {
         searchFocused = false
         map.tracking = .off
         resize(.middle)
-        searchCamera = RouteCameraRequest(points: SearchViewport.fitPoints(search.places.map(\.point)))
+        if let decision = search.lastCameraDecision {
+            searchCameraDecision = decision.strategy == .keepCurrent ? nil : decision
+        } else {
+            let points = SearchViewport.fitPoints(search.places.map(\.point), contextCenter: GeoPoint(coordinate: map.region.center))
+            searchCameraDecision = SearchCameraDecision(
+                strategy: .fitLocalCluster,
+                reason: "explicitShowOnMap",
+                targetPoints: points,
+                minimumSpanMeters: 900,
+                maximumSpanMeters: SearchSpatialAnalyzer.defaultLocalRadiusMeters
+            )
+        }
     }
 
     private func prepareSubmittedSearch() {
         requestedTracking = nil
         map.tracking = .off
-        searchCamera = nil
+        searchCameraDecision = nil
+        clusterPlaces = nil
         searchAnchor = nil
         offersAreaSearch = false
         movedWhileSearching = false
@@ -1084,34 +1135,47 @@ struct ExplorerView: View {
 
     private func runCategory(_ category: PlaceCategory) {
         let region = SearchViewport.nearby(map.region, location: map.routingLocation(), scoped: search.inVisibleRegion)
-        search.run(.category(category), region: region)
+        search.run(.category(category), region: region, userLocation: map.routingLocation())
     }
 
     private func mapWillMoveManually() {
         routes.session.manualMapMove()
         if case .loading = search.state { movedWhileSearching = true }
         if searchAnchor == nil { searchAnchor = map.region }
-        searchCamera = nil
+        searchCameraDecision = nil
     }
 
     private func mapViewportSettled(_ region: MKCoordinateRegion, manual: Bool) {
         guard presentation.context == .search, !searchFocused, !routes.isOpen, search.canSearchArea else { return }
         if manual, let searchAnchor {
             offersAreaSearch = SearchViewport.changedMeaningfully(from: searchAnchor, to: region)
-        } else if searchCamera != nil || searchAnchor == nil {
+        } else if searchCameraDecision != nil || searchAnchor == nil {
             searchAnchor = region
             offersAreaSearch = false
         }
     }
 
-    private func searchVisibleArea() { repeatSearch(area: true) }
+    private func searchVisibleArea() {
+        offersAreaSearch = false
+        searchCameraDecision = nil
+        clusterPlaces = nil
+        searchAnchor = map.region
+        movedWhileSearching = false
+        search.repeatLast(region: map.region, userLocation: map.routingLocation(), inArea: true)
+    }
+
+    private func searchWiderArea() {
+        prepareSubmittedSearch()
+        search.searchWiderArea(from: map.region, userLocation: map.routingLocation())
+    }
 
     private func repeatSearch(area: Bool) {
         prepareSubmittedSearch()
-        search.repeatLast(region: map.region, inArea: area)
+        search.repeatLast(region: map.region, userLocation: map.routingLocation(), inArea: area)
     }
 
     private func selectSearchPlace(_ place: PlaceResult) {
+        clusterPlaces = nil
         library.recordRecentPlace(title: place.title, subtitle: place.shortAddress, point: place.point,
                                   provider: place.provider, externalID: place.externalID)
         selectionCoordinator.bindBatch(search.places, selectedID: place.id)
@@ -1130,7 +1194,7 @@ struct ExplorerView: View {
         searchFocused = false
         showLayersOverlay = false
         if presentation.context == .search { returnSearchViewport = map.region }
-        searchCamera = nil
+        searchCameraDecision = nil
         feedback()
         map.select(place, focus: focus)
         transition { $0.selectPlace() }
@@ -1148,7 +1212,7 @@ struct ExplorerView: View {
         searchFocused = false
         showLayersOverlay = false
         if presentation.context == .search { returnSearchViewport = map.region }
-        searchCamera = nil
+        searchCameraDecision = nil
         map.clearSelection()
         transition { $0.selectPlace() }
         detail.resolve(MKMapItemRequest(mapFeatureAnnotation: feature)) { pick($0) }

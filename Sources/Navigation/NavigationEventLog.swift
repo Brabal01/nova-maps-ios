@@ -73,8 +73,52 @@ final class NavigationEventLog {
         }
     }
 
+    struct RuntimeStateTransition: Equatable, Encodable, Sendable {
+        let timestamp: TimeInterval
+        let screen: String
+        let subsystem: String
+        let event: String
+    }
+
+    struct RuntimeHealthSnapshot: Equatable, Encodable, Sendable {
+        var version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        var build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+        var commitSHA: String = Bundle.main.object(forInfoDictionaryKey: "NovaCommitSHA") as? String ?? "unavailable"
+        var currentScreen: String = "browse"
+        var activeSubsystem: String = "explorer"
+        var mapAnnotationCount: Int = 0
+        var searchCacheEntries: Int = 0
+        var lastErrorCode: String? = nil
+        var recentTransitions: [RuntimeStateTransition] = []
+    }
+
     private(set) var lastRoundabout: RoundaboutObservation?
     private(set) var lastTraffic: TrafficObservation?
+    private(set) var runtimeHealth = RuntimeHealthSnapshot()
+
+    func recordScreenTransition(screen: String, subsystem: String, event: String) {
+        runtimeHealth.currentScreen = screen
+        runtimeHealth.activeSubsystem = subsystem
+        let transition = RuntimeStateTransition(
+            timestamp: Date().timeIntervalSince1970.rounded(),
+            screen: screen,
+            subsystem: subsystem,
+            event: event
+        )
+        if runtimeHealth.recentTransitions.last?.screen != screen ||
+            runtimeHealth.recentTransitions.last?.event != event {
+            runtimeHealth.recentTransitions.append(transition)
+            if runtimeHealth.recentTransitions.count > 80 {
+                runtimeHealth.recentTransitions.removeFirst(runtimeHealth.recentTransitions.count - 80)
+            }
+        }
+    }
+
+    func recordRuntimeMetrics(annotationCount: Int? = nil, searchCacheEntries: Int? = nil, lastErrorCode: String? = nil) {
+        if let annotationCount { runtimeHealth.mapAnnotationCount = max(0, annotationCount) }
+        if let searchCacheEntries { runtimeHealth.searchCacheEntries = max(0, searchCacheEntries) }
+        if let lastErrorCode { runtimeHealth.lastErrorCode = lastErrorCode }
+    }
 
     func recordTraffic(_ snapshot: RouteTrafficSnapshot?, showsAppleFallback: Bool) {
         guard let snapshot else { return }
@@ -144,15 +188,20 @@ final class NavigationEventLog {
 
     func clear() { entries.removeAll() }
 
-    func export(roadObjects: NavigationRoadIntelligence.ObjectDiagnostics? = nil) throws -> Data {
+    func export(
+        roadObjects: NavigationRoadIntelligence.ObjectDiagnostics? = nil,
+        searchDiagnostics: SearchDiagnosticsSnapshot? = nil
+    ) throws -> Data {
         struct Report: Encodable {
             let version: String
             let build: String
             let anonymized: Bool
+            let runtimeHealth: RuntimeHealthSnapshot
             let routeRendering: RouteRenderDiagnostics
             let roadObjects: NavigationRoadIntelligence.ObjectDiagnostics?
             let roundabout: RoundaboutObservation?
             let traffic: TrafficObservation?
+            let search: SearchDiagnosticsSnapshot?
             let events: [Entry]
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
@@ -160,7 +209,9 @@ final class NavigationEventLog {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(Report(version: version, build: build, anonymized: true,
+                                         runtimeHealth: runtimeHealth,
                                          routeRendering: renderDiagnostics, roadObjects: roadObjects,
-                                         roundabout: lastRoundabout, traffic: lastTraffic, events: entries))
+                                         roundabout: lastRoundabout, traffic: lastTraffic,
+                                         search: searchDiagnostics, events: entries))
     }
 }

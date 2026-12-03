@@ -25,48 +25,273 @@ final class SavedPinAnnotation: NSObject, MKAnnotation {
     }
 }
 
+/// Pure, testable spatial selection, screen-space collision-aware label placement,
+/// and cluster-tap resolution for Search Results on Map 3.0.
+enum SearchMapMarkerLayout {
+    enum ClusterTapAction: Equatable {
+        case zoom(MKCoordinateRegion)
+        case showList
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            switch (lhs, rhs) {
+            case (.showList, .showList): return true
+            case let (.zoom(a), .zoom(b)):
+                return abs(a.center.latitude - b.center.latitude) < 1e-6 &&
+                    abs(a.center.longitude - b.center.longitude) < 1e-6 &&
+                    abs(a.span.latitudeDelta - b.span.latitudeDelta) < 1e-6 &&
+                    abs(a.span.longitudeDelta - b.span.longitudeDelta) < 1e-6
+            default: return false
+            }
+        }
+    }
+
+    struct LabelCandidate: Sendable {
+        let id: UUID
+        let screenPoint: CGPoint
+        let priority: Int
+        let isSelected: Bool
+    }
+
+    /// Selects results relevant to the current visible viewport (1.25x margin for smooth panning),
+    /// always preserving the selected pin even if outside the initial cap.
+    static func selectVisible(
+        results: [PlaceResult],
+        selectedID: UUID?,
+        region: MKCoordinateRegion,
+        viewportSize: CGSize
+    ) -> [PlaceResult] {
+        guard !results.isEmpty else { return [] }
+        let area = max(1, viewportSize.width * viewportSize.height)
+        let screenFactor = min(1.35, max(0.75, area / (390.0 * 700.0)))
+        let baseLimit: Int = if region.span.latitudeDelta > 1.5 {
+            24
+        } else if region.span.latitudeDelta > 0.35 {
+            36
+        } else {
+            54
+        }
+        let maxVisible = max(12, Int((Double(baseLimit) * screenFactor).rounded()))
+        let center = GeoPoint(coordinate: region.center)
+
+        // Prioritize results currently inside the expanded viewport so panning reveals loaded batch results.
+        let indexed = results.enumerated().map { (index: $0.offset, place: $0.element) }
+        let inViewport = indexed.filter { SearchSpatialAnalyzer.contains($0.place.point, in: region, marginFactor: 1.25) }
+
+        let chosen: [PlaceResult]
+        if !inViewport.isEmpty {
+            let scored = inViewport.sorted { lhs, rhs in
+                let lDist = center.map { lhs.place.point.distance(to: $0) } ?? 0
+                let rDist = center.map { rhs.place.point.distance(to: $0) } ?? 0
+                // Combine original relevance rank with proximity to viewport center
+                let lScore = Double(lhs.index) * 180.0 + lDist * 0.15
+                let rScore = Double(rhs.index) * 180.0 + rDist * 0.15
+                return lScore < rScore
+            }
+            chosen = Array(scored.prefix(maxVisible).map(\.place))
+        } else {
+            // If user panned away from all loaded results, keep top ranked markers as orientation context.
+            chosen = Array(results.prefix(min(16, maxVisible)))
+        }
+
+        var visible = chosen
+        if let selectedID,
+           !visible.contains(where: { $0.id == selectedID }),
+           let selectedPlace = results.first(where: { $0.id == selectedID }) {
+            visible.append(selectedPlace)
+        }
+        return visible
+    }
+
+    /// Screen-space collision-aware label placement:
+    /// - The selected pin ALWAYS gets a visible label when in viewport.
+    /// - Other relevant markers get `.visible` labels whenever their estimated label box fits
+    ///   without overlapping higher-priority labels, adapting automatically to actual screen size.
+    static func assignVisibleLabels(
+        candidates: [LabelCandidate],
+        viewportSize: CGSize
+    ) -> Set<UUID> {
+        guard !candidates.isEmpty, viewportSize.width > 40, viewportSize.height > 40 else {
+            return Set(candidates.filter(\.isSelected).map(\.id))
+        }
+        let usableRect = CGRect(
+            x: 12,
+            y: 12,
+            width: max(40, viewportSize.width - 24),
+            height: max(40, viewportSize.height - 24)
+        )
+        let labelWidth: CGFloat = min(118, max(88, viewportSize.width * 0.27))
+        let labelHeight: CGFloat = 30
+        let ordered = candidates.sorted { lhs, rhs in
+            if lhs.isSelected != rhs.isSelected { return lhs.isSelected }
+            return lhs.priority < rhs.priority
+        }
+
+        var accepted: Set<UUID> = []
+        var occupied: [CGRect] = []
+        occupied.reserveCapacity(min(24, ordered.count))
+
+        for item in ordered {
+            guard item.screenPoint.x.isFinite, item.screenPoint.y.isFinite else { continue }
+            let box = CGRect(
+                x: item.screenPoint.x - labelWidth * 0.5,
+                y: item.screenPoint.y - labelHeight * 0.5,
+                width: labelWidth,
+                height: labelHeight
+            )
+            if item.isSelected {
+                accepted.insert(item.id)
+                occupied.append(box.insetBy(dx: -6, dy: -4))
+                continue
+            }
+            guard usableRect.contains(item.screenPoint) else { continue }
+            let collides = occupied.contains { $0.intersects(box) }
+            if !collides {
+                accepted.insert(item.id)
+                occupied.append(box.insetBy(dx: -4, dy: -3))
+            }
+        }
+        return accepted
+    }
+
+    /// Decides whether tapping a cluster should smoothly zoom in or show a compact list
+    /// (for same-building / co-located places where further zoom will not separate members).
+    static func clusterTapAction(
+        memberPoints: [GeoPoint],
+        currentRegion: MKCoordinateRegion
+    ) -> ClusterTapAction {
+        guard memberPoints.count >= 2 else { return .showList }
+        var maxSpread: Double = 0
+        for i in memberPoints.indices {
+            for j in (i + 1)..<memberPoints.count {
+                maxSpread = max(maxSpread, memberPoints[i].distance(to: memberPoints[j]))
+            }
+        }
+        // Co-located businesses (e.g. same building / mall) or already at street zoom -> show compact list!
+        if maxSpread <= 35 || currentRegion.span.latitudeDelta <= 0.0025 {
+            return .showList
+        }
+
+        let lats = memberPoints.map(\.latitude)
+        let lons = memberPoints.map(\.longitude)
+        guard let minLat = lats.min(), let maxLat = lats.max(),
+              let minLon = lons.min(), let maxLon = lons.max() else { return .showList }
+
+        let rawLatDelta = max(0.0028, (maxLat - minLat) * 1.6)
+        let rawLonDelta = max(0.0032, (maxLon - minLon) * 1.6)
+        // Never zoom OUT on cluster tap!
+        let targetLatDelta = min(currentRegion.span.latitudeDelta * 0.72, rawLatDelta)
+        let targetLonDelta = min(currentRegion.span.longitudeDelta * 0.72, rawLonDelta)
+
+        let center = CLLocationCoordinate2D(latitude: (minLat + maxLat) * 0.5, longitude: (minLon + maxLon) * 0.5)
+        let region = MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: max(0.0022, targetLatDelta),
+                                   longitudeDelta: max(0.0026, targetLonDelta))
+        )
+        guard let safe = MapGeometrySafety.sanitizedRegion(region) else { return .showList }
+        return .zoom(safe)
+    }
+}
+
 @MainActor
 final class SearchMapMarkers {
+    private struct MarkerSignature: Equatable {
+        let title: String
+        let lat: Double
+        let lon: Double
+        let category: PlaceCategory?
+        let isSelected: Bool
+        let showTitle: Bool
+    }
+
     private var markers: [UUID: SearchResultAnnotation] = [:]
+    private var signatures: [UUID: MarkerSignature] = [:]
+    private var visibleLabelIDs: Set<UUID> = []
     private var selection: UUID?
     private static let reuseID = "NovaSearchResult"
     private static let clusterReuseID = "NovaSearchCluster"
 
+    private(set) var visibleMarkerCount: Int = 0
+
     func update(on map: MKMapView, results: [PlaceResult], selected: UUID?) {
-        // Adaptive POI density based on map zoom span while always retaining the selected POI.
-        let maxVisible = Self.adaptiveLimit(for: map.region.span.latitudeDelta)
-        var visibleResults = Array(results.prefix(maxVisible))
-        if let selected,
-           !visibleResults.contains(where: { $0.id == selected }),
-           let selectedPlace = results.first(where: { $0.id == selected }) {
-            visibleResults.append(selectedPlace)
+        let visibleResults = SearchMapMarkerLayout.selectVisible(
+            results: results,
+            selectedID: selected,
+            region: map.region,
+            viewportSize: map.bounds.size
+        )
+
+        // Compute screen-space collision-aware label visibility
+        let labelCandidates: [SearchMapMarkerLayout.LabelCandidate] = visibleResults.enumerated().map { idx, place in
+            let pt = map.bounds.width > 40 ? map.convert(place.point.coordinate, toPointTo: map) : .zero
+            return SearchMapMarkerLayout.LabelCandidate(
+                id: place.id,
+                screenPoint: pt,
+                priority: idx,
+                isSelected: selected == place.id
+            )
         }
+        visibleLabelIDs = SearchMapMarkerLayout.assignVisibleLabels(
+            candidates: labelCandidates,
+            viewportSize: map.bounds.size
+        )
 
         let ids = Set(visibleResults.map(\.id))
         let removed = Set(markers.keys).subtracting(ids)
-        if !removed.isEmpty { map.removeAnnotations(removed.compactMap { markers.removeValue(forKey: $0) }) }
+        if !removed.isEmpty {
+            map.removeAnnotations(removed.compactMap { markers.removeValue(forKey: $0) })
+            for id in removed { signatures.removeValue(forKey: id) }
+        }
 
         let oldSelection = selection
         selection = selected
         if oldSelection != selected {
             for id in [oldSelection, selected].compactMap({ $0 }) {
-                // Detach changed markers so MapKit can reevaluate their cluster membership.
-                if let marker = markers.removeValue(forKey: id) { map.removeAnnotation(marker) }
+                // Detach only selection-changed markers so MapKit re-evaluates cluster membership cleanly.
+                if let marker = markers.removeValue(forKey: id) {
+                    map.removeAnnotation(marker)
+                    signatures.removeValue(forKey: id)
+                }
             }
         }
 
-        let added = visibleResults.filter { markers[$0.id] == nil }.map { place in
-            let annotation = SearchResultAnnotation(place: place)
-            markers[place.id] = annotation
-            return annotation
+        var toAdd: [SearchResultAnnotation] = []
+        for place in visibleResults {
+            let isSelected = selected == place.id
+            let showTitle = isSelected || visibleLabelIDs.contains(place.id)
+            let sig = MarkerSignature(
+                title: place.title,
+                lat: place.point.latitude,
+                lon: place.point.longitude,
+                category: place.category,
+                isSelected: isSelected,
+                showTitle: showTitle
+            )
+            if let existing = markers[place.id] {
+                if signatures[place.id] != sig {
+                    let coordsChanged = existing.place.point != place.point || existing.place.title != place.title
+                    if coordsChanged {
+                        map.removeAnnotation(existing)
+                        let fresh = SearchResultAnnotation(place: place)
+                        markers[place.id] = fresh
+                        signatures[place.id] = sig
+                        toAdd.append(fresh)
+                    } else {
+                        signatures[place.id] = sig
+                        if let view = map.view(for: existing) as? MKMarkerAnnotationView {
+                            configure(view, for: existing, isSelected: isSelected, showTitle: showTitle)
+                        }
+                    }
+                }
+            } else {
+                let annotation = SearchResultAnnotation(place: place)
+                markers[place.id] = annotation
+                signatures[place.id] = sig
+                toAdd.append(annotation)
+            }
         }
-        if !added.isEmpty { map.addAnnotations(added) }
-    }
-
-    private static func adaptiveLimit(for latitudeDelta: CLLocationDegrees) -> Int {
-        if latitudeDelta > 1.5 { return 12 }
-        if latitudeDelta > 0.35 { return 20 }
-        return 40
+        if !toAdd.isEmpty { map.addAnnotations(toAdd) }
+        visibleMarkerCount = markers.count
     }
 
     /// Prominent Google-Maps-inspired crimson red tint for the actively selected place pin.
@@ -77,18 +302,33 @@ final class SearchMapMarkers {
             ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: Self.reuseID)
         view.annotation = annotation
         let isSelected = selection == annotation.place.id
+        let showTitle = isSelected || visibleLabelIDs.contains(annotation.place.id)
+        configure(view, for: annotation, isSelected: isSelected, showTitle: showTitle)
+        return view
+    }
+
+    private func configure(
+        _ view: MKMarkerAnnotationView,
+        for annotation: SearchResultAnnotation,
+        isSelected: Bool,
+        showTitle: Bool
+    ) {
         view.markerTintColor = isSelected
             ? Self.selectedPinTint
-            : (annotation.place.category?.markerTint ?? .systemGray)
-        view.glyphImage = UIImage(systemName: annotation.place.symbol,
-                                  withConfiguration: UIImage.SymbolConfiguration(pointSize: isSelected ? 20 : 14,
-                                                                                 weight: isSelected ? .bold : .semibold))
+            : (annotation.place.category?.markerTint ?? NovaPalette.route)
+        view.glyphImage = UIImage(
+            systemName: annotation.place.symbol,
+            withConfiguration: UIImage.SymbolConfiguration(
+                pointSize: isSelected ? 20 : (showTitle ? 15 : 13),
+                weight: isSelected ? .bold : .semibold
+            )
+        )
         view.glyphTintColor = .white
-        view.displayPriority = isSelected ? .required : .defaultHigh
-        view.zPriority = isSelected ? .max : .defaultUnselected
+        view.displayPriority = isSelected ? .required : (showTitle ? .defaultHigh : .defaultLow)
+        view.zPriority = isSelected ? .max : (showTitle ? .defaultSelected : .defaultUnselected)
         view.collisionMode = .circle
         view.clusteringIdentifier = isSelected ? nil : "nova-search"
-        view.titleVisibility = isSelected ? .visible : .adaptive
+        view.titleVisibility = isSelected ? .visible : (showTitle ? .visible : .adaptive)
         view.transform = isSelected ? CGAffineTransform(scaleX: 1.16, y: 1.16) : .identity
         view.isAccessibilityElement = true
         view.accessibilityLabel = annotation.place.title
@@ -96,7 +336,6 @@ final class SearchMapMarkers {
         view.accessibilityTraits.insert(.button)
         if isSelected { view.accessibilityTraits.insert(.selected) }
         else { view.accessibilityTraits.remove(.selected) }
-        return view
     }
 
     func view(for cluster: MKClusterAnnotation, on map: MKMapView) -> MKMarkerAnnotationView {
@@ -130,6 +369,8 @@ final class SavedMapMarkers {
     private var markers: [UUID: SavedPinAnnotation] = [:]
     private var signatures: [UUID: String] = [:]
     private static let reuseID = "NovaSavedPin"
+
+    var visibleMarkerCount: Int { markers.count }
 
     func update(on map: MKMapView, pins: [SavedPin], collections: [SavedCollection], visible: Bool) {
         guard visible else {

@@ -11,9 +11,12 @@ struct MapCanvas: UIViewRepresentable {
     let selectingRoutePoint: Bool
     let routeContent: RouteMapContent
     let routeCamera: RouteCameraRequest?
+    var searchCameraDecision: SearchCameraDecision? = nil
     let awaitingRoutingFix: Bool
     var searchPlaces: [PlaceResult] = []
     var onSearchPlace: ((PlaceResult) -> Void)?
+    var onClusterSelect: (([PlaceResult]) -> Void)? = nil
+    var onSearchMarkerCount: ((Int) -> Void)? = nil
     var savedPins: [SavedPin] = []
     var savedCollections: [SavedCollection] = []
     var onSavedPin: ((SavedPin) -> Void)? = nil
@@ -156,8 +159,15 @@ struct MapCanvas: UIViewRepresentable {
         let searchSelection = !navigationActive && !planningRoute && searchPlaces.contains {
             $0.id == engine.selection?.searchResultID
         }
-        coordinator.searchMarkers.update(on: map, results: searchPlaces,
-                                         selected: searchSelection ? engine.selection?.searchResultID : nil)
+        let selectedSearchID = searchSelection ? engine.selection?.searchResultID : nil
+        coordinator.searchMarkers.update(on: map, results: searchPlaces, selected: selectedSearchID)
+        let markerCount = coordinator.searchMarkers.visibleMarkerCount
+        if coordinator.lastReportedSearchMarkerCount != markerCount {
+            coordinator.lastReportedSearchMarkerCount = markerCount
+            if let onSearchMarkerCount {
+                Task { @MainActor in onSearchMarkerCount(markerCount) }
+            }
+        }
         coordinator.savedMarkers.update(on: map, pins: savedPins, collections: savedCollections,
                                         visible: !navigationActive && !planningRoute && searchPlaces.isEmpty)
         coordinator.updateSelection(on: map, selection: navigationActive || planningRoute || searchSelection ? nil : engine.selection,
@@ -184,6 +194,7 @@ struct MapCanvas: UIViewRepresentable {
             coordinator?.parent.onRecenterCompleted?()
         }
         coordinator.updateRouteCamera(on: map, request: navigationActive && navigationFrame?.cameraState != .routeOverview ? nil : routeCamera)
+        coordinator.updateSearchCamera(on: map, decision: navigationActive || planningRoute ? nil : searchCameraDecision)
         coordinator.navigationCamera.update(on: map, frame: navigationFrame)
     }
 
@@ -200,6 +211,7 @@ struct MapCanvas: UIViewRepresentable {
         var lastMuted: Bool?
         var lastCommand: UUID?
         var lastReportedDiagnostics: RouteRenderDiagnostics?
+        var lastReportedSearchMarkerCount: Int?
         var routeTap: UITapGestureRecognizer?
         let routeOverlays = RouteOverlayManager()
         let searchMarkers = SearchMapMarkers()
@@ -207,9 +219,11 @@ struct MapCanvas: UIViewRepresentable {
         let navigationCamera = NavigationCameraController()
         private var viewportTask: Task<Void, Never>?
         private var routeCameraTask: Task<Void, Never>?
+        private var searchCameraTask: Task<Void, Never>?
         private var manualViewportPending = false
         private var navigationGestures = Set<ObjectIdentifier>()
         private var lastRouteCamera: UUID?
+        private var lastSearchCamera: UUID?
         private var selectionID: UUID?
         private var selectionPin: MKPointAnnotation?
         private var originPoint: GeoPoint?
@@ -228,6 +242,8 @@ struct MapCanvas: UIViewRepresentable {
             viewportTask = nil
             routeCameraTask?.cancel()
             routeCameraTask = nil
+            searchCameraTask?.cancel()
+            searchCameraTask = nil
             boundLocationEngine?.onHeadingUpdate = nil
             boundLocationEngine = nil
             navigationCamera.reset()
@@ -288,6 +304,18 @@ struct MapCanvas: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            if !parent.navigationActive && !parent.planningRoute && !parent.searchPlaces.isEmpty {
+                let selectedID = parent.searchPlaces.contains(where: { $0.id == parent.engine.selection?.searchResultID })
+                    ? parent.engine.selection?.searchResultID : nil
+                searchMarkers.update(on: mapView, results: parent.searchPlaces, selected: selectedID)
+                let count = searchMarkers.visibleMarkerCount
+                if lastReportedSearchMarkerCount != count {
+                    lastReportedSearchMarkerCount = count
+                    if let report = parent.onSearchMarkerCount {
+                        Task { @MainActor in report(count) }
+                    }
+                }
+            }
             guard !parent.navigationActive, let settled = parent.onViewportSettled else { return }
             let manual = manualViewportPending
             manualViewportPending = false
@@ -388,9 +416,18 @@ struct MapCanvas: UIViewRepresentable {
             }
             if let cluster = annotation as? MKClusterAnnotation {
                 mapView.deselectAnnotation(cluster, animated: false)
+                let memberPlaces = cluster.memberAnnotations.compactMap { ($0 as? SearchResultAnnotation)?.place }
                 let points = cluster.memberAnnotations.compactMap { GeoPoint(coordinate: $0.coordinate) }
-                RouteCameraController.apply(RouteCameraRequest(points: points), to: mapView,
-                                            animated: !UIAccessibility.isReduceMotionEnabled)
+                switch SearchMapMarkerLayout.clusterTapAction(memberPoints: points, currentRegion: mapView.region) {
+                case let .zoom(targetRegion):
+                    mapView.setRegion(targetRegion, animated: !UIAccessibility.isReduceMotionEnabled)
+                case .showList:
+                    if !memberPlaces.isEmpty {
+                        parent.onClusterSelect?(memberPlaces)
+                    } else if let first = points.first {
+                        RouteCameraController.focus(first, on: mapView, animated: !UIAccessibility.isReduceMotionEnabled)
+                    }
+                }
                 return
             }
             if let marker = annotation as? RouteMarkerAnnotation {
@@ -520,6 +557,19 @@ struct MapCanvas: UIViewRepresentable {
                 guard let self, let map, !Task.isCancelled, self.parent.routeCamera?.id == request.id else { return }
                 map.layoutIfNeeded()
                 RouteCameraController.apply(request, to: map)
+            }
+        }
+
+        func updateSearchCamera(on map: MKMapView, decision: SearchCameraDecision?) {
+            guard let decision, lastSearchCamera != decision.id else { return }
+            lastSearchCamera = decision.id
+            searchCameraTask?.cancel()
+            guard decision.strategy != .keepCurrent else { return }
+            searchCameraTask = Task { @MainActor [weak self, weak map] in
+                guard let self, let map, !Task.isCancelled,
+                      self.parent.searchCameraDecision?.id == decision.id else { return }
+                map.layoutIfNeeded()
+                SearchCameraController.apply(decision, to: map, animated: !UIAccessibility.isReduceMotionEnabled)
             }
         }
 

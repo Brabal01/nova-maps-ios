@@ -7,6 +7,8 @@ struct SearchContents: View {
     let map: MapEngine
     let units: DistanceUnits
     let offline: Bool
+    var clusterPlaces: [PlaceResult]? = nil
+    var onClearCluster: (() -> Void)? = nil
     let onSubmit: (String) -> Void
     let onCategory: (PlaceCategory) -> Void
     let onSuggestion: (PlaceSuggestion) -> Void
@@ -14,6 +16,7 @@ struct SearchContents: View {
     let onSavedPin: (SavedPin) -> Void
     var onRecentPlace: ((RecentPlaceEntry) -> Void)? = nil
     let onShowResults: () -> Void
+    var onSearchWider: (() -> Void)? = nil
     let onRetry: () -> Void
 
     @Environment(\.locale) private var locale
@@ -31,7 +34,7 @@ struct SearchContents: View {
             case .loading:
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("Searching Apple Maps")
+                    Text("Searching")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
@@ -42,40 +45,89 @@ struct SearchContents: View {
                     resultRows(search.places, origin: map.routingLocation())
                 }
             case let .results(places):
-                HStack(spacing: 8) {
-                    Text("Search results")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .textCase(.uppercase)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button(action: onShowResults) {
-                        Label("Show on map", systemImage: "arrow.up.left.and.arrow.down.right")
+                if let cluster = clusterPlaces, !cluster.isEmpty {
+                    HStack(spacing: 8) {
+                        Text("Places at this location")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(NovaPalette.accent)
-                            .padding(.horizontal, 11)
-                            .frame(minHeight: 32)
-                            .background(NovaPalette.accent.opacity(0.12), in: Capsule())
+                            .foregroundStyle(.secondary)
+                            .textCase(.uppercase)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        if let onClearCluster {
+                            Button("Show all", action: onClearCluster)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(NovaPalette.accent)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Show results on map")
-                    .accessibilityIdentifier("showSearchResultsOnMap")
+                    resultRows(cluster, origin: map.routingLocation())
+                } else {
+                    HStack(spacing: 8) {
+                        Text("Search results")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .textCase(.uppercase)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button(action: onShowResults) {
+                            Label("Show on map", systemImage: "arrow.up.left.and.arrow.down.right")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(NovaPalette.accent)
+                                .padding(.horizontal, 11)
+                                .frame(minHeight: 32)
+                                .background(NovaPalette.accent.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Show results on map")
+                        .accessibilityIdentifier("showSearchResultsOnMap")
+                    }
+                    if let partition = search.partition, partition.hasDistantOutliers {
+                        let local = partition.inAreaResults + partition.nearbyResults
+                        if !local.isEmpty {
+                            Text("In this area")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityAddTraits(.isHeader)
+                            resultRows(local, origin: map.routingLocation())
+                        }
+                        if !partition.distantResults.isEmpty {
+                            Text("Further away")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityAddTraits(.isHeader)
+                            resultRows(partition.distantResults, origin: map.routingLocation())
+                        }
+                    } else {
+                        resultRows(places, origin: map.routingLocation())
+                    }
                 }
-                resultRows(places, origin: map.routingLocation())
             case .empty:
                 VStack(alignment: .leading, spacing: 10) {
-                    NovaNotice(title: offline ? "No internet connection" : "No places found",
+                    NovaNotice(title: offline ? "No internet connection" : "No places found in this area",
                                icon: offline ? "wifi.slash" : "magnifyingglass", tone: offline ? .warning : .information)
-                    Button(action: onRetry) {
-                        Label("Try again", systemImage: "arrow.clockwise")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 40)
-                            .background(NovaPalette.accent.opacity(0.14), in: Capsule())
+                    HStack(spacing: 10) {
+                        if let onSearchWider {
+                            Button(action: onSearchWider) {
+                                Label("Search wider area", systemImage: "arrow.up.left.and.arrow.down.right")
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 40)
+                                    .background(NovaPalette.accent.opacity(0.14), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(NovaPalette.accent)
+                            .disabled(offline)
+                        }
+                        Button(action: onRetry) {
+                            Label("Try again", systemImage: "arrow.clockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 40)
+                                .background(NovaPalette.inset, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
+                        .disabled(offline)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(NovaPalette.accent)
-                    .disabled(offline)
                 }
             case .failed:
                 VStack(alignment: .leading, spacing: 10) {
