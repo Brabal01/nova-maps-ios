@@ -789,6 +789,6 @@
 "Google Places is restricted here" = "Google Places je zde omezen";
 "Google response is not supported" = "Odpověď Google není podporována";
 "Google Places is temporarily unavailable" = "Google Places je dočasně nedostupné";
-"Google Places" = "Google Places";
+
 "Google" = "Google";
 "Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable. Place details, opening hours, contact information and photographs are shown only when Google returned them in that public response; review text is not available there and is never simulated." = "Google Places je experimentální, samostatně volitelný poskytovatel. Používá veřejné vyhledávání míst Google Maps bez účtu, API klíče i fakturace, nikdy neobchází souhlas ani řízení přístupu a při nedostupnosti Google se vrací k Apple + Photon. Podrobnosti místa, otevírací dobu, kontaktní údaje a fotografie zobrazuje pouze tehdy, když je Google vrátil ve veřejné odpovědi; text recenzí tam není k dispozici a nikdy se nevykonstruuje.";
