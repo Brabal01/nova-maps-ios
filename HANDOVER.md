@@ -10,8 +10,9 @@
 - **Enrichment:** global suspension replaced by exact Photon OSM id eligibility, opt-in default OFF, no name/proximity matching, exact-id Overpass lookup, 30 min cache, one-second pacing, cancellation, expanded amenities, holiday-hour limitation. Google remains out of scope.
 - **Road Intelligence:** diagnostics now state disabled/GPS/loading/unmatched/matched and matched signals/stops/crossings/passed counts. The single GPS-derived Overpass pipeline and driving/Free-Drive scope are unchanged.
 - **Native rendering:** no custom driving/transparency renderer is present. Search camera and route camera padding now include safe-area insets; full-width traffic bands remain native overlays.
-- **Tests:** `V642MapSearchNavigationTests`; updated `POIDataSafetyTests`, `V63SearchAndGlobalMatrixTests`. Fast IPA compiles the app only; all XCTest/UI verification is manual Full Verification.
-- **Next step:** push checkpoint 1, verify the Fast IPA, fix any compiler diagnostics, then hand the build 28 IPA and the iPhone 14 checklist to the owner. Do not claim physical acceptance from compilation.
+- **Tests:** `V642MapSearchNavigationTests`; updated `POIDataSafetyTests`, `V63SearchAndGlobalMatrixTests`, plus UI journeys aligned with the compact map-first panel. Fast IPA compiles the app only; all XCTest/UI verification is manual Full Verification.
+- **Fast IPA build 28:** [run 47228314697](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697) **succeeded** at `e70cfd3`. Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697/artifacts/15784652418), `3,868,626` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
+- **Next step:** install the build 28 IPA on the iPhone 14 and run the checklist in the tracking document; dispatch the manual Full Verification workflow (targeted `NovaMapsTests/V642MapSearchNavigationTests` first, then the complete unit/UI/Release smoke suite). Do not claim physical acceptance from compilation.
 
 ## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2: Google Places Completion & Native Traffic (build 22/23 compile fixes)
 

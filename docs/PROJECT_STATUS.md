@@ -4,7 +4,8 @@
 
 - Branch `feature/v6-4-2-map-search-navigation-intelligence` from `3bd213d`. See [V6.4.2 tracking](V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md).
 - **Scope:** automatic map-first search presentation, settled-panel-aware marker/label/camera geometry, temporary basemap-POI suppression, search lifetime/planner return, roundabout multilingual ordinal hardening + topology diagnostics/prefetch, Road Intelligence verification counters, exact-id opt-in Photon enrichment, holiday-aware hours, and native traffic regression checks.
-- **Tests added:** `V642MapSearchNavigationTests`. **Executed:** none locally; manual `Full Verification` required.
+- **Tests added:** `V642MapSearchNavigationTests`; UI journeys aligned with the compact search panel. **Executed:** none locally; manual `Full Verification` required.
+- **Fast IPA build 28:** [run 47228314697](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697) **succeeded** at `e70cfd3`. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697/artifacts/15784652418) (`3,868,626` bytes) is `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
 - **Provider limits:** Apple routes still cannot use OSM topology; unseen Apple ordinals remain unknown. Turbo/split rings may remain unknown rather than guessed. No live cross-provider route audit was run on this host.
 - **Native rendering:** the removed custom route renderers remain absent; only standard `MKPolylineRenderer` is used.
 - **Physical iPhone 14:** pending build 28 installation and the checklist in the tracking document.

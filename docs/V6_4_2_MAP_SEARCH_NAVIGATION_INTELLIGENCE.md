@@ -112,6 +112,9 @@
 
 - Branch created.
 - Version/build set to `1.6.2` / `28` (builds `25`–`27` were intermediate Fast IPAs; build `27` added the manual-gesture guard).
+- **Fast IPA build 28:** [run 47228314697](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697) **succeeded** at `e70cfd3c255e1b62afc354c23a0f5edee7e42d4d` (Release SideStore ARM64 compile, packaging and IPA validation).
+- **Artifact:** [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697/artifacts/15784652418), `3,868,626` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`. The artifact contains `NovaMaps-v1.6.2-SideStore.ipa` for version `1.6.2` build `28`.
+- Later commits are documentation/UI-test alignment only; the application sources in the documented final HEAD are identical to `e70cfd3`.
 - Milestone A–F implementation is in place; CI/device verification is outstanding.
 - Next step: commit the manual-gesture correction and UI-test alignment, push, verify Fast IPA build `28`, then hand over the artifact and iPhone 14 checklist.
 

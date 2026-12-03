@@ -9,7 +9,8 @@
 - **Holiday/seasonal opening hours are not evaluated offline.** Such schedules show normal weekday ranges plus an explicit limitation and no confident open-now badge.
 - **Search marker labels remain MapKit annotation titles.** The collision pass decides which labels are forced visible, but MapKit can still move/hide a whole marker at extreme density.
 - **Native traffic bands are native `MKPolylineRenderer` polylines with butt caps.** Adjacent measured bands share endpoints; a sub-pixel seam is possible at extreme zoom. No custom renderer was reintroduced.
-- **Automated tests:** `Fast IPA Build` compiles/packages only. `V642MapSearchNavigationTests` and all updated suites require manual `Full Verification`. Physical device acceptance is pending.
+- **Automated tests:** `Fast IPA Build` compiles/packages only. `V642MapSearchNavigationTests`, the aligned UI journeys and all updated suites require manual `Full Verification`. Physical device acceptance is pending.
+- **Fast IPA build 28:** [run 47228314697](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697) succeeded; artifact `NovaMaps-SideStore-Fast` (`3,868,626` bytes) is `UNVERIFIED - DEVICE TEST BUILD` with tests `NOT RUN`.
 - **Physical iPhone 14 evidence:** none for build 28 at the time of writing.
 
 ## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2 (build 22/23 compile fixes)

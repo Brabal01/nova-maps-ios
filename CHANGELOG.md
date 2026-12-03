@@ -13,7 +13,7 @@
 - **Road Intelligence verification:** diagnostics now distinguish disabled, GPS-rejected, loading, unmatched and matched states and report matched signals/stops/crossings plus recently passed objects.
 - **Native rendering preserved:** no custom driving/transparency renderer is reintroduced. Congestion bands remain native full-width `MKPolylineRenderer` overlays above the blue fill and below the traveled prefix.
 - **Tests:** `V642MapSearchNavigationTests` covers panel-aware marker/label geometry, roundabout phrase/ordinal parsing and unknown honesty, exact OSM enrichment identity, holiday hours and native traffic-band identity/width. Existing enrichment-policy tests were updated.
-- **Verification:** no local Xcode on the Windows host; compilation and packaging are verified by Fast IPA. Automated tests require the manual Full Verification workflow. Physical iPhone 14 evidence is still required before claiming runtime acceptance.
+- **Verification:** no local Xcode on the Windows host. **Fast IPA build 28 succeeded** at `e70cfd3`: [run 47228314697](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697), [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47228314697/artifacts/15784652418) (`3,868,626` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`). Automated tests require the manual Full Verification workflow. Physical iPhone 14 evidence is still required before claiming runtime acceptance.
 - See [V6.4.2 tracking](docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md).
 
 ## 1.6.1 build 24 - V6.4.1 Checkpoint 2: Google Places Completion & Native Traffic Bands (build 22/23 compile fixes)
