@@ -102,14 +102,40 @@ enum PlaceEntityMatcher {
     }
 }
 
-/// V6.1 temporary safety gate for F-004 (false cross-business matching) and F-005 (automatic unconsented requests).
-/// Full entity matcher reconstruction and explicit opt-in enrichment are deferred to V6.4.
+/// V6.4.2 safety gate. The global suspension is replaced by a narrow, explicitly authorized
+/// provider-specific rule: only Photon results with an exact OSM object identity are eligible.
+/// Apple and Google places are never matched by name or proximity.
 enum PlaceEnrichmentPolicy {
-    static let isTemporarilySuspended = true
+    /// Kept for source compatibility with the old tests and callers. Enrichment is no longer
+    /// globally suspended; `isAllowed` now requires the explicit opt-in plus exact identity.
+    static let isTemporarilySuspended = false
+
+    /// Returns the OSM object kind and numeric id for a verified Photon identity.
+    static func exactOSMIdentity(_ selection: MapSelection) -> (kind: String, id: Int64)? {
+        guard selection.provider == .photonOSM,
+              let externalID = selection.externalID,
+              externalID.provider == .photonOSM else { return nil }
+        let raw = externalID.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let prefix = raw.first,
+              ["N", "W", "R"].contains(String(prefix)),
+              let id = Int64(raw.dropFirst()),
+              id > 0 else { return nil }
+        let kind = prefix == "N" ? "node" : (prefix == "W" ? "way" : "relation")
+        return (kind, id)
+    }
+
+    static func isEligible(_ selection: MapSelection) -> Bool {
+        exactOSMIdentity(selection) != nil
+    }
 
     @MainActor
     static func isAllowed(settings: MapSettings) -> Bool {
         !isTemporarilySuspended && settings.externalPlaceEnrichmentEnabled
+    }
+
+    @MainActor
+    static func isAllowed(settings: MapSettings, selection: MapSelection) -> Bool {
+        isAllowed(settings: settings) && isEligible(selection)
     }
 }
 
@@ -153,19 +179,16 @@ final class PlaceEnrichmentService {
 
     func enrich(selection: MapSelection, settings: MapSettings, isOffline: Bool) {
         cancel()
-        guard PlaceEnrichmentPolicy.isAllowed(settings: settings), !isOffline else {
-            status = .idle
-            details = nil
-            return
-        }
-        let title = selection.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title != String(localized: "Dropped pin") else {
+        guard PlaceEnrichmentPolicy.isAllowed(settings: settings, selection: selection), !isOffline,
+              let identity = PlaceEnrichmentPolicy.exactOSMIdentity(selection) else {
             status = .idle
             details = nil
             return
         }
 
-        let cacheKey = "\(title.lowercased())|\((selection.point.latitude * 10_000).rounded())|\((selection.point.longitude * 10_000).rounded())|\(settings.lowDataMode)"
+        // Exact OSM identity is the cache key. No name/coordinate fuzzy key can attach data from
+        // a different business in the same building.
+        let cacheKey = "osm:\(identity.kind):\(identity.id)|\(settings.lowDataMode)"
         if let cached = Self.sharedCache[cacheKey], Date().timeIntervalSince(cached.timestamp) < Self.cacheTTL {
             OpenDataRequestTracker.shared.recordCacheHit()
             details = cached.details
@@ -210,7 +233,15 @@ final class PlaceEnrichmentService {
             PlaceAttribution(provider: .openStreetMap, detail: "© OpenStreetMap contributors")
         ]
 
-        let openingHours = tags["opening_hours"].flatMap { OpeningHoursParser.parse($0) }
+        var openingCalendar = Calendar(identifier: .gregorian)
+        openingCalendar.locale = Locale.current
+        if let zoneID = GlobalRegionEngine.profile(at: selection.point).timeZoneIdentifier,
+           let zone = TimeZone(identifier: zoneID) {
+            openingCalendar.timeZone = zone
+        }
+        let openingHours = tags["opening_hours"].flatMap {
+            OpeningHoursParser.parse($0, calendar: openingCalendar)
+        }
         let phone = tags["phone"] ?? tags["contact:phone"]
         let rawWebsite = tags["website"] ?? tags["contact:website"]
         let website = rawWebsite.flatMap { Self.sanitizedWebURL($0) }
@@ -279,10 +310,23 @@ final class PlaceEnrichmentService {
         let elements: [Element]
     }
 
+    @ObservationIgnored private static var lastRequestAt = Date.distantPast
+
     private func fetchMatchedOSMElement(for selection: MapSelection) async throws -> OSMCandidate? {
-        let lat = selection.point.latitude
-        let lon = selection.point.longitude
-        let query = "[out:json][timeout:8];(node(around:55,\(lat),\(lon))[\"name\"];way(around:55,\(lat),\(lon))[\"name\"];);out center tags 12;"
+        guard let identity = PlaceEnrichmentPolicy.exactOSMIdentity(selection) else { return nil }
+        // Polite on-demand pacing. The detail task is cancellable, and the 30-minute cache means
+        // repeated visits never issue another request.
+        let elapsed = Date().timeIntervalSince(Self.lastRequestAt)
+        if elapsed < 1.0 {
+            try await Task.sleep(for: .milliseconds(Int((1.0 - elapsed) * 1_000)))
+        }
+        try Task.checkCancellation()
+        Self.lastRequestAt = Date()
+
+        let selectionClause = identity.kind == "node"
+            ? "node(\(identity.id));out body;"
+            : "\(identity.kind)(\(identity.id));out center tags;"
+        let query = "[out:json][timeout:8];\(selectionClause)"
         guard let url = URL(string: "https://overpass-api.de/api/interpreter") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -291,34 +335,22 @@ final class PlaceEnrichmentService {
 
         OpenDataRequestTracker.shared.recordRequest(for: .openStreetMap)
         let (data, response) = try await network.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+        guard !Task.isCancelled,
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
 
         let decoded = try JSONDecoder().decode(OverpassResponse.self, from: data)
-        let targetOSMID = selection.externalID?.provider == .photonOSM ? selection.externalID?.rawValue : nil
-
-        let candidates: [OSMCandidate] = decoded.elements.compactMap { el in
-            guard let tags = el.tags, let name = tags["name"] else { return nil }
-            let cLat = el.lat ?? el.center?.lat
-            let cLon = el.lon ?? el.center?.lon
-            guard let cLat, let cLon, let point = GeoPoint(latitude: cLat, longitude: cLon) else { return nil }
-            let prefix = el.type.prefix(1).uppercased()
-            return OSMCandidate(osmID: "\(prefix)\(el.id)", name: name, point: point, tags: tags)
-        }
-
-        let matched = candidates.filter { candidate in
-            let exactOSM = targetOSMID != nil && candidate.osmID == targetOSMID
-            return PlaceEntityMatcher.isMatch(
-                targetName: selection.title,
-                targetPoint: selection.point,
-                candidateName: candidate.name,
-                candidatePoint: candidate.point,
-                exactOSMIDMatch: exactOSM
-            )
-        }
-
-        return matched.min { lhs, rhs in
-            lhs.point.distance(to: selection.point) < rhs.point.distance(to: selection.point)
-        }
+        guard let element = decoded.elements.first,
+              element.type.lowercased() == identity.kind,
+              element.id == identity.id,
+              let tags = element.tags else { return nil }
+        let lat = element.lat ?? element.center?.lat
+        let lon = element.lon ?? element.center?.lon
+        guard let lat, let lon, let point = GeoPoint(latitude: lat, longitude: lon) else { return nil }
+        let prefix = element.type.prefix(1).uppercased()
+        return OSMCandidate(osmID: "\(prefix)\(element.id)",
+                            name: tags["name"] ?? selection.title,
+                            point: point,
+                            tags: tags)
     }
 
     private struct WikiSummaryResult {
@@ -454,17 +486,60 @@ final class PlaceEnrichmentService {
             let formatted = cuisine.replacingOccurrences(of: ";", with: ", ").replacingOccurrences(of: "_", with: " ").capitalized
             result.append(PlaceAmenity(id: "cuisine", icon: "fork.knife", labelKey: "Cuisine", valueText: formatted))
         }
-        if tags["wheelchair"] == "yes" {
+        switch tags["wheelchair"]?.lowercased() {
+        case "yes":
             result.append(PlaceAmenity(id: "wheelchair", icon: "figure.roll", labelKey: "Wheelchair accessible", valueText: nil))
+        case "limited":
+            result.append(PlaceAmenity(id: "wheelchair-limited", icon: "figure.roll", labelKey: "Wheelchair accessible", valueText: String(localized: "Limited")))
+        default:
+            break
         }
-        if let wifi = tags["internet_access"], ["wlan", "yes", "wifi"].contains(wifi.lowercased()) {
-            result.append(PlaceAmenity(id: "wifi", icon: "wifi", labelKey: "Wi-Fi", valueText: nil))
+        if let wifi = tags["internet_access"], ["wlan", "yes", "wifi", "terminal"].contains(wifi.lowercased()) {
+            let free = tags["internet_access:fee"]?.lowercased() == "no"
+            result.append(PlaceAmenity(id: "wifi", icon: "wifi", labelKey: "Wi-Fi", valueText: free ? String(localized: "Free") : nil))
         }
         if tags["outdoor_seating"] == "yes" {
             result.append(PlaceAmenity(id: "outdoor", icon: "sun.max.fill", labelKey: "Outdoor seating", valueText: nil))
         }
         if tags["takeaway"] == "yes" {
             result.append(PlaceAmenity(id: "takeaway", icon: "takeoutbag.and.cup.and.straw.fill", labelKey: "Takeaway", valueText: nil))
+        }
+        if tags["air_conditioning"] == "yes" {
+            result.append(PlaceAmenity(id: "air-conditioning", icon: "wind", labelKey: "Air conditioning", valueText: nil))
+        }
+        if ["yes", "designated"].contains(tags["dog"]?.lowercased() ?? "") {
+            result.append(PlaceAmenity(id: "dogs", icon: "pawprint.fill", labelKey: "Dogs welcome", valueText: nil))
+        }
+        if tags["toilets"] == "yes" {
+            result.append(PlaceAmenity(id: "toilets", icon: "person.2.fill", labelKey: "Toilets", valueText: nil))
+        }
+        if tags["toilets:wheelchair"] == "yes" {
+            result.append(PlaceAmenity(id: "toilets-wheelchair", icon: "figure.roll", labelKey: "Accessible toilets", valueText: nil))
+        }
+        if let parking = tags["parking"], ["yes", "surface", "underground", "multi-storey", "garage"].contains(parking.lowercased()) {
+            let fee = tags["parking:fee"]?.lowercased()
+            let value: String? = fee == "yes" ? String(localized: "Paid") : (fee == "no" ? String(localized: "Free") : nil)
+            result.append(PlaceAmenity(id: "parking", icon: "parkingsign", labelKey: "Parking", valueText: value))
+        }
+        let cash = tags["payment:cash"]?.lowercased()
+        let cards = tags["payment:cards"]?.lowercased() ?? tags["payment:credit_cards"]?.lowercased()
+        if cash == "yes" || cards == "yes" {
+            var methods: [String] = []
+            if cards == "yes" { methods.append(String(localized: "Cards")) }
+            if cash == "yes" { methods.append(String(localized: "Cash")) }
+            result.append(PlaceAmenity(id: "payment", icon: "creditcard.fill", labelKey: "Payment", valueText: methods.joined(separator: ", ")))
+        }
+        if tags["smoking"] == "no" {
+            result.append(PlaceAmenity(id: "no-smoking", icon: "nosign", labelKey: "Non-smoking", valueText: nil))
+        }
+        if let brand = tags["brand"]?.trimmingCharacters(in: .whitespacesAndNewlines), !brand.isEmpty {
+            result.append(PlaceAmenity(id: "brand", icon: "tag.fill", labelKey: "Brand", valueText: brand))
+        }
+        if let operatorName = tags["operator"]?.trimmingCharacters(in: .whitespacesAndNewlines), !operatorName.isEmpty {
+            result.append(PlaceAmenity(id: "operator", icon: "building.2.fill", labelKey: "Operator", valueText: operatorName))
+        }
+        if let email = tags["email"] ?? tags["contact:email"], !email.isEmpty, email.contains("@") {
+            result.append(PlaceAmenity(id: "email", icon: "envelope.fill", labelKey: "Email", valueText: email))
         }
         return result
     }

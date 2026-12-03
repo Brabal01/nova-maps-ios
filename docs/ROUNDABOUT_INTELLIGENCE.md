@@ -1,3 +1,23 @@
+# Roundabout Intelligence (V6.2, updated V6.4.2)
+
+## V6.4.2 resolution integrity
+
+- Roundabout sentence detection now accepts additional provider openings (for example Czech
+  `Použijte druhý výjezd na kruhovém objezdu`) without treating a street named
+  `U Kruhového objezdu` as a roundabout.
+- Numeric ordinals are limited to exits 1–12 and require an ordinal suffix or an explicit
+  take/use cue. A road number (`Silnice 55`, `Route 55`) is never promoted to an exit number.
+- The topology counter reports a diagnostic `ExitCountResult` (exit, usable candidate count,
+  reason). A roundabout node with multiple outbound ways is resolved only when the departure
+  bearing selects exactly one; otherwise the ordinal remains unknown.
+- Diagnostics record routing source, topology availability/age, candidate exits and the unresolved
+  reason, plus aggregate detected/verified/provider/text/topology/unresolved counters.
+- Independent topology tiles may be prefetched only during active OSRM/Valhalla driving guidance
+  (cache-first, 600 m cadence, 3 km horizon). Route planning adds no requests; Apple routes never
+  use OSM topology.
+- Apple `MKDirections` still supplies no structured exit number. Its localized instruction is the
+  only ordinal source; otherwise the icon keeps a blank centre.
+
 # Roundabout Intelligence (V6.2)
 
 Implementation: `Sources/Navigation/RoundaboutResolver.swift`, `Sources/Design/RoundaboutIconView.swift`, `Sources/Navigation/NavigationManeuver.swift`.

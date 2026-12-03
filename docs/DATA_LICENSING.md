@@ -1,5 +1,12 @@
 # Data licensing
 
+## V6.4.2 place enrichment boundary
+
+- The global V6.1 enrichment hold is replaced by an explicit, default-off rule for **Photon results carrying a verified OSM object type and id** (`N`/`W`/`R` + numeric id). The Overpass request asks for that exact object only; no coordinates, route geometry, place name or nearby search is sent.
+- Apple places are never enriched by name or proximity. Google content remains isolated and out of scope.
+- Opening hours, phone, website, cuisine, accessibility, payment, parking, amenities and verified Wikimedia/Wikidata references are shown only when present on the exact object. Every image keeps author/licence/source attribution.
+- The 30-minute in-memory cache is keyed by exact OSM identity. Missing/deleted objects simply produce no details. Public Overpass pacing and availability still apply.
+
 ## V6.3.1 provider boundaries
 
 - Google Places remains unavailable in-app under the no-Cloud, no-billing requirements. User-initiated Google Maps URLs remain available. No Vela or Kite code was adopted. [Decision and sources](GOOGLE_PLACES_INTEGRATION_POLICY.md)

@@ -20,6 +20,7 @@ struct ExplorerView: View {
     @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
     @State private var returnSearchViewport: MKCoordinateRegion?
+    @State private var routePlannerReturnViewport: MKCoordinateRegion?
     @State private var offersAreaSearch = false
     @State private var movedWhileSearching = false
     @State private var requestedTracking: TrackingMode?
@@ -142,7 +143,10 @@ struct ExplorerView: View {
                           routeContent: routes.mapContent(settings: settings), routeCamera: routes.isOpen ? routes.session.camera : nil,
                           searchCameraDecision: routes.isOpen ? nil : searchCameraDecision,
                           awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
-                          searchPlaces: searchPlaces, onSearchPlace: selectSearchPlace,
+                          searchPlaces: searchPlaces, searchBatchID: search.batch?.id,
+                          suppressesBasemapPOIs: !routes.isOpen && presentation.showsSearchMarkers
+                              && !search.places.isEmpty,
+                          onSearchPlace: selectSearchPlace,
                           onClusterSelect: { places in
                               clusterPlaces = places
                               resize(.middle)
@@ -300,6 +304,15 @@ struct ExplorerView: View {
             } else {
                 cameraCoordinator.reset(to: map.selection == nil ? .browse : .selectedPlace,
                                         reason: "routePlannerClosed")
+                if presentation.context == .place, map.selection != nil {
+                    map.resumeFocusingSelection()
+                } else if presentation.context == .search {
+                    if let viewport = routePlannerReturnViewport {
+                        map.restoreViewport(viewport)
+                    }
+                    resize(search.batch == nil ? .expanded : .compact)
+                }
+                routePlannerReturnViewport = nil
             }
             recordCameraDiagnostics()
         }
@@ -319,13 +332,24 @@ struct ExplorerView: View {
             if batch.inVisibleAreaSearch || movedWhileSearching {
                 searchAnchor = map.region
                 searchCameraDecision = nil
+                if !batch.places.isEmpty {
+                    resize(.compact)
+                } else {
+                    resize(.middle)
+                }
                 return
             }
-            if let decision = batch.cameraDecision, decision.autoSelectSingleResult,
-               let single = batch.places.first {
+            if let single = batch.places.first, batch.places.count == 1 {
+                // An unambiguous single result is focused and its compact detail opened. Multiple
+                // results are never auto-selected just because one happened to rank first.
+                selectSearchPlace(single)
+            } else if let decision = batch.cameraDecision, decision.autoSelectSingleResult,
+                      let single = batch.places.first {
                 selectSearchPlace(single)
             } else if !batch.places.isEmpty {
                 showSearchResultsOnMap()
+            } else {
+                resize(.middle)
             }
         }
         .onChange(of: panel) { _, _ in
@@ -730,6 +754,8 @@ struct ExplorerView: View {
                            offline: connectivity.isOffline,
                            clusterPlaces: clusterPlaces,
                            onClearCluster: { clusterPlaces = nil },
+                           compactResults: presentation.context == .search && panel == .compact,
+                           onExpandResults: { resize(.middle) },
                            onSubmit: submit, onCategory: searchCategory,
                            onSuggestion: searchSuggestion, onResult: selectSearchPlace, onSavedPin: openSavedPin,
                            onRecentPlace: openRecentPlace,
@@ -849,6 +875,9 @@ struct ExplorerView: View {
             return
         }
         routePlannerOpenedAt = Date()
+        if presentation.context == .search, !routes.isOpen {
+            routePlannerReturnViewport = map.region
+        }
         CrashBreadcrumbs.mark("route.planner.open.begin")
         // Invalidate every pending search / selection / viewport camera request before the planner
         // becomes visible, so no older async write can land on the new screen.
@@ -1013,7 +1042,7 @@ struct ExplorerView: View {
         switch presentation.context {
         case .browse, .measurement: resize(.compact)
         case .place: resize(.middle)
-        case .search: resize(search.batch == nil ? .expanded : .middle)
+        case .search: resize(search.batch == nil ? .expanded : .compact)
         }
     }
 
@@ -1026,6 +1055,7 @@ struct ExplorerView: View {
         clusterPlaces = nil
         searchAnchor = nil
         returnSearchViewport = nil
+        routePlannerReturnViewport = nil
         offersAreaSearch = false
         map.clearSelection()
         transition { $0.cancelSearch() }
@@ -1167,7 +1197,9 @@ struct ExplorerView: View {
         guard !search.places.isEmpty else { return }
         searchFocused = false
         map.tracking = .off
-        resize(.middle)
+        // Map-first: multiple results get a compact summary, not a half-screen list. Expanding the
+        // list remains a deliberate user action.
+        resize(.compact)
         if let decision = search.lastCameraDecision {
             searchCameraDecision = decision.strategy == .keepCurrent ? nil : decision
         } else {

@@ -123,6 +123,14 @@ final class MapEngine {
         guard followsSelection, let selection else { return }
         command = CameraCommand(action: .focus(selection.point))
     }
+
+    /// Re-establishes the selected-place camera after a temporary context (route planning,
+    /// measurement) deliberately stopped following the selection.
+    func resumeFocusingSelection() {
+        guard let selection else { return }
+        followsSelection = true
+        command = CameraCommand(action: .focus(selection.point))
+    }
 }
 
 extension MapEngine.CameraCommand.Action {

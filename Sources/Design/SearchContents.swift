@@ -9,6 +9,10 @@ struct SearchContents: View {
     let offline: Bool
     var clusterPlaces: [PlaceResult]? = nil
     var onClearCluster: (() -> Void)? = nil
+    /// Compact map-first summary shown while the results panel is collapsed. The complete list is
+    /// one deliberate expansion away instead of occupying the map by default.
+    var compactResults = false
+    var onExpandResults: (() -> Void)? = nil
     let onSubmit: (String) -> Void
     let onCategory: (PlaceCategory) -> Void
     let onSuggestion: (PlaceSuggestion) -> Void
@@ -46,7 +50,9 @@ struct SearchContents: View {
                     resultRows(search.places, origin: map.routingLocation())
                 }
             case let .results(places):
-                if let cluster = clusterPlaces, !cluster.isEmpty {
+                if compactResults, clusterPlaces == nil {
+                    compactResultSummary(places)
+                } else if let cluster = clusterPlaces, !cluster.isEmpty {
                     HStack(spacing: 8) {
                         Text("Places at this location")
                             .font(.caption.weight(.bold))
@@ -157,6 +163,59 @@ struct SearchContents: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func compactResultSummary(_ places: [PlaceResult]) -> some View {
+        let first = places.first
+        return HStack(spacing: 12) {
+            Button {
+                if let first { onResult(first) }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: first?.symbol ?? "mappin.and.ellipse")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            (first?.category.map { Color(uiColor: $0.markerTint) } ?? NovaPalette.accent).gradient,
+                            in: Circle()
+                        )
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(places.count == 1
+                             ? String(localized: "1 result")
+                             : String(localized: "\(places.count) results"))
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        Text(first?.title ?? String(localized: "Search results"))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("compactSearchResult")
+
+            if let onExpandResults {
+                Button(action: onExpandResults) {
+                    Text("All results")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(NovaPalette.accent)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(NovaPalette.accent.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("expandSearchResults")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .novaGlassCard(radius: 18)
     }
 
     private func resultRows(_ places: [PlaceResult], origin: GeoPoint?) -> some View {

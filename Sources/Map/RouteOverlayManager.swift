@@ -724,7 +724,8 @@ enum RouteCameraController {
         }
         let top = max(map.layoutMargins.top + 18, min(76, max(map.safeAreaInsets.top, map.bounds.height * 0.14)))
         let trailing = min(84, map.bounds.width * 0.20)
-        let bottom = max(map.layoutMargins.bottom + 18, min(68, map.bounds.height * 0.22))
+        let bottom = max(map.layoutMargins.bottom + map.safeAreaInsets.bottom + 18,
+                         min(68, map.bounds.height * 0.22))
         let padding = MapGeometrySafety.safeEdgePadding(
             top: top, left: 24, bottom: bottom, right: trailing, bounds: map.bounds.size
         )

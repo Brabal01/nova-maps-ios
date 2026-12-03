@@ -19,6 +19,9 @@ struct ParsedOpeningHours: Equatable, Sendable {
     let raw: String
     let state: OpeningState
     let schedule: [DaySchedule]
+    /// Public-holiday or seasonal rules are present but cannot be evaluated reliably offline.
+    /// The detail view must show the limitation and must not claim a confident open state.
+    var hasSpecialRules = false
 }
 
 enum OpeningHoursParser {
@@ -42,11 +45,16 @@ enum OpeningHoursParser {
 
         var dayIntervals: [Int: [TimeIntervalMinutes]] = [:]
         var recognizedAnyRule = false
+        var hasSpecialRules = false
 
         let rules = trimmed.split(separator: ";").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         for rule in rules where !rule.isEmpty {
             let lower = rule.lowercased()
-            if lower.hasPrefix("ph ") || lower == "ph off" { continue }
+            if lower.hasPrefix("ph ") || lower == "ph off" || lower.hasPrefix("sh ")
+                || lower.hasPrefix("week ") || lower.hasPrefix("easter") || lower.hasPrefix("christmas") {
+                hasSpecialRules = true
+                continue
+            }
 
             let parts = rule.split(separator: " ", maxSplits: 1).map(String.init)
             let days: [Int]
@@ -89,8 +97,12 @@ enum OpeningHoursParser {
             return DaySchedule(id: day, weekdayIndex: day, rangesText: formatted, isClosed: false)
         }
 
-        let state = evaluate(dayIntervals: dayIntervals, at: date, calendar: calendar)
-        return ParsedOpeningHours(raw: trimmed, state: state, schedule: schedule)
+        let evaluated = evaluate(dayIntervals: dayIntervals, at: date, calendar: calendar)
+        // Holiday/seasonal overrides cannot be resolved without an authoritative local calendar.
+        // Keep the schedule visible but never assert a confident "open now" state.
+        let state: OpeningState = hasSpecialRules ? .unknown : evaluated
+        return ParsedOpeningHours(raw: trimmed, state: state, schedule: schedule,
+                                  hasSpecialRules: hasSpecialRules)
     }
 
     private static func evaluate(

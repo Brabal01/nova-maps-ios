@@ -194,7 +194,8 @@ final class V63SearchAndGlobalMatrixTests: XCTestCase {
     }
 
     func testPersistenceSafetyAndEnrichmentPolicyRemainIntact() {
-        XCTAssertTrue(PlaceEnrichmentPolicy.isTemporarilySuspended, "External POI enrichment must remain suspended until V6.4")
+        XCTAssertFalse(PlaceEnrichmentPolicy.isTemporarilySuspended,
+                       "V6.4.2 replaces the global hold with exact-OSM-id opt-in eligibility")
 
         let suite = "cz.novamaps.tests.v63.library.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

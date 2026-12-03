@@ -1,5 +1,18 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.4.2 (`1.6.2` build `25`) - Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
+
+- **Branch:** `feature/v6-4-2-map-search-navigation-intelligence`, branched from `feature/v6-4-1-crash-google-places-completion` at `3bd213d`. Tracking doc: [docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md](docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md). Decisions are closed; do not re-open them without new evidence.
+- **Search:** automatic result presentation now uses a compact summary after an explicit search; single results focus/open; multiple results never auto-select. Marker/label geometry and camera correction use the settled panel's unobstructed area. The camera may correct once per batch and is cancelled by manual gestures. Results stay while detail, pager and panel change. Closing the route planner restores the search batch and viewport/selection.
+- **POIs:** native basemap POIs are temporarily hidden only while the app search layer is visible; the stored preference is untouched.
+- **Roundabouts:** broadened multilingual detection, 1–12 numeric and word ordinals, road-number rejection, target-node multi-branch counting, late topology re-resolution. New diagnostics: source, topology availability/age, candidate exits, unresolved reason and aggregate detected/verified/provider/text/topology/unresolved counts. Apple routes remain text-only by the documented licensing boundary; topology is OSRM/Valhalla only.
+- **Topology prefetch:** cache-first OSRM/Valhalla only during active driving guidance, 600 m cadence, 3 km horizon, bounded to 16 remembered tiles and existing provider pacing. No planning requests, no Apple association.
+- **Enrichment:** global suspension replaced by exact Photon OSM id eligibility, opt-in default OFF, no name/proximity matching, exact-id Overpass lookup, 30 min cache, one-second pacing, cancellation, expanded amenities, holiday-hour limitation. Google remains out of scope.
+- **Road Intelligence:** diagnostics now state disabled/GPS/loading/unmatched/matched and matched signals/stops/crossings/passed counts. The single GPS-derived Overpass pipeline and driving/Free-Drive scope are unchanged.
+- **Native rendering:** no custom driving/transparency renderer is present. Search camera and route camera padding now include safe-area insets; full-width traffic bands remain native overlays.
+- **Tests:** `V642MapSearchNavigationTests`; updated `POIDataSafetyTests`, `V63SearchAndGlobalMatrixTests`. Fast IPA compiles the app only; all XCTest/UI verification is manual Full Verification.
+- **Next step:** push checkpoint 1, verify the Fast IPA, fix any compiler diagnostics, then hand the build 25 IPA and the iPhone 14 checklist to the owner. Do not claim physical acceptance from compilation.
+
 ## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2: Google Places Completion & Native Traffic (build 22/23 compile fixes)
 
 - **Branch:** `feature/v6-4-1-crash-google-places-completion`. Tracking doc: [docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md](docs/V6_4_1_CRASH_GOOGLE_COMPLETION.md).

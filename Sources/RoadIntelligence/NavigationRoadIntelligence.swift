@@ -29,7 +29,7 @@ final class NavigationRoadIntelligence {
 
     struct ObjectDiagnostics: Equatable, Encodable {
         enum Phase: String, Encodable {
-            case waiting, gpsRejected, loading, loadFailed, roadUnmatched, matched
+            case disabled, waiting, gpsRejected, loading, loadFailed, roadUnmatched, matched
         }
 
         var phase: Phase = .waiting
@@ -39,6 +39,10 @@ final class NavigationRoadIntelligence {
         var stops = 0
         var crossings = 0
         var matched = 0
+        var matchedSignals = 0
+        var matchedStops = 0
+        var matchedCrossings = 0
+        var passed = 0
         let queryVersion = OverpassClient.queryVersion
 
         mutating func record(_ graph: RoadGraph) {
@@ -82,6 +86,8 @@ final class NavigationRoadIntelligence {
     @ObservationIgnored private var graph: RoadGraph?
     @ObservationIgnored private var request: Task<Void, Never>?
     @ObservationIgnored private var pendingTile: RoadTile?
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    @ObservationIgnored private var prefetchedTiles: [RoadTile: Date] = [:]
     @ObservationIgnored private var tryAfter = Date.distantPast
     @ObservationIgnored private var lastReliableFix: Date?
     @ObservationIgnored private var generation = UUID()
@@ -98,6 +104,7 @@ final class NavigationRoadIntelligence {
         let allowedSource = !fix.simulated
         #endif
         guard (options.enabled || fix.simulated), allowedSource else {
+            recordObjects(phase: .disabled)
             invalidateFix()
             return nil
         }
@@ -167,7 +174,7 @@ final class NavigationRoadIntelligence {
             includeCrossings: options.showRailwayCrossings,
             routePosition: alignedRoute ? routePosition : nil
         )
-        recordObjects(phase: .matched, matched: roadObjects.count)
+        recordObjects(phase: .matched, matched: roadObjects.count, objects: roadObjects)
         details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), roadRef: roadRef,
                                   structure: way.structure(),
                                   limit: limit, upcoming: upcoming, toll: toll(on: way, direction: match.direction),
@@ -177,6 +184,50 @@ final class NavigationRoadIntelligence {
         return enforcement.alert.map(Alert.camera)
     }
 
+    /// Warm the provider cache for the next independent route tiles. This never replaces the
+    /// live GPS tile, never touches the current graph and never creates a route-planning request.
+    func prefetchTopology(for maneuvers: [NavigationManeuver], includesEnforcement: Bool = false,
+                          now: Date = Date()) {
+        guard !maneuvers.isEmpty else { return }
+        var tiles: [RoadTile] = []
+        var seen = Set<RoadTile>()
+        for maneuver in maneuvers where maneuver.kind == .roundabout {
+            guard let tile = RoadTile(at: maneuver.location, includesEnforcement: includesEnforcement),
+                  seen.insert(tile).inserted else { continue }
+            guard tile != graph?.tile else { continue }
+            if let last = prefetchedTiles[tile], now.timeIntervalSince(last) < 900 { continue }
+            tiles.append(tile)
+            if tiles.count >= 2 { break }
+        }
+        guard !tiles.isEmpty else { return }
+        prefetchedTiles = prefetchedTiles.filter { now.timeIntervalSince($0.value) < 3_600 }
+        if prefetchedTiles.count > 16 {
+            let oldest = prefetchedTiles.min { $0.value < $1.value }?.key
+            if let oldest { prefetchedTiles.removeValue(forKey: oldest) }
+        }
+        prefetchTask?.cancel()
+        let provider = provider
+        prefetchTask = Task { [weak self] in
+            for tile in tiles {
+                if Task.isCancelled { return }
+                do {
+                    _ = try await provider.load(tile)
+                    guard let self else { return }
+                    self.prefetchedTiles[tile] = Date()
+                } catch {
+                    // Busy/pacing/stale is expected; the live tile request always wins.
+                    return
+                }
+            }
+        }
+    }
+
+    func cancelPrefetch() {
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchedTiles.removeAll()
+    }
+
     func expire(now: Date) {
         if let lastReliableFix, now.timeIntervalSince(lastReliableFix) > 4 {
             recordObjects(phase: .gpsRejected)
@@ -184,11 +235,24 @@ final class NavigationRoadIntelligence {
         }
     }
 
-    private func recordObjects(phase: ObjectDiagnostics.Phase, matched: Int = 0, httpStatus: Int? = nil) {
+    private func recordObjects(phase: ObjectDiagnostics.Phase, matched: Int = 0,
+                               objects: [RoadObject] = [], httpStatus: Int? = nil) {
+        let signals = objects.count { if case .trafficSignal = $0.kind { return true }; return false }
+        let stops = objects.count { if case .stopSign = $0.kind { return true }; return false }
+        let crossings = objects.count { if case .railwayCrossing = $0.kind { return true }; return false }
+        let passed = objects.count { $0.isPassed }
         guard objectDiagnostics.phase != phase || objectDiagnostics.matched != matched
-                || objectDiagnostics.httpStatus != httpStatus else { return }
+                || objectDiagnostics.httpStatus != httpStatus
+                || objectDiagnostics.matchedSignals != signals
+                || objectDiagnostics.matchedStops != stops
+                || objectDiagnostics.matchedCrossings != crossings
+                || objectDiagnostics.passed != passed else { return }
         objectDiagnostics.phase = phase
         objectDiagnostics.matched = matched
+        objectDiagnostics.matchedSignals = signals
+        objectDiagnostics.matchedStops = stops
+        objectDiagnostics.matchedCrossings = crossings
+        objectDiagnostics.passed = passed
         objectDiagnostics.httpStatus = httpStatus
     }
 
@@ -204,6 +268,9 @@ final class NavigationRoadIntelligence {
         generation = UUID()
         request?.cancel()
         request = nil
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetchedTiles.removeAll()
         pendingTile = nil
         graph = nil
         cameraWay = nil

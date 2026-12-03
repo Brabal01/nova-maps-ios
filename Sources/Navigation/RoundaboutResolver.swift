@@ -22,6 +22,21 @@ struct RoundaboutDetails: Equatable, Sendable {
     let drivingSide: DrivingSide
     let kind: RoundaboutKind
     let confidence: RoundaboutConfidence
+    /// Sanitized explanation for an unresolved ordinal. Never contains raw user locations.
+    var unresolvedReason: String? = nil
+    var topologyAvailable: Bool? = nil
+    var topologyAgeSeconds: Int? = nil
+    var candidateExitCount: Int? = nil
+
+    func resolving(reason: String?, topologyAvailable: Bool?, candidateExitCount: Int?,
+                   topologyAgeSeconds: Int? = nil) -> Self {
+        var copy = self
+        copy.unresolvedReason = reason
+        copy.topologyAvailable = topologyAvailable
+        copy.candidateExitCount = candidateExitCount
+        copy.topologyAgeSeconds = topologyAgeSeconds
+        return copy
+    }
 }
 
 enum RoundaboutResolver {
@@ -32,17 +47,26 @@ enum RoundaboutResolver {
         location: GeoPoint,
         drivingSideOverride: DrivingSide? = nil,
         kind: RoundaboutKind = .standard,
-        confidence: RoundaboutConfidence
+        confidence: RoundaboutConfidence,
+        unresolvedReason: String? = nil
     ) -> RoundaboutDetails {
         let side = drivingSideOverride ?? GlobalRegionEngine.drivingSide(at: location)
         let angle = turnAngleDegrees.flatMap { $0.isFinite ? max(-180, min(180, $0)) : nil }
+        let verifiedExit = exitNumber.flatMap { $0 > 0 ? $0 : nil }
         return RoundaboutDetails(
-            exitNumber: exitNumber.flatMap { $0 > 0 ? $0 : nil },
+            exitNumber: verifiedExit,
             exitAngleDegrees: angle,
             drivingSide: side,
             kind: kind,
-            confidence: confidence
+            confidence: confidence,
+            unresolvedReason: verifiedExit == nil ? (unresolvedReason ?? "instructionWithoutOrdinal") : nil
         )
+    }
+
+    struct ExitCountResult: Equatable, Sendable {
+        let exitNumber: Int?
+        let candidateExits: Int
+        let reason: String
     }
 
     /// Counts exits on a complete directed ring. An ambiguous join or outbound branch leaves the ordinal unknown.
@@ -54,27 +78,52 @@ enum RoundaboutResolver {
         approachBearing: Double? = nil,
         departureBearing: Double? = nil
     ) -> Int? {
+        countExitResult(in: graph, entryPoint: entryPoint, departurePoint: departurePoint,
+                        drivingSide: drivingSide, approachBearing: approachBearing,
+                        departureBearing: departureBearing).exitNumber
+    }
+
+    /// Diagnostic variant of `countExit`. `candidateExits` is the number of usable exits found
+    /// before the trip became ambiguous; it is never used to fabricate an ordinal.
+    static func countExitResult(
+        in graph: RoadGraph,
+        entryPoint: GeoPoint,
+        departurePoint: GeoPoint,
+        drivingSide: DrivingSide,
+        approachBearing: Double? = nil,
+        departureBearing: Double? = nil
+    ) -> ExitCountResult {
         let entryNode = junction(near: entryPoint, in: graph)
         let targetNode = junction(near: departurePoint, in: graph)
-        guard let entryNode, let targetNode else { return nil }
+        guard let entryNode, let targetNode else {
+            return ExitCountResult(exitNumber: nil, candidateExits: 0, reason: "entryOrDepartureNodeUnmatched")
+        }
 
         if entryNode == targetNode {
             guard graph.nodes[entryNode]?.tags?["highway"] == "mini_roundabout",
-                  let approachBearing, let departureBearing else { return nil }
-            return countMiniExit(at: entryNode, in: graph, side: drivingSide,
-                                 approachBearing: approachBearing, departureBearing: departureBearing)
+                  let approachBearing, let departureBearing else {
+                return ExitCountResult(exitNumber: nil, candidateExits: 0, reason: "miniRoundaboutIncomplete")
+            }
+            let count = countMiniExit(at: entryNode, in: graph, side: drivingSide,
+                                      approachBearing: approachBearing, departureBearing: departureBearing)
+            return ExitCountResult(exitNumber: count, candidateExits: count ?? 0,
+                                   reason: count == nil ? "miniRoundaboutAmbiguous" : "topologyVerified")
         }
 
         let firstEdges = directedEdges(from: entryNode, in: graph).filter {
             isRoundaboutWay(graph.ways[$0.edge.wayID])
         }
         let rings = firstEdges.compactMap { traceRing(startingAt: $0, entryNode: entryNode, in: graph, side: drivingSide) }
-        guard rings.count == 1, let ring = rings.first, let first = ring.first else { return nil }
+        guard rings.count == 1, let ring = rings.first, let first = ring.first else {
+            return ExitCountResult(exitNumber: nil, candidateExits: 0, reason: "ringTraceAmbiguous")
+        }
         if let approachBearing {
             let entries = directedEdges(from: entryNode, in: graph, incoming: true).filter {
                 !isRoundaboutWay(graph.ways[$0.edge.wayID]) && graph.connected($0, first)
             }
-            guard matching(entries, bearing: approachBearing) != nil else { return nil }
+            guard matching(entries, bearing: approachBearing) != nil else {
+                return ExitCountResult(exitNumber: nil, candidateExits: 0, reason: "approachDirectionAmbiguous")
+            }
         }
 
         var exits: [RoadMatch] = []
@@ -82,20 +131,31 @@ enum RoundaboutResolver {
             let node = edge.edge.exit(edge.direction)
             if node == entryNode { break }
             let candidates = outbound(from: node, in: graph).filter { graph.connected(edge, $0) }
-            guard candidates.count <= 1 else { return nil }
+            if node == targetNode {
+                // A roundabout node can legitimately carry more than one outbound way (a dual
+                // carriageway or a fork immediately after the exit). The maneuver's departure
+                // bearing must still select exactly one of them; otherwise the ring is ambiguous.
+                guard let departure = matching(candidates, bearing: departureBearing) else {
+                    return ExitCountResult(exitNumber: nil, candidateExits: exits.count,
+                                           reason: "departureDirectionAmbiguous")
+                }
+                if exits.last.map({ sameExit($0, departure, in: graph) }) != true {
+                    exits.append(departure)
+                }
+                return ExitCountResult(exitNumber: exits.count, candidateExits: exits.count,
+                                       reason: "topologyVerified")
+            }
+            guard candidates.count <= 1 else {
+                return ExitCountResult(exitNumber: nil, candidateExits: exits.count,
+                                       reason: "intermediateExitAmbiguous")
+            }
             if let candidate = candidates.first {
                 if exits.last.map({ sameExit($0, candidate, in: graph) }) != true {
                     exits.append(candidate)
                 }
-                if node == targetNode {
-                    guard matching(candidates, bearing: departureBearing) != nil else { return nil }
-                    return exits.count
-                }
-            } else if node == targetNode {
-                return nil
             }
         }
-        return nil
+        return ExitCountResult(exitNumber: nil, candidateExits: exits.count, reason: "departureNodeNotFound")
     }
 
     private static func junction(near point: GeoPoint, in graph: RoadGraph) -> Int64? {

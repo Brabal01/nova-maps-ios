@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.2 build 25 - V6.4.2 Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
+
+- **Map-first search:** an explicit search now presents its result layer automatically and settles into a compact summary instead of a half-height list. The complete list is one deliberate expansion away. A single unambiguous result focuses its red pin and opens the compact detail.
+- **Panel-aware visibility:** search selection and label collision now use the actual unobstructed map area after the results sheet settles. The camera performs at most one layout-aware correction per search batch, and a pan-only reveal exposes results that would otherwise sit behind the sheet. Manual gestures invalidate pending automated corrections.
+- **Search lifetime:** result markers remain while browsing, dragging the panel, opening a detail, swiping between results and panning/zooming. Route planning still hides them; closing the planner restores the search batch, previous viewport where applicable and selected-place focus.
+- **Provider POIs:** native Apple background POIs are temporarily excluded only while the application search layer is visible; the stored `showPOIs` preference is restored unchanged when search ends.
+- **Roundabout Intelligence 3.0:** broader multilingual roundabout instruction detection, Czech/English/numeric ordinal parsing for exits 1–12, explicit rejection of road numbers, target-node multi-branch topology resolution, and sanitized diagnostics for source, topology availability/freshness, candidate exits and unresolved reason.
+- **Independent topology prefetch:** active OSRM/Valhalla driving navigation can warm the next independent route tiles (cache-first, 600 m cadence, 3 km horizon, bounded memory and existing 20 s pacing). Route planning makes no additional Overpass requests and Apple routes are never associated with OSM topology.
+- **Place enrichment restored narrowly:** opt-in, default OFF, only for Photon results with a verified OSM type/id. The lookup is by exact object id (no name or proximity matching), with 30-minute cache, cancellation, pacing, OSM/Wikimedia attribution and safe missing/deleted-object handling. Expanded amenities include cuisine, accessibility, Wi-Fi, parking, payment, toilets, smoking, brand/operator and contact data.
+- **Opening hours honesty:** public-holiday/seasonal rules are marked as a limitation and never produce a confident “Open now” state.
+- **Road Intelligence verification:** diagnostics now distinguish disabled, GPS-rejected, loading, unmatched and matched states and report matched signals/stops/crossings plus recently passed objects.
+- **Native rendering preserved:** no custom driving/transparency renderer is reintroduced. Congestion bands remain native full-width `MKPolylineRenderer` overlays above the blue fill and below the traveled prefix.
+- **Tests:** `V642MapSearchNavigationTests` covers panel-aware marker/label geometry, roundabout phrase/ordinal parsing and unknown honesty, exact OSM enrichment identity, holiday hours and native traffic-band identity/width. Existing enrichment-policy tests were updated.
+- **Verification:** no local Xcode on the Windows host; compilation and packaging are verified by Fast IPA. Automated tests require the manual Full Verification workflow. Physical iPhone 14 evidence is still required before claiming runtime acceptance.
+- See [V6.4.2 tracking](docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md).
+
 ## 1.6.1 build 24 - V6.4.1 Checkpoint 2: Google Places Completion & Native Traffic Bands (build 22/23 compile fixes)
 
 - **Google metadata completed:** the existing keyless map-search response now yields phone, weekly opening hours with timezone, localized open/closed status, editorial description, accessibility/amenity attributes, price level, CID and the hero photo. A typed `GooglePlaceRecord` flows through `PlaceResult` and `MapSelection` into `PlaceDetailView`, so the detail sheet shows rating, review count, hours, description, attributes, call/website actions and photos without putting business data into `MKMapItem`.

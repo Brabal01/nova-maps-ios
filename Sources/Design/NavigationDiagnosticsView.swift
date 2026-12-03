@@ -157,15 +157,45 @@ struct NavigationDiagnosticsView: View {
                 LabeledContent("Loaded stop signs", value: objects.stops.formatted())
                 LabeledContent("Loaded railway crossings", value: objects.crossings.formatted())
                 LabeledContent("Matched road objects", value: objects.matched.formatted())
+                LabeledContent("Matched signals / stops / crossings",
+                               value: "\(objects.matchedSignals) / \(objects.matchedStops) / \(objects.matchedCrossings)")
+                LabeledContent("Recently passed objects", value: objects.passed.formatted())
                 LabeledContent("Road object map annotations", value: log.renderDiagnostics.roadObjectAnnotationCount.formatted())
             }
 
             if let roundabout = log.lastRoundabout {
                 Section("Last roundabout") {
                     LabeledContent("Roundabout exit") {
-                        Text(roundabout.exit.map { $0.formatted() } ?? "—")
+                        Text(roundabout.exit.map { $0.formatted() } ?? "-")
                     }
                     LabeledContent("Exit evidence") { Text(roundaboutEvidence(roundabout)) }
+                    LabeledContent("Routing source", value: roundabout.routingSource.rawValue)
+                    if let topology = roundabout.topologyAvailable {
+                        LabeledContent("Topology",
+                                       value: topology ? String(localized: "Available") : String(localized: "Unavailable"))
+                    }
+                    if let age = roundabout.topologyAgeSeconds {
+                        LabeledContent("Topology age", value: "\(age) s")
+                    }
+                    if let candidates = roundabout.candidateExitCount {
+                        LabeledContent("Usable exits found", value: candidates.formatted())
+                    }
+                    if let reason = roundabout.reason {
+                        LabeledContent("Resolution", value: reason)
+                    }
+                }
+            }
+
+            let summary = log.roundaboutSummary
+            if summary.detected > 0 {
+                Section("Roundabout summary") {
+                    LabeledContent("Detected", value: summary.detected.formatted())
+                    LabeledContent("Verified exit", value: summary.verified.formatted())
+                    LabeledContent("Provider ordinal", value: summary.providerOrdinal.formatted())
+                    LabeledContent("Text ordinal", value: summary.textOrdinal.formatted())
+                    LabeledContent("Topology ordinal", value: summary.topologyOrdinal.formatted())
+                    LabeledContent("Unresolved", value: summary.unresolved.formatted())
+                    LabeledContent("Last reason", value: summary.lastReason)
                 }
             }
 
@@ -253,7 +283,11 @@ struct NavigationDiagnosticsView: View {
 
     private func roundaboutEvidence(_ roundabout: NavigationEventLog.RoundaboutObservation) -> LocalizedStringKey {
         guard roundabout.exit != nil else {
-            return roundabout.routingSource == .appleDirections ? "Provider supplied no exit number" : "Exit topology unconfirmed"
+            switch roundabout.routingSource {
+            case .appleDirections: return "Provider supplied no exit number"
+            case .valhalla, .osrm: return "Independent topology unconfirmed"
+            case .transitous, .fixture: return "No reliable exit evidence"
+            }
         }
         switch roundabout.source {
         case .providerStructured: return "Structured routing data"
@@ -264,6 +298,7 @@ struct NavigationDiagnosticsView: View {
 
     private var roadObjectStatus: LocalizedStringKey {
         switch road.objectDiagnostics.phase {
+        case .disabled: "Road Intelligence is disabled"
         case .waiting: "Waiting for a driving location"
         case .gpsRejected: "Driving location is old or imprecise"
         case .loading: "Loading road data"

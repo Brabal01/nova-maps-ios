@@ -469,9 +469,11 @@ enum SearchCameraController {
 
         let rawRect = MKMapRect(x: minX, y: minY, width: max(0, maxX - minX), height: max(0, maxY - minY))
 
-        let top = max(map.layoutMargins.top + 20, min(84, max(map.safeAreaInsets.top + 16, map.bounds.height * 0.14)))
+        let top = max(map.layoutMargins.top + map.safeAreaInsets.top + 20,
+                      min(96, max(map.safeAreaInsets.top + 16, map.bounds.height * 0.14)))
         let trailing = min(76, map.bounds.width * 0.18)
-        let bottom = max(map.layoutMargins.bottom + 24, min(72, map.bounds.height * 0.22))
+        let bottom = max(map.layoutMargins.bottom + map.safeAreaInsets.bottom + 24,
+                         min(72, map.bounds.height * 0.22))
         let padding = MapGeometrySafety.safeEdgePadding(
             top: top, left: 24, bottom: bottom, right: trailing, bounds: map.bounds.size
         )
@@ -495,6 +497,65 @@ enum SearchCameraController {
             edgePadding: padding,
             animated: animated && !UIAccessibility.isReduceMotionEnabled
         )
+    }
+
+    /// One-shot pan-only correction for results that are technically inside the map but hidden
+    /// behind the results sheet (or above the top chrome). Zoom, heading and pitch are preserved.
+    /// Returns `true` only when the camera was actually moved.
+    @MainActor
+    static func revealSearchResults(
+        points: [GeoPoint],
+        selected: GeoPoint?,
+        on map: MKMapView,
+        animated: Bool
+    ) -> Bool {
+        guard map.bounds.width > 80, map.bounds.height > 80, !points.isEmpty else { return false }
+        let usable = SearchMapMarkerLayout.usableMapRect(
+            viewportSize: map.bounds.size,
+            topInset: map.layoutMargins.top + map.safeAreaInsets.top + 8,
+            bottomInset: map.layoutMargins.bottom + map.safeAreaInsets.bottom + 8
+        )
+        guard usable.height > 80 else { return false }
+
+        let screens = points.map { map.convert($0.coordinate, toPointTo: map) }
+        if let selected {
+            let selectedScreen = map.convert(selected.coordinate, toPointTo: map)
+            if usable.contains(selectedScreen) { return false }
+        } else if screens.contains(where: { usable.contains($0) }) {
+            return false
+        }
+
+        let usableCenter = CGPoint(x: usable.midX, y: usable.midY)
+        let targetScreen: CGPoint
+        if let selected {
+            targetScreen = map.convert(selected.coordinate, toPointTo: map)
+        } else {
+            // Prefer an already on-screen marker closest to the unobstructed centre. Results that
+            // are entirely off-screen must not drag the camera to a distant country/outlier.
+            let onScreen = screens.filter { map.bounds.insetBy(dx: -24, dy: -24).contains($0) }
+            guard let anchor = onScreen.min(by: {
+                hypot(Double($0.x - usableCenter.x), Double($0.y - usableCenter.y)) <
+                    hypot(Double($1.x - usableCenter.x), Double($1.y - usableCenter.y))
+            }) else { return false }
+            targetScreen = anchor
+        }
+        guard targetScreen.x.isFinite, targetScreen.y.isFinite else { return false }
+
+        let targetCoordinate = map.convert(targetScreen, toCoordinateFrom: map)
+        let desiredCoordinate = map.convert(usableCenter, toCoordinateFrom: map)
+        let targetPoint = MKMapPoint(targetCoordinate)
+        let desiredPoint = MKMapPoint(desiredCoordinate)
+        let camera = map.camera
+        let currentPoint = MKMapPoint(camera.centerCoordinate)
+        let shifted = MKMapPoint(x: currentPoint.x + (targetPoint.x - desiredPoint.x),
+                                 y: currentPoint.y + (targetPoint.y - desiredPoint.y))
+        guard shifted.x.isFinite, shifted.y.isFinite else { return false }
+        let coordinate = shifted.coordinate
+        guard coordinate.latitude.isFinite, coordinate.longitude.isFinite,
+              abs(coordinate.latitude) < 85, abs(coordinate.longitude) < 180 else { return false }
+        camera.centerCoordinate = coordinate
+        map.setCamera(camera, animated: animated && !UIAccessibility.isReduceMotionEnabled)
+        return true
     }
 
     /// How much larger the rendered span is than the requested `MKMapRect`, given MapKit's edge

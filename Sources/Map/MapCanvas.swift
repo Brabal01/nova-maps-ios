@@ -14,6 +14,10 @@ struct MapCanvas: UIViewRepresentable {
     var searchCameraDecision: SearchCameraDecision? = nil
     let awaitingRoutingFix: Bool
     var searchPlaces: [PlaceResult] = []
+    var searchBatchID: UUID? = nil
+    /// Temporarily excludes Apple basemap POIs while the application search layer is visible.
+    /// The stored `showPOIs` preference is never changed.
+    var suppressesBasemapPOIs = false
     var onSearchPlace: ((PlaceResult) -> Void)?
     var onClusterSelect: (([PlaceResult]) -> Void)? = nil
     var onSearchMarkerCount: ((Int) -> Void)? = nil
@@ -96,7 +100,7 @@ struct MapCanvas: UIViewRepresentable {
         let pitched = navigationFrame?.pitch ?? engine.isPitched
         let terrain = settings.terrain || pitched
         let muted = settings.mutedMap
-        let pois = settings.showPOIs
+        let pois = settings.showPOIs && !suppressesBasemapPOIs
         let configChanged = coordinator.lastStyle != settings.style || coordinator.lastTerrain != terrain ||
             coordinator.lastPOIs != pois || coordinator.lastMuted != muted
         if configChanged {
@@ -161,11 +165,18 @@ struct MapCanvas: UIViewRepresentable {
             }
         }
 
+        coordinator.syncSearchBatch(searchBatchID)
         let searchSelection = !navigationActive && !planningRoute && searchPlaces.contains {
             $0.id == engine.selection?.searchResultID
         }
         let selectedSearchID = searchSelection ? engine.selection?.searchResultID : nil
-        coordinator.searchMarkers.update(on: map, results: searchPlaces, selected: selectedSearchID)
+        coordinator.searchMarkers.update(
+            on: map,
+            results: searchPlaces,
+            selected: selectedSearchID,
+            topInset: map.layoutMargins.top + map.safeAreaInsets.top + 8,
+            bottomInset: map.layoutMargins.bottom + map.safeAreaInsets.bottom + 8
+        )
         let markerCount = coordinator.searchMarkers.visibleMarkerCount
         if coordinator.lastReportedSearchMarkerCount != markerCount {
             coordinator.lastReportedSearchMarkerCount = markerCount
@@ -200,6 +211,15 @@ struct MapCanvas: UIViewRepresentable {
         }
         coordinator.updateRouteCamera(on: map, request: navigationActive && navigationFrame?.cameraState != .routeOverview ? nil : routeCamera)
         coordinator.updateSearchCamera(on: map, decision: navigationActive || planningRoute ? nil : searchCameraDecision)
+        if !navigationActive && !planningRoute, engine.selection == nil,
+           searchCameraDecision == nil || searchCameraDecision?.strategy == .keepCurrent {
+            coordinator.revealSearchResultsIfNeeded(
+                on: map,
+                points: searchPlaces.map(\.point),
+                selected: nil,
+                authority: cameraAuthority
+            )
+        }
         coordinator.navigationCamera.update(on: map, frame: navigationFrame)
     }
 
@@ -229,6 +249,11 @@ struct MapCanvas: UIViewRepresentable {
         private var navigationGestures = Set<ObjectIdentifier>()
         private var lastRouteCamera: UUID?
         private var lastSearchCamera: UUID?
+        private var lastSearchCameraLayout: String?
+        private var searchLayoutRefitsRemaining = 0
+        private var searchCameraUserMoved = false
+        private var lastSearchRevealLayout: String?
+        private var lastSearchBatchID: UUID?
         private var selectionID: UUID?
         private var selectionPin: MKPointAnnotation?
         private var originPoint: GeoPoint?
@@ -304,6 +329,12 @@ struct MapCanvas: UIViewRepresentable {
         private func manualMove() {
             manualViewportPending = true
             viewportTask?.cancel()
+            if !parent.searchPlaces.isEmpty {
+                // Once the user takes control of the map, stale automated search corrections must
+                // never pull the viewport back.
+                searchCameraUserMoved = true
+                searchCameraTask?.cancel()
+            }
             parent.engine.markManualInteraction()
             parent.onManualMapMove()
         }
@@ -312,7 +343,13 @@ struct MapCanvas: UIViewRepresentable {
             if !parent.navigationActive && !parent.planningRoute && !parent.searchPlaces.isEmpty {
                 let selectedID = parent.searchPlaces.contains(where: { $0.id == parent.engine.selection?.searchResultID })
                     ? parent.engine.selection?.searchResultID : nil
-                searchMarkers.update(on: mapView, results: parent.searchPlaces, selected: selectedID)
+                searchMarkers.update(
+                    on: mapView,
+                    results: parent.searchPlaces,
+                    selected: selectedID,
+                    topInset: mapView.layoutMargins.top + mapView.safeAreaInsets.top + 8,
+                    bottomInset: mapView.layoutMargins.bottom + mapView.safeAreaInsets.bottom + 8
+                )
                 let count = searchMarkers.visibleMarkerCount
                 if lastReportedSearchMarkerCount != count {
                     lastReportedSearchMarkerCount = count
@@ -569,21 +606,88 @@ struct MapCanvas: UIViewRepresentable {
             }
         }
 
+        func syncSearchBatch(_ batchID: UUID?) {
+            guard lastSearchBatchID != batchID else { return }
+            lastSearchBatchID = batchID
+            lastSearchCamera = nil
+            lastSearchCameraLayout = nil
+            lastSearchRevealLayout = nil
+            searchLayoutRefitsRemaining = 0
+            searchCameraUserMoved = false
+        }
+
         func updateSearchCamera(on map: MKMapView, decision: SearchCameraDecision?) {
-            guard let decision, lastSearchCamera != decision.id else { return }
-            lastSearchCamera = decision.id
+            guard let decision else {
+                if parent.searchPlaces.isEmpty {
+                    lastSearchCamera = nil
+                    lastSearchCameraLayout = nil
+                    lastSearchRevealLayout = nil
+                    searchLayoutRefitsRemaining = 0
+                    searchCameraUserMoved = false
+                }
+                searchCameraTask?.cancel()
+                return
+            }
+            let layout = "\(Int(map.layoutMargins.top.rounded()))|\(Int(map.layoutMargins.bottom.rounded()))|\(Int(map.safeAreaInsets.top.rounded()))|\(Int(map.safeAreaInsets.bottom.rounded()))"
+            let isNewDecision = lastSearchCamera != decision.id
+            if isNewDecision {
+                lastSearchCamera = decision.id
+                lastSearchCameraLayout = layout
+                searchLayoutRefitsRemaining = 1
+                searchCameraUserMoved = false
+                lastSearchRevealLayout = nil
+            } else if lastSearchCameraLayout != layout {
+                // The panel settled after the first write. Re-apply the same bounded decision once
+                // with the final unobstructed area; this is the only layout-driven camera correction.
+                lastSearchCameraLayout = layout
+                guard searchLayoutRefitsRemaining > 0, !searchCameraUserMoved else { return }
+                searchLayoutRefitsRemaining -= 1
+            } else {
+                return
+            }
             searchCameraTask?.cancel()
             guard decision.strategy != .keepCurrent else { return }
             let token = parent.cameraAuthority?.token()
+            let animated = isNewDecision && !UIAccessibility.isReduceMotionEnabled
             searchCameraTask = Task { @MainActor [weak self, weak map] in
-                guard let self, let map, !Task.isCancelled,
+                guard let self, let map, !Task.isCancelled, !self.searchCameraUserMoved,
                       self.parent.searchCameraDecision?.id == decision.id else { return }
                 if let authority = self.parent.cameraAuthority {
                     guard authority.isCurrent(token ?? UUID(), for: .searchResults) else { return }
                 }
                 map.layoutIfNeeded()
-                SearchCameraController.apply(decision, to: map, animated: !UIAccessibility.isReduceMotionEnabled)
+                SearchCameraController.apply(decision, to: map, animated: animated)
                 self.verifyRenderedSpan(decision: decision, token: token, on: map)
+            }
+        }
+
+        /// Pan-only, one-shot correction for the `.keepCurrent` search decisions: if every result is
+        /// behind the sheet, move the map just enough to expose the highest-priority result without
+        /// changing zoom. New search decisions and manual gestures reset the guard.
+        func revealSearchResultsIfNeeded(
+            on map: MKMapView,
+            points: [GeoPoint],
+            selected: GeoPoint?,
+            authority: MapCameraCoordinator?
+        ) {
+            guard !points.isEmpty, !searchCameraUserMoved else { return }
+            guard authority?.permits(.searchResults) ?? true else { return }
+            let layout = "\(lastSearchBatchID?.uuidString ?? "none")|\(Int(map.layoutMargins.top.rounded()))|\(Int(map.layoutMargins.bottom.rounded()))"
+            guard lastSearchRevealLayout != layout else { return }
+            lastSearchRevealLayout = layout
+            let token = authority?.token()
+            Task { @MainActor [weak self, weak map] in
+                guard let self, let map, !self.searchCameraUserMoved else { return }
+                if let authority = self.parent.cameraAuthority {
+                    guard authority.isCurrent(token ?? UUID(), for: .searchResults) else { return }
+                }
+                map.layoutIfNeeded()
+                _ = SearchCameraController.revealSearchResults(
+                    points: points,
+                    selected: selected,
+                    on: map,
+                    animated: !UIAccessibility.isReduceMotionEnabled
+                )
             }
         }
 

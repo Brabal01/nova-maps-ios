@@ -1,3 +1,16 @@
+# Road Object Rendering — Traffic Lights, Railway Crossings & Stop Signs (V6.2, verified V6.4.2)
+
+## V6.4.2 verification diagnostics
+
+- `ObjectDiagnostics` now distinguishes `disabled`, `waiting`, `gpsRejected`, `loading`,
+  `loadFailed`, `roadUnmatched` and `matched`.
+- Matched counts are split into traffic signals, STOP signs and railway crossings; recently passed
+  objects are counted separately.
+- No new Overpass request exists for objects: the same single GPS-derived tile query carries
+  `highway=traffic_signals`, `highway=stop` and `railway=level_crossing`.
+- Direction filtering, 18 m signal deduplication, bridge/tunnel/layer exclusion, shared-junction
+  STOP protection and passed-object dimming are unchanged.
+
 # Road Object Rendering — Traffic Lights, Railway Crossings & Stop Signs (V6.2)
 
 Implementation: `Sources/RoadIntelligence/RoadObjectsEngine.swift`, `Sources/RoadIntelligence/OverpassRoadData.swift`, `Sources/Map/RouteOverlayManager.swift` (`RoadObjectAnnotationView`).

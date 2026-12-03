@@ -1,5 +1,17 @@
 # Known issues & verified limitations
 
+## V6.4.2 (`1.6.2` build `25`)
+
+- **Apple roundabout exit numbers remain text-only.** Public MapKit supplies no structured exit field, and the documented Apple/OSM boundary prevents associating Apple route geometry with independent topology. An instruction without an ordinal intentionally stays blank. Valhalla/OSRM can use structured counts and verified topology; the settings screen explains the difference.
+- **Turbo and heavily split roundabouts may stay unknown.** The counter requires an unambiguous directed ring, approach and departure match; it never guesses from turn angle. Adjacent or linked roundabouts may also remain unresolved.
+- **No live cross-provider audit was executed on the Windows host.** The in-app diagnostics expose detected, verified, provider/text/topology and unresolved counters for representative device routes.
+- **Place enrichment is opt-in and limited to Photon identities.** Apple places are never enriched by name/proximity. Missing/deleted OSM objects leave the section unavailable. Public Overpass availability/pacing can still delay enrichment.
+- **Holiday/seasonal opening hours are not evaluated offline.** Such schedules show normal weekday ranges plus an explicit limitation and no confident open-now badge.
+- **Search marker labels remain MapKit annotation titles.** The collision pass decides which labels are forced visible, but MapKit can still move/hide a whole marker at extreme density.
+- **Native traffic bands are native `MKPolylineRenderer` polylines with butt caps.** Adjacent measured bands share endpoints; a sub-pixel seam is possible at extreme zoom. No custom renderer was reintroduced.
+- **Automated tests:** `Fast IPA Build` compiles/packages only. `V642MapSearchNavigationTests` and all updated suites require manual `Full Verification`. Physical device acceptance is pending.
+- **Physical iPhone 14 evidence:** none for build 25 at the time of writing.
+
 ## V6.4.1 (`1.6.1` build `24`) - Checkpoint 2 (build 22/23 compile fixes)
 
 - **Google review text, rating distribution, owner responses, popular times and live busyness are unavailable.** They are not part of the anonymous public response; obtaining them requires Google's rendered/authenticated page (hidden WebView or signed tokens), which Nova Maps does not load. The detail sheet shows rating and review count only, and says photographs are unavailable when they are.

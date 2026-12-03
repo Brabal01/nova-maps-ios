@@ -35,14 +35,24 @@ final class POIDataSafetyTests: XCTestCase {
         let (settings, defaults, suite) = makeIsolatedSettings()
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        XCTAssertTrue(PlaceEnrichmentPolicy.isTemporarilySuspended)
+        XCTAssertFalse(PlaceEnrichmentPolicy.isTemporarilySuspended)
         XCTAssertFalse(settings.externalPlaceEnrichmentEnabled)
         XCTAssertEqual(settings.searchProvider, .automaticHybrid)
         XCTAssertFalse(PlaceEnrichmentPolicy.isAllowed(settings: settings))
 
-        // Even if user preference is flipped to true in V6.1, temporary V6.1 safety hold blocks unverified enrichment
+        // Opt-in alone is not enough: only a Photon result with a verified OSM identity is eligible.
         settings.externalPlaceEnrichmentEnabled = true
-        XCTAssertFalse(PlaceEnrichmentPolicy.isAllowed(settings: settings))
+        XCTAssertTrue(PlaceEnrichmentPolicy.isAllowed(settings: settings))
+        let appleSelection = MapSelection(point: GeoPoint(latitude: 49.5938, longitude: 17.2509)!,
+                                          name: "Apple place")
+        XCTAssertFalse(PlaceEnrichmentPolicy.isAllowed(settings: settings, selection: appleSelection))
+        let photonSelection = MapSelection(
+            point: GeoPoint(latitude: 49.5938, longitude: 17.2509)!,
+            name: "Photon place",
+            provider: .photonOSM,
+            externalID: PlaceIdentifier(provider: .photonOSM, rawValue: "N123456")
+        )
+        XCTAssertTrue(PlaceEnrichmentPolicy.isAllowed(settings: settings, selection: photonSelection))
     }
 
     func testDisabledEnrichmentDoesNotCallNetwork() async {

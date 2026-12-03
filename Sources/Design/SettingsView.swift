@@ -485,6 +485,15 @@ private struct AdvancedRoutingSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            Section("Roundabout guidance") {
+                Text(roundaboutCapabilityText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                LabeledContent("Structured exit counts",
+                               value: selectedProvider.capabilities.roundaboutExitCounts
+                                   ? String(localized: "Available")
+                                   : String(localized: "Not provided"))
+            }
             Section("Reliability") {
                 Toggle("Automatic fallback routing", isOn: $fallbackEnabled)
                     .onChange(of: fallbackEnabled) { _, newValue in
@@ -499,6 +508,19 @@ private struct AdvancedRoutingSettingsView: View {
             }
         }
         .navigationTitle("Routing provider")
+    }
+
+    private var roundaboutCapabilityText: LocalizedStringKey {
+        switch selectedProvider {
+        case .apple:
+            return "Apple Maps supplies the localized driving instruction but no structured roundabout exit field. Nova Maps reads a verified ordinal only from that instruction and leaves the number blank when no reliable ordinal exists."
+        case .valhalla, .osrm:
+            return "Valhalla and OSRM can supply structured roundabout exit counts. Nova Maps also verifies the exit against independent OpenStreetMap topology when cached road data is available."
+        case .automatic:
+            return "Driving and walking default to Apple Maps, where exit numbers come from the localized instruction. Independent routes can use structured provider counts and verified OpenStreetMap topology."
+        case .transitous:
+            return "Public transit does not use roundabout exit numbers."
+        }
     }
 }
 
@@ -644,12 +666,12 @@ private struct DataProvidersSettingsView: View {
             }
 
             Section("Place enrichment") {
-                LabeledContent("External place enrichment") {
-                    Text("Paused until V6.4")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(NovaPalette.warning)
-                }
-                Text("Automatic third-party enrichment (OpenStreetMap Overpass, Wikidata, Wikimedia Commons) is temporarily suspended in V6.1 to prevent misattributed business details and unconsented requests. Apple Maps and Photon search continue to work with native provider data.")
+                Toggle("OpenStreetMap details for Photon places", isOn: $settings.externalPlaceEnrichmentEnabled)
+                    .accessibilityIdentifier("externalPlaceEnrichment")
+                Text("Off by default. When enabled, opening a Photon result with a verified OpenStreetMap object ID loads that exact object's opening hours, phone, website, amenities and verified Wikimedia/Wikidata imagery. Apple places are never matched by name or proximity, and no request is made until you open a detail.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Text("Only fields present on the exact OSM object are shown. Missing or deleted objects simply leave the section unavailable. © OpenStreetMap contributors (ODbL); Wikimedia attribution is shown per image.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

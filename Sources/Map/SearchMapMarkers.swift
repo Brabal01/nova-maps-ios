@@ -50,18 +50,49 @@ enum SearchMapMarkerLayout {
         let screenPoint: CGPoint
         let priority: Int
         let isSelected: Bool
+        var estimatedWidth: CGFloat = 0
     }
 
-    /// Selects results relevant to the current visible viewport (1.25x margin for smooth panning),
+    /// Screen-space area that is not covered by the top chrome or the bottom results panel.
+    /// Kept pure so marker selection, label collision and camera correction share one definition.
+    static func usableMapRect(
+        viewportSize: CGSize,
+        topInset: CGFloat = 12,
+        bottomInset: CGFloat = 12,
+        horizontalInset: CGFloat = 8
+    ) -> CGRect {
+        let width = max(40, viewportSize.width - horizontalInset * 2)
+        let top = max(0, min(viewportSize.height - 80, topInset))
+        let bottom = max(0, min(viewportSize.height - top - 80, bottomInset))
+        let height = max(40, viewportSize.height - top - bottom)
+        return CGRect(x: horizontalInset, y: top, width: width, height: height)
+    }
+
+    static func estimatedLabelWidth(for title: String?, viewportWidth: CGFloat) -> CGFloat {
+        let maximum = min(190, max(96, viewportWidth * 0.52))
+        guard let title, !title.isEmpty else { return min(118, maximum) }
+        // SF body label + marker padding. Deliberately conservative so two labels never touch.
+        let estimate = CGFloat(title.count) * 7.1 + 20
+        return min(maximum, max(64, estimate))
+    }
+
+    /// Selects results relevant to the current usable viewport (1.25x margin for smooth panning),
     /// always preserving the selected pin even if outside the initial cap.
+    ///
+    /// `screenPoints` and `usableRect` are optional so the pure geometry tests keep working without
+    /// an `MKMapView`. Production passes real screen-space data, which is what prevents accepted
+    /// markers from being placed behind the results sheet.
     static func selectVisible(
         results: [PlaceResult],
         selectedID: UUID?,
         region: MKCoordinateRegion,
-        viewportSize: CGSize
+        viewportSize: CGSize,
+        screenPoints: [UUID: CGPoint] = [:],
+        usableRect: CGRect? = nil
     ) -> [PlaceResult] {
         guard !results.isEmpty else { return [] }
-        let area = max(1, viewportSize.width * viewportSize.height)
+        let usable = usableRect ?? usableMapRect(viewportSize: viewportSize)
+        let area = max(1, usable.width * usable.height)
         let screenFactor = min(1.35, max(0.75, area / (390.0 * 700.0)))
         let baseLimit: Int = if region.span.latitudeDelta > 1.5 {
             24
@@ -70,27 +101,41 @@ enum SearchMapMarkerLayout {
         } else {
             54
         }
-        let maxVisible = max(12, Int((Double(baseLimit) * screenFactor).rounded()))
+        let maxVisible = max(10, Int((Double(baseLimit) * screenFactor).rounded()))
         let center = GeoPoint(coordinate: region.center)
+        let usableCenter = CGPoint(x: usable.midX, y: usable.midY)
+        let revealRect = usable.insetBy(dx: -18, dy: -18)
 
-        // Prioritize results currently inside the expanded viewport so panning reveals loaded batch results.
+        // Prioritize results currently inside the visible (unobstructed) area so panning reveals
+        // loaded batch results and newly revealed results outside the sheet are not ignored.
         let indexed = results.enumerated().map { (index: $0.offset, place: $0.element) }
-        let inViewport = indexed.filter { SearchSpatialAnalyzer.contains($0.place.point, in: region, marginFactor: 1.25) }
+        let inViewport = indexed.filter { entry in
+            if let point = screenPoints[entry.place.id], point.x.isFinite, point.y.isFinite {
+                return revealRect.contains(point)
+            }
+            return SearchSpatialAnalyzer.contains(entry.place.point, in: region, marginFactor: 1.25)
+        }
 
         let chosen: [PlaceResult]
         if !inViewport.isEmpty {
             let scored = inViewport.sorted { lhs, rhs in
+                if let lPoint = screenPoints[lhs.place.id], let rPoint = screenPoints[rhs.place.id] {
+                    let lDist = Double(hypot(lPoint.x - usableCenter.x, lPoint.y - usableCenter.y))
+                    let rDist = Double(hypot(rPoint.x - usableCenter.x, rPoint.y - usableCenter.y))
+                    let lScore = Double(lhs.index) * 180.0 + lDist * 1.4
+                    let rScore = Double(rhs.index) * 180.0 + rDist * 1.4
+                    return lScore < rScore
+                }
                 let lDist = center.map { lhs.place.point.distance(to: $0) } ?? 0
                 let rDist = center.map { rhs.place.point.distance(to: $0) } ?? 0
-                // Combine original relevance rank with proximity to viewport center
                 let lScore = Double(lhs.index) * 180.0 + lDist * 0.15
                 let rScore = Double(rhs.index) * 180.0 + rDist * 0.15
                 return lScore < rScore
             }
             chosen = Array(scored.prefix(maxVisible).map(\.place))
         } else {
-            // If user panned away from all loaded results, keep top ranked markers as orientation context.
-            chosen = Array(results.prefix(min(16, maxVisible)))
+            // If user panned away from all loaded results, keep a small orientation subset.
+            chosen = Array(results.prefix(min(12, maxVisible)))
         }
 
         var visible = chosen
@@ -103,23 +148,19 @@ enum SearchMapMarkerLayout {
     }
 
     /// Screen-space collision-aware label placement:
-    /// - The selected pin ALWAYS gets a visible label when in viewport.
+    /// - The selected pin ALWAYS gets a visible label when in the usable area.
     /// - Other relevant markers get `.visible` labels whenever their estimated label box fits
-    ///   without overlapping higher-priority labels, adapting automatically to actual screen size.
+    ///   without overlapping higher-priority labels or UI chrome.
     static func assignVisibleLabels(
         candidates: [LabelCandidate],
-        viewportSize: CGSize
+        viewportSize: CGSize,
+        usableRect: CGRect? = nil
     ) -> Set<UUID> {
         guard !candidates.isEmpty, viewportSize.width > 40, viewportSize.height > 40 else {
             return Set(candidates.filter(\.isSelected).map(\.id))
         }
-        let usableRect = CGRect(
-            x: 12,
-            y: 12,
-            width: max(40, viewportSize.width - 24),
-            height: max(40, viewportSize.height - 24)
-        )
-        let labelWidth: CGFloat = min(118, max(88, viewportSize.width * 0.27))
+        let usable = usableRect ?? usableMapRect(viewportSize: viewportSize, topInset: 12, bottomInset: 12)
+        let fallbackWidth: CGFloat = min(118, max(88, viewportSize.width * 0.27))
         let labelHeight: CGFloat = 30
         let ordered = candidates.sorted { lhs, rhs in
             if lhs.isSelected != rhs.isSelected { return lhs.isSelected }
@@ -132,10 +173,13 @@ enum SearchMapMarkerLayout {
 
         for item in ordered {
             guard item.screenPoint.x.isFinite, item.screenPoint.y.isFinite else { continue }
+            let width = item.estimatedWidth > 0
+                ? min(max(64, item.estimatedWidth), max(120, usable.width - 16))
+                : fallbackWidth
             let box = CGRect(
-                x: item.screenPoint.x - labelWidth * 0.5,
+                x: item.screenPoint.x - width * 0.5,
                 y: item.screenPoint.y - labelHeight * 0.5,
-                width: labelWidth,
+                width: width,
                 height: labelHeight
             )
             if item.isSelected {
@@ -143,7 +187,7 @@ enum SearchMapMarkerLayout {
                 occupied.append(box.insetBy(dx: -6, dy: -4))
                 continue
             }
-            guard usableRect.contains(item.screenPoint) else { continue }
+            guard usable.contains(item.screenPoint) else { continue }
             let collides = occupied.contains { $0.intersects(box) }
             if !collides {
                 accepted.insert(item.id)
@@ -212,28 +256,48 @@ final class SearchMapMarkers {
     private static let clusterReuseID = "NovaSearchCluster"
 
     private(set) var visibleMarkerCount: Int = 0
+    private(set) var lastUsableRect: CGRect = .zero
 
-    func update(on map: MKMapView, results: [PlaceResult], selected: UUID?) {
+    func update(on map: MKMapView, results: [PlaceResult], selected: UUID?,
+                topInset: CGFloat = 12, bottomInset: CGFloat = 12) {
+        let usableRect = SearchMapMarkerLayout.usableMapRect(
+            viewportSize: map.bounds.size,
+            topInset: topInset,
+            bottomInset: bottomInset
+        )
+        lastUsableRect = usableRect
+        let screenPoints: [UUID: CGPoint] = map.bounds.width > 40
+            ? Dictionary(results.map { ($0.id, map.convert($0.point.coordinate, toPointTo: map)) },
+                         uniquingKeysWith: { first, _ in first })
+            : [:]
+
         let visibleResults = SearchMapMarkerLayout.selectVisible(
             results: results,
             selectedID: selected,
             region: map.region,
-            viewportSize: map.bounds.size
+            viewportSize: map.bounds.size,
+            screenPoints: screenPoints,
+            usableRect: usableRect
         )
 
-        // Compute screen-space collision-aware label visibility
+        // Compute screen-space collision-aware label visibility using the same usable area as the
+        // camera correction, so a label is never accepted behind the results sheet.
         let labelCandidates: [SearchMapMarkerLayout.LabelCandidate] = visibleResults.enumerated().map { idx, place in
-            let pt = map.bounds.width > 40 ? map.convert(place.point.coordinate, toPointTo: map) : .zero
-            return SearchMapMarkerLayout.LabelCandidate(
+            SearchMapMarkerLayout.LabelCandidate(
                 id: place.id,
-                screenPoint: pt,
+                screenPoint: screenPoints[place.id] ?? .zero,
                 priority: idx,
-                isSelected: selected == place.id
+                isSelected: selected == place.id,
+                estimatedWidth: SearchMapMarkerLayout.estimatedLabelWidth(
+                    for: place.title,
+                    viewportWidth: map.bounds.width
+                )
             )
         }
         visibleLabelIDs = SearchMapMarkerLayout.assignVisibleLabels(
             candidates: labelCandidates,
-            viewportSize: map.bounds.size
+            viewportSize: map.bounds.size,
+            usableRect: usableRect
         )
 
         let ids = Set(visibleResults.map(\.id))
@@ -328,7 +392,9 @@ final class SearchMapMarkers {
         view.zPriority = isSelected ? .max : (showTitle ? .defaultSelected : .defaultUnselected)
         view.collisionMode = .circle
         view.clusteringIdentifier = isSelected ? nil : "nova-search"
-        view.titleVisibility = isSelected ? .visible : (showTitle ? .visible : .adaptive)
+        // Only the labels accepted by the screen-space collision pass are forced visible. MapKit may
+        // still move or hide the whole marker when priorities collide, but it never adds unplanned labels.
+        view.titleVisibility = isSelected || showTitle ? .visible : .hidden
         view.transform = isSelected ? CGAffineTransform(scaleX: 1.16, y: 1.16) : .identity
         view.isAccessibilityElement = true
         view.accessibilityLabel = annotation.place.title

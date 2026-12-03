@@ -97,6 +97,8 @@ final class NavigationSession {
     @ObservationIgnored private var blockOrigin: GeoPoint?
     @ObservationIgnored private var consecutiveReroutes = 0
     @ObservationIgnored private var recentAutomatic = [Date]()
+    @ObservationIgnored private var lastRoundaboutPrefetchOffset = -Double.greatestFiniteMagnitude
+    @ObservationIgnored private var lastRoundaboutPrefetchRouteID: UUID?
 
     init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
          defaults: UserDefaults = .standard, roadProvider: (any RoadIntelligenceProvider)? = nil) {
@@ -367,6 +369,34 @@ final class NavigationSession {
         return geometry.resolvedRoundabout(maneuver, topology: topology)
     }
 
+    /// Cache-first predictive tile warm-up for independent routes only. Apple route geometry is
+    /// never associated with OSM data, and route planning never reaches this method.
+    private func prefetchRoundaboutTopologyIfNeeded() {
+        guard mode == .driving, guided, settings.road.enabled,
+              activeProvider == .osrm || activeProvider == .valhalla,
+              let geometry else { return }
+        if lastRoundaboutPrefetchRouteID != routeID {
+            lastRoundaboutPrefetchRouteID = routeID
+            lastRoundaboutPrefetchOffset = -Double.greatestFiniteMagnitude
+            road.cancelPrefetch()
+        }
+        let offset = progress?.offset ?? 0
+        guard offset.isFinite, offset >= 0,
+              offset - lastRoundaboutPrefetchOffset >= 600 else { return }
+        lastRoundaboutPrefetchOffset = offset
+        let upcoming = geometry.roundaboutManeuvers(aheadOf: offset, within: 3_000)
+        guard !upcoming.isEmpty else { return }
+        let permitted = upcoming.contains {
+            JurisdictionPolicy.permitsMappedEnforcement(
+                in: GlobalRegionEngine.countryCode(at: $0.location)
+            )
+        }
+        road.prefetchTopology(
+            for: Array(upcoming.prefix(2)),
+            includesEnforcement: permitted && roadOptions.camerasEnabled
+        )
+    }
+
     private func independentRoutePosition() -> ((Double) -> GeoPoint?)? {
         guard !needsRefresh, let progress, progress.reliable, let geometry,
               let leg = geometry.legs.first(where: { $0.route.index == progress.legIndex }),
@@ -410,6 +440,7 @@ final class NavigationSession {
                state == .navigating { voice.stop() }
             progress = updatedProgress
         }
+        prefetchRoundaboutTopologyIfNeeded()
         log.note(state: state, progress: progress, accuracy: input.accuracy,
                  fixAgeSeconds: max(0, now.timeIntervalSince(input.time)))
         if state == .gpsUnavailable || state == .preparing {

@@ -14,7 +14,7 @@ enum PanelHeight: Int, Equatable {
     func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
         let safeAvailable = max(140, available - 115)
         switch self {
-        case .compact: return 0
+        case .compact: return results ? 58 : 0
         case .middle: return results ? min(safeAvailable * 0.34, 250) : min(safeAvailable * 0.46, 330)
         case .expanded: return editing ? min(safeAvailable * 0.72, 390) : min(safeAvailable * 0.70, 560)
         }

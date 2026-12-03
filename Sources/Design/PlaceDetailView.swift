@@ -585,6 +585,12 @@ struct PlaceDetailView: View {
             }
             .buttonStyle(.plain)
 
+            if hours.hasSpecialRules {
+                Label("Public-holiday or seasonal hours may differ. Open-now status is not asserted.",
+                      systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if hoursExpanded && !hours.schedule.isEmpty {
                 Divider()
                 VStack(spacing: 6) {
@@ -637,12 +643,12 @@ struct PlaceDetailView: View {
                         Image(systemName: amenity.icon)
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(NovaPalette.accent)
+                        Text(LocalizedStringKey(amenity.labelKey))
+                            .font(.caption.weight(.semibold))
                         if let value = amenity.valueText {
                             Text(value)
-                                .font(.caption.weight(.semibold))
-                        } else {
-                            Text(LocalizedStringKey(amenity.labelKey))
-                                .font(.caption.weight(.semibold))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .foregroundStyle(.primary)

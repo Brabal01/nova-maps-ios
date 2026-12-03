@@ -298,24 +298,50 @@ struct RouteGeometryIndex {
     }
 
     func resolvedRoundabout(_ maneuver: NavigationManeuver, topology: RoadGraph?) -> NavigationManeuver {
-        guard let topology, let details = maneuver.roundabout, details.exitNumber == nil,
-              maneuver.step.structuredKind == .roundaboutEnter,
+        guard let details = maneuver.roundabout, details.exitNumber == nil else { return maneuver }
+        guard let topology else {
+            var unresolved = maneuver
+            unresolved.roundabout = details.resolving(reason: details.unresolvedReason ?? "topologyUnavailable",
+                                                      topologyAvailable: false, candidateExitCount: nil)
+            return unresolved
+        }
+        guard maneuver.step.structuredKind == .roundaboutEnter,
               maneuver.step.source == .valhalla || maneuver.step.source == .osrm,
               let leg = legs.first(where: { $0.route.index == maneuver.legIndex }),
               [.valhalla, .osrm].contains(leg.route.option.providerMetadata.provider),
               GlobalRegionEngine.profile(at: maneuver.location).countryCode != nil,
-              let index = leg.maneuvers.firstIndex(where: { $0.id == maneuver.id }) else { return maneuver }
+              let index = leg.maneuvers.firstIndex(where: { $0.id == maneuver.id }) else {
+            var unresolved = maneuver
+            unresolved.roundabout = details.resolving(reason: "topologyNotEligible",
+                                                      topologyAvailable: true, candidateExitCount: nil)
+            return unresolved
+        }
+        let topologyAge = max(0, Int(Date().timeIntervalSince(topology.fetchedAt).rounded()))
         let next = leg.maneuvers.dropFirst(index + 1).first
         let departureOffset = next?.step.structuredKind == .roundaboutExit ? next?.offset : maneuver.stepEndOffset
         guard let departureOffset, departureOffset >= maneuver.offset,
               maneuver.offset - 12 >= leg.from, departureOffset + 12 <= leg.to,
               let entry = position(at: maneuver.offset), let departure = position(at: departureOffset),
-              let before = position(at: maneuver.offset - 12), let after = position(at: departureOffset + 12),
-              let exit = RoundaboutResolver.countExit(
-                in: topology, entryPoint: entry, departurePoint: departure, drivingSide: details.drivingSide,
-                approachBearing: NavigationMath.bearing(before, entry),
-                departureBearing: NavigationMath.bearing(departure, after)
-              ) else { return maneuver }
+              let before = position(at: maneuver.offset - 12), let after = position(at: departureOffset + 12) else {
+            var unresolved = maneuver
+            unresolved.roundabout = details.resolving(reason: "topologyRoutePositionsUnavailable",
+                                                      topologyAvailable: true, candidateExitCount: nil,
+                                                      topologyAgeSeconds: topologyAge)
+            return unresolved
+        }
+        let result = RoundaboutResolver.countExitResult(
+            in: topology, entryPoint: entry, departurePoint: departure, drivingSide: details.drivingSide,
+            approachBearing: NavigationMath.bearing(before, entry),
+            departureBearing: NavigationMath.bearing(departure, after)
+        )
+        guard let exit = result.exitNumber else {
+            var unresolved = maneuver
+            unresolved.roundabout = details.resolving(reason: result.reason,
+                                                      topologyAvailable: true,
+                                                      candidateExitCount: result.candidateExits,
+                                                      topologyAgeSeconds: topologyAge)
+            return unresolved
+        }
 
         let turnAngle = NavigationMath.delta(NavigationMath.bearing(before, entry), NavigationMath.bearing(departure, after))
         var verified = maneuver
@@ -325,8 +351,18 @@ struct RouteGeometryIndex {
             exitNumber: exit, turnAngleDegrees: turnAngle, location: maneuver.location,
             drivingSideOverride: details.drivingSide, kind: entry == departure ? .mini : details.kind,
             confidence: .topologyVerified
-        )
+        ).resolving(reason: nil, topologyAvailable: true, candidateExitCount: result.candidateExits,
+                    topologyAgeSeconds: topologyAge)
         return verified
+    }
+
+    /// Roundabout maneuvers ahead of the current route offset, used only to warm independent
+    /// topology tiles during active OSRM/Valhalla guidance. Never used for Apple route data.
+    func roundaboutManeuvers(aheadOf offset: Double, within distance: Double = 3_000) -> [NavigationManeuver] {
+        guard distance.isFinite, distance > 0 else { return [] }
+        return legs.flatMap(\.maneuvers)
+            .filter { $0.kind == .roundabout && $0.offset >= offset && $0.offset <= offset + distance }
+            .sorted { $0.offset < $1.offset }
     }
 
     func paintOffset(at offset: Double) -> Double {

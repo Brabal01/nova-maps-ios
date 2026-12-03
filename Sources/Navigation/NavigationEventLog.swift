@@ -49,6 +49,45 @@ final class NavigationEventLog {
         let exit: Int?
         let source: RoundaboutConfidence
         let routingSource: RouteManeuver.Source
+        var topologyAvailable: Bool? = nil
+        var topologyAgeSeconds: Int? = nil
+        var candidateExitCount: Int? = nil
+        var reason: String? = nil
+
+        init(roundabout: RoundaboutDetails, routingSource: RouteManeuver.Source) {
+            exit = roundabout.exitNumber
+            source = roundabout.confidence
+            self.routingSource = routingSource
+            topologyAvailable = roundabout.topologyAvailable
+            topologyAgeSeconds = roundabout.topologyAgeSeconds
+            candidateExitCount = roundabout.candidateExitCount
+            reason = roundabout.unresolvedReason
+        }
+    }
+
+    struct RoundaboutSummary: Equatable, Encodable {
+        var detected = 0
+        var verified = 0
+        var providerOrdinal = 0
+        var textOrdinal = 0
+        var topologyOrdinal = 0
+        var unresolved = 0
+        var lastReason = "none"
+
+        mutating func record(_ observation: RoundaboutObservation) {
+            detected += 1
+            if observation.exit != nil {
+                verified += 1
+                switch observation.source {
+                case .providerStructured: providerOrdinal += 1
+                case .textOnly, .textAndGeometry: textOrdinal += 1
+                case .topologyVerified: topologyOrdinal += 1
+                }
+            } else {
+                unresolved += 1
+            }
+            lastReason = observation.reason ?? (observation.exit == nil ? "unresolved" : "verified")
+        }
     }
 
     struct TrafficObservation: Equatable, Encodable {
@@ -97,6 +136,7 @@ final class NavigationEventLog {
     }
 
     private(set) var lastRoundabout: RoundaboutObservation?
+    private(set) var roundaboutSummary = RoundaboutSummary()
     private(set) var lastTraffic: TrafficObservation?
     private(set) var runtimeHealth = RuntimeHealthSnapshot()
 
@@ -157,9 +197,11 @@ final class NavigationEventLog {
               event: String? = nil, provider: RoutingProviderKind? = nil, routeID: UUID? = nil) {
         let maneuver = progress?.current
         if let maneuver, let roundabout = maneuver.roundabout {
-            let observation = RoundaboutObservation(exit: roundabout.exitNumber, source: roundabout.confidence,
-                                                    routingSource: maneuver.step.source)
-            if lastRoundabout != observation { lastRoundabout = observation }
+            let observation = RoundaboutObservation(roundabout: roundabout, routingSource: maneuver.step.source)
+            if lastRoundabout != observation {
+                lastRoundabout = observation
+                roundaboutSummary.record(observation)
+            }
         }
         guard enabled else { return }
         let gps = accuracy.map { value in
@@ -199,7 +241,11 @@ final class NavigationEventLog {
         if entries.count > 300 { entries.removeFirst(entries.count - 300) }
     }
 
-    func clear() { entries.removeAll() }
+    func clear() {
+        entries.removeAll()
+        lastRoundabout = nil
+        roundaboutSummary = RoundaboutSummary()
+    }
 
     func export(
         roadObjects: NavigationRoadIntelligence.ObjectDiagnostics? = nil,
@@ -213,6 +259,7 @@ final class NavigationEventLog {
             let routeRendering: RouteRenderDiagnostics
             let roadObjects: NavigationRoadIntelligence.ObjectDiagnostics?
             let roundabout: RoundaboutObservation?
+            let roundaboutSummary: RoundaboutSummary
             let traffic: TrafficObservation?
             let search: SearchDiagnosticsSnapshot?
             let events: [Entry]
@@ -224,7 +271,7 @@ final class NavigationEventLog {
         return try encoder.encode(Report(version: version, build: build, anonymized: true,
                                          runtimeHealth: runtimeHealth,
                                          routeRendering: renderDiagnostics, roadObjects: roadObjects,
-                                         roundabout: lastRoundabout, traffic: lastTraffic,
-                                         search: searchDiagnostics, events: entries))
+                                         roundabout: lastRoundabout, roundaboutSummary: roundaboutSummary,
+                                         traffic: lastTraffic, search: searchDiagnostics, events: entries))
     }
 }
