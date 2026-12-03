@@ -58,6 +58,18 @@ jobs:
         shell: bash
         run: bash scripts/build-ipa.sh
 
+      - name: Publish build errors to the run summary
+        if: ${{ failure() && !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo "### Fast IPA failure excerpt"
+            echo ''
+            echo '```'
+            grep -E "error:|BUILD FAILED|The following build commands failed" build/logs/device-build.log 2>/dev/null | head -40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Generate Fast Release Manifest
         if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}
         shell: bash
