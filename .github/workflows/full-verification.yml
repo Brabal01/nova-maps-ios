@@ -1,20 +1,24 @@
-name: iOS build
+name: Full Verification
 
 on:
-  push:
-    branches: [main, 'feature/**']
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
-  pull_request:
-    branches: [main, 'feature/**']
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'LICENSE'
   workflow_dispatch:
     inputs:
+      run_unit_tests:
+        description: Run Debug unit tests on iPhone simulator
+        type: boolean
+        default: true
+      run_ui_tests:
+        description: Run Debug UI tests and export screenshots
+        type: boolean
+        default: true
+      run_release_smoke:
+        description: Run Release (SideStore) simulator smoke tests
+        type: boolean
+        default: true
+      test_filter:
+        description: Optional -only-testing filter (e.g. NovaMapsTests/V63PedestrianMapMatchingTests)
+        type: string
+        default: ''
       verify_full:
         description: Also compile the unsigned Full configuration
         type: boolean
@@ -36,21 +40,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-build-${{ github.workflow }}-${{ github.ref }}
+  group: full-verification-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  ios:
+  verify:
     runs-on: xcode-27
     timeout-minutes: 65
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
     steps:
       - name: Check out source
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+
+      - name: Cache XcodeGen and Swift module cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/Homebrew
+            build/device/ModuleCache.noindex
+          key: full-verify-xcode27-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            full-verify-xcode27-
+            fast-ipa-xcode27-
 
       - name: Select toolchain and generate project
         shell: bash
@@ -68,13 +84,13 @@ jobs:
           } 2>&1 | tee build/logs/toolchain.log
 
       - name: Build arm64 Release (SideStore), package and validate IPA
-        if: github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only
+        if: ${{ !inputs.guidance_smoke_only }}
         id: sidestore
         shell: bash
         run: bash scripts/build-ipa.sh
 
       - name: Compile Full configuration
-        if: github.event_name == 'workflow_dispatch' && inputs.verify_full && !inputs.guidance_smoke_only
+        if: ${{ inputs.verify_full && !inputs.guidance_smoke_only }}
         shell: bash
         run: |
           xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps-Full -configuration Full \
@@ -82,8 +98,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build \
             2>&1 | tee build/logs/full.log
 
+      - name: Run targeted tests (when test_filter is provided)
+        if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.test_filter != '' }}
+        id: targeted_tests
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          sim_id="$(python3 scripts/select-simulator.py)"
+          xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
+            -destination "id=${sim_id}" -derivedDataPath build/sim \
+            -only-testing:"${{ inputs.test_filter }}" \
+            test 2>&1 | tee build/logs/targeted-tests.log
+
       - name: Run Debug unit and UI tests on iPhone simulator
-        if: github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only
+        if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.test_filter == '' && (inputs.run_unit_tests || inputs.run_ui_tests) }}
         id: simulator_tests
         continue-on-error: true
         timeout-minutes: 42
@@ -91,7 +120,7 @@ jobs:
         run: bash scripts/test-ios.sh
 
       - name: Run Release (SideStore) smoke tests on iPhone simulator
-        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only) }}
+        if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.test_filter == '' && inputs.run_release_smoke }}
         id: release_smoke
         continue-on-error: true
         timeout-minutes: 15
@@ -99,7 +128,7 @@ jobs:
         run: bash scripts/test-release-smoke.sh
 
       - name: Analyze test results and detect flaky retries
-        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only) }}
+        if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.test_filter == '' }}
         id: test_analysis
         shell: bash
         run: |
@@ -109,7 +138,7 @@ jobs:
             --output build/logs/test-report.json
 
       - name: Export simulator screenshots
-        if: ${{ !cancelled() && (steps.simulator_tests.outcome == 'success' || steps.simulator_tests.outcome == 'failure') }}
+        if: ${{ !cancelled() && inputs.run_ui_tests && inputs.test_filter == '' && (steps.simulator_tests.outcome == 'success' || steps.simulator_tests.outcome == 'failure') }}
         id: simulator_screenshots
         shell: bash
         env:
@@ -135,15 +164,17 @@ jobs:
         shell: bash
         run: |
           python3 scripts/write-release-manifest.py \
+            --mode full \
             --ipa-validation build/logs/ipa-validation.json \
             --test-report build/logs/test-report.json \
-            --debug-outcome "${{ steps.simulator_tests.outcome }}" \
-            --release-smoke-outcome "${{ steps.release_smoke.outcome }}" \
+            --build-outcome "${{ steps.sidestore.outcome }}" \
+            --debug-outcome "${{ steps.simulator_tests.outcome || 'NOT RUN' }}" \
+            --release-smoke-outcome "${{ steps.release_smoke.outcome || 'NOT RUN' }}" \
             --has-flaky "${{ steps.test_analysis.outputs.has_flaky || 'false' }}" \
             --output build/artifacts/release-manifest.json
 
       - name: Upload VERIFIED SideStore IPA
-        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' && steps.simulator_tests.outcome == 'success' && steps.release_smoke.outcome == 'success' && steps.test_analysis.outputs.has_flaky != 'true' }}
+        if: ${{ !cancelled() && inputs.test_filter == '' && inputs.run_unit_tests && inputs.run_ui_tests && inputs.run_release_smoke && steps.sidestore.outcome == 'success' && steps.simulator_tests.outcome == 'success' && steps.release_smoke.outcome == 'success' && steps.test_analysis.outputs.has_flaky != 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: NovaMaps-SideStore-Verified
@@ -155,7 +186,7 @@ jobs:
           retention-days: 14
 
       - name: Upload UNVERIFIED Diagnostic SideStore IPA
-        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' && (steps.simulator_tests.outcome != 'success' || steps.release_smoke.outcome != 'success' || steps.test_analysis.outputs.has_flaky == 'true') }}
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' && (inputs.test_filter != '' || !inputs.run_unit_tests || !inputs.run_ui_tests || !inputs.run_release_smoke || steps.simulator_tests.outcome != 'success' || steps.release_smoke.outcome != 'success' || steps.test_analysis.outputs.has_flaky == 'true') }}
         uses: actions/upload-artifact@v6
         with:
           name: NovaMaps-SideStore-Diagnostic-UNVERIFIED
@@ -167,13 +198,13 @@ jobs:
           retention-days: 14
 
       - name: Verify live OpenStreetMap road coverage
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.smoke_osm && !inputs.guidance_smoke_only }}
+        if: ${{ !cancelled() && inputs.smoke_osm && !inputs.guidance_smoke_only }}
         continue-on-error: true
         shell: bash
         run: python3 scripts/smoke-osm.py 2>&1 | tee build/logs/osm-smoke.log
 
       - name: Verify live Apple guidance in Olomouc
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.smoke_apple || inputs.guidance_smoke_only) }}
+        if: ${{ !cancelled() && (inputs.smoke_apple || inputs.guidance_smoke_only) }}
         continue-on-error: true
         shell: bash
         env:
@@ -191,20 +222,32 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Enforce Release Quality Gate
-        if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || !inputs.guidance_smoke_only) }}
+      - name: Enforce Full Verification Quality Gate
+        if: ${{ !cancelled() && !inputs.guidance_smoke_only }}
         shell: bash
         run: |
-          if [[ "${{ steps.simulator_tests.outcome }}" != "success" ]]; then
-            echo "::error::Debug simulator unit/UI tests failed. Verified IPA was withheld."
-            exit 1
+          if [[ -n "${{ inputs.test_filter }}" ]]; then
+            if [[ "${{ steps.targeted_tests.outcome }}" != "success" ]]; then
+              echo "::error::Targeted test filter failed."
+              exit 1
+            fi
+            echo "Targeted test filter PASSED."
+            exit 0
           fi
-          if [[ "${{ steps.release_smoke.outcome }}" != "success" ]]; then
-            echo "::error::Release (SideStore) simulator smoke tests failed. Verified IPA was withheld."
-            exit 1
+          if [[ "${{ inputs.run_unit_tests }}" == "true" || "${{ inputs.run_ui_tests }}" == "true" ]]; then
+            if [[ "${{ steps.simulator_tests.outcome }}" != "success" ]]; then
+              echo "::error::Debug simulator unit/UI tests failed. Verified IPA was withheld."
+              exit 1
+            fi
+          fi
+          if [[ "${{ inputs.run_release_smoke }}" == "true" ]]; then
+            if [[ "${{ steps.release_smoke.outcome }}" != "success" ]]; then
+              echo "::error::Release (SideStore) simulator smoke tests failed. Verified IPA was withheld."
+              exit 1
+            fi
           fi
           if [[ "${{ steps.test_analysis.outputs.has_flaky }}" == "true" ]]; then
             echo "::error::Flaky test retry detected (${{ steps.test_analysis.outputs.flaky_count }}). Verified IPA was withheld."
             exit 1
           fi
-          echo "All Release Quality Gates PASSED."
+          echo "All Full Verification Quality Gates PASSED."

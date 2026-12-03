@@ -1,0 +1,91 @@
+name: Fast IPA Build
+
+on:
+  push:
+    branches: [main, 'feature/**']
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-ipa:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Cache XcodeGen and Swift module cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/Homebrew
+            build/device/ModuleCache.noindex
+          key: fast-ipa-xcode27-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            fast-ipa-xcode27-
+
+      - name: Generate Xcode project
+        shell: bash
+        run: |
+          mkdir -p build/logs
+          {
+            xcodebuild -version
+            if ! command -v xcodegen >/dev/null; then
+              brew install xcodegen
+            fi
+            xcodegen --version
+            xcodegen generate
+          } 2>&1 | tee build/logs/toolchain.log
+
+      - name: Build arm64 Release (SideStore), package and validate IPA
+        id: sidestore
+        shell: bash
+        run: bash scripts/build-ipa.sh
+
+      - name: Generate Fast Release Manifest
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}
+        shell: bash
+        run: |
+          python3 scripts/write-release-manifest.py \
+            --mode fast \
+            --ipa-validation build/logs/ipa-validation.json \
+            --build-outcome "${{ steps.sidestore.outcome }}" \
+            --output build/artifacts/release-manifest.json
+
+      - name: Upload Fast SideStore IPA (UNVERIFIED — DEVICE TEST BUILD)
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-SideStore-Fast
+          path: |
+            build/artifacts/NovaMaps-v*-SideStore.ipa
+            build/artifacts/release-manifest.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Fast Build diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: NovaMaps-fast-diagnostics
+          path: |
+            build/logs
+          if-no-files-found: warn
+          retention-days: 14

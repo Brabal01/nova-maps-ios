@@ -21,6 +21,11 @@ FORBIDDEN_DEBUG_MARKERS = [
     "Demo traffic preview",
 ]
 
+FORBIDDEN_API_KEY_PATTERNS = [
+    ("google_api_key", re.compile(rb"AIza[0-9A-Za-z_-]{35}")),
+    ("google_oauth_secret", re.compile(rb"GOCSPX-[0-9A-Za-z_-]{28}")),
+]
+
 
 def parse_project_versions(project_yml: Path) -> tuple[str | None, str | None]:
     text = project_yml.read_text(encoding="utf-8")
@@ -205,6 +210,16 @@ def validate_ipa(ipa_path: Path, project_yml: Path | None, output_json: Path | N
                 checks["noDebugFixturesInBinary"] = len(leaked) == 0
                 if leaked:
                     errors.append(f"Detected Debug fixture markers in Release binary: {leaked}")
+
+                # Scan binary and Info.plist for embedded live API keys
+                plist_bytes = archive.read(info_path) if info_path in names else b""
+                leaked_keys = [
+                    label for label, pattern in FORBIDDEN_API_KEY_PATTERNS
+                    if pattern.search(raw_bytes) or pattern.search(plist_bytes)
+                ]
+                checks["noEmbeddedApiKeys"] = len(leaked_keys) == 0
+                if leaked_keys:
+                    errors.append(f"Detected embedded API key patterns in Release IPA: {leaked_keys}")
 
     report = {
         "ipaPath": str(ipa_path),
