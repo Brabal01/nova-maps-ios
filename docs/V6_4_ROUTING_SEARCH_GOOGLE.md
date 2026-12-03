@@ -102,7 +102,22 @@ No coordinates, queries, place names, identifiers or account data are stored.
 - **Tests added:** `V64CameraAndSearchRecoveryTests` — Šantovka with and without diacritics, local chain from country zoom (Prague branch must not drag the camera), explicit distant place, manual pan during load, edge-padding inflation, applied rendered span via a real `MKMapView`, authority invalidation, `visibleSpanMeters`, strong-title matching.
 - **Still open:** the diagnostics panel does not yet surface the coordinator's active authority / rendered span (Milestone G); the boot viewport intentionally remains wide.
 
-### Checkpoint 3 — Milestones D + E (Google Places + release) — pending
+### Checkpoint 3 — Milestones D + E (Google Places + release)
+
+- **Version:** `1.6.0` build `20`.
+- **Status:** implemented, awaiting CI. Google Places is **experimental and never default**.
+- **New files:** `Sources/Search/Google/GooglePlacesClient.swift`, `GooglePlacesParser.swift`, `GooglePlacesProvider.swift`.
+- **Clean-room client (Q1):** the request parameter is built independently (`!1s…!4m8!1m3!1d…!2d…!3d…` instead of the reference template) and was verified to return data: `Šantovka` → 200, 19 KB, 8 feature IDs, `Galerie Šantovka` present with coordinates and rating. No GPL code was copied; Nova Maps keeps its licensing status.
+- **No fabricated consent (Q2):** the client sends no cookies, never solves or bypasses a consent wall, CAPTCHA or authentication. A consent page, HTML page, 401/403 or 429 marks the provider `restricted`/`unavailable`, and the caller falls back to Apple + Photon with the query and geographic context preserved.
+- **Stability (D9):** 12 s timeout, ephemeral `URLSession` (no cookie store, no disk cache), 450 ms minimum request interval, three-failure circuit breaker with 60 s cooldown, shape-based JSON parsing with no force unwraps and no positional constants, `nil` for every field that was not present.
+- **Architecture (D5):** `GooglePlacesPlaceSearchProvider` implements the existing `PlaceSearchProvider` and `NearbyRouteSearchProvider`. `HybridPlaceSearchProvider` gained a `google` dependency and a `.googlePlaces` branch for both suggestions and results, with automatic fallback. No parallel search or navigation engine was added.
+- **Selection:** `PlaceSuggestionToken.google` carries coordinates, so tapping a Google suggestion resolves instantly through `PlaceSelectionCoordinator` without a second request.
+- **Data model:** `PlaceProviderKind.googlePlaces` (already reserved, `requiresLicenseIsolation == true`) is kept. Google content is memory-only, never written to `LocalLibrary`, exports or diagnostics, and no photos/reviews are fabricated when absent.
+- **Fields actually available from the sampled payload:** name, address/subtitle, coordinates, feature ID, `place_id` (when Google includes it), rating, review count, website, category, open/closed text. **Not available:** phone, photos, full review text, popular times — these stay `nil` and are not simulated.
+- **Settings:** a fourth provider option, labelled *Google Places (experimental)*, with an explicit note that it uses the public Google Maps place search with no account, key or billing and falls back automatically.
+- **Diagnostics (G):** `RuntimeHealthSnapshot` now records the active camera authority, the reason for the last camera move, and the requested vs. **rendered** span, shown under Navigation diagnostics.
+- **Tests added:** `V64GooglePlacesTests` — observed record shape, HTML/consent/malformed rejection, missing-coordinate rejection, duplicate feature IDs, request parameter construction and clamping, mapping into `PlaceResult` with licence isolation, Czech/English category mapping, bounded span conversion, instant Google suggestion selection.
+- **Known limitation:** Google autocomplete uses the same search endpoint with a small span instead of the separate suggestion endpoint, which keeps the client independent but issues slightly heavier requests. Phone and photo metadata are not requested.
 
 ## 5. Google Places — established facts
 

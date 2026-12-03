@@ -411,6 +411,7 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
 final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProvider {
     private let apple: any PlaceSearchProvider & NearbyRouteSearchProvider
     private let photon: any PlaceSearchProvider & NearbyRouteSearchProvider
+    private let google: any PlaceSearchProvider & NearbyRouteSearchProvider
     private let settings: MapSettings
     private var suggestionGeneration = UUID()
     private(set) var lastFallbackUsed: String?
@@ -418,11 +419,13 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     init(
         settings: MapSettings,
         apple: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil,
-        photon: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil
+        photon: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil,
+        google: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil
     ) {
         self.settings = settings
         self.apple = apple ?? ApplePlaceSearchProvider()
         self.photon = photon ?? PhotonPlaceSearchProvider()
+        self.google = google ?? GooglePlacesPlaceSearchProvider()
     }
 
     func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
@@ -467,6 +470,21 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                     }
                 }
             }
+        case .googlePlaces:
+            google.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] results in
+                guard let self, self.suggestionGeneration == token else { return }
+                if !results.isEmpty {
+                    onUpdate(results)
+                } else {
+                    // Experimental provider unavailable (restricted, rate limited, changed payload):
+                    // fall back without changing the query or the geographic context.
+                    self.lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
+                    self.apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] appleResults in
+                        guard let self, self.suggestionGeneration == token else { return }
+                        onUpdate(appleResults)
+                    }
+                }
+            }
         }
     }
 
@@ -474,6 +492,7 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         suggestionGeneration = UUID()
         apple.cancelSuggestions()
         photon.cancelSuggestions()
+        google.cancelSuggestions()
     }
 
     func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
@@ -513,6 +532,16 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
             return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
         case .automaticHybrid:
+            return try await runHybridQuery(query, parsed: parsed, region: region,
+                                            inVisibleRegion: inVisibleRegion, center: center)
+        case .googlePlaces:
+            do {
+                let results = try await google.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+                if !results.isEmpty { return results }
+            } catch {
+                Diagnostics.search.debug("Google Places search failed, falling back to Apple + Photon.")
+            }
+            lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
             return try await runHybridQuery(query, parsed: parsed, region: region,
                                             inVisibleRegion: inVisibleRegion, center: center)
         }
@@ -599,6 +628,7 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     func cancelSearch() {
         apple.cancelSearch()
         photon.cancelSearch()
+        google.cancelSearch()
     }
 }
 

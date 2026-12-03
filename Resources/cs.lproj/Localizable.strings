@@ -770,3 +770,12 @@
 "Last recorded stage" = "Poslední zaznamenaná fáze";
 "Previous launch ended unexpectedly" = "Předchozí spuštění neskončilo standardně";
 "Stage trail" = "Průběh fází";
+
+"Google Places (experimental)" = "Google Places (experimentální)";
+"Experimental Google Maps place search. No account, key or billing. Falls back to Apple + Photon when Google is unavailable or restricts access." = "Experimentální vyhledávání míst Google Maps. Bez účtu, klíče a fakturace. Při nedostupnosti nebo omezení ze strany Google se použije Apple + Photon.";
+"Experimental" = "Experimentální";
+"Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable." = "Google Places je experimentální, samostatně volitelný poskytovatel. Používá veřejné vyhledávání míst Google Maps bez účtu, API klíče i fakturace, nikdy neobchází souhlas ani řízení přístupu a při nedostupnosti Google se vrací k Apple + Photon.";
+"Camera authority" = "Autorita kamery";
+"Camera reason" = "Důvod pohybu kamery";
+"Requested span" = "Požadovaný rozsah";
+"Rendered span" = "Skutečný rozsah";

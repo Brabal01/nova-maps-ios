@@ -626,10 +626,13 @@ private struct DataProvidersSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 LabeledContent("Google Places") {
-                    Text("Unavailable")
+                    Text("Experimental")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NovaPalette.warning)
                 }
+                Text("Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Points of Interest") {

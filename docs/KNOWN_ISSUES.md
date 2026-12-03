@@ -1,5 +1,12 @@
 # Known issues & verified limitations
 
+## V6.4 (`1.6.0` build `20`) — Checkpoint 3
+
+- **Google Places is experimental and opt-in.** It relies on the public Google Maps web interface, which is undocumented and may change or restrict access without notice. A restriction makes the provider unavailable and the app falls back to Apple + Photon; it is never bypassed.
+- **Google metadata coverage is partial:** name, address, coordinates, feature/place IDs, rating, review count, website, category and open/closed text. Phone, photos, full review text and popular times are not fetched and are shown as absent.
+- **Google autocomplete** reuses the search endpoint rather than the separate suggestion endpoint, so each keystroke is a heavier request; the provider is rate limited and circuit-broken.
+- **Rights to Google data are separate from the source-code licence.** The provider stays experimental until its availability, permitted usage and stability are verified.
+
 ## V6.4 (`1.6.0` build `19`) — Checkpoint 2
 
 - **Search camera:** the rendered-viewport cap, padding pre-compensation and strong title matching are implemented and unit-tested, but the Šantovka/Olomouc field behaviour still needs an iPhone 14 confirmation.

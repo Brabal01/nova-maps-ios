@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.0 build 20 — V6.4 Checkpoint 3: Experimental Google Places Provider
+
+- **New experimental provider:** `GooglePlacesPlaceSearchProvider` implements the existing `PlaceSearchProvider`/`NearbyRouteSearchProvider` with a clean-room Swift client (independent request parameter, shape-based parser, no copied GPL code). Selectable as *Google Places (experimental)*, never a default, with automatic fallback to Apple + Photon.
+- **Access model:** no account, API key, billing, Google SDK, cookies or fabricated consent. A consent wall, CAPTCHA, 401/403, 429 or unexpected payload marks the provider unavailable instead of retrying aggressively or bypassing the control.
+- **Stability:** 12 s timeout, ephemeral session with no cookie store or disk cache, 450 ms request spacing, three-failure circuit breaker with 60 s cooldown, no force unwraps, every absent field left `nil`.
+- **Isolation:** results keep `PlaceProviderKind.googlePlaces` (`requiresLicenseIsolation`), never enter `LocalLibrary`, exports or diagnostics. Google suggestions carry coordinates and resolve instantly.
+- **Diagnostics:** runtime health now records camera authority, camera reason and requested vs. rendered camera span.
+- **Tests:** `V64GooglePlacesTests` (record shape, consent/HTML rejection, parameter construction, mapping, category mapping, bounded spans, instant selection).
+- See [V6.4 tracking](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).
+
 ## 1.6.0 build 19 — V6.4 Checkpoint 2: Search Camera Authority & Local Zoom Recovery
 
 - **Unified camera authority:** new `MapCameraCoordinator` with seven explicit contexts and generation-based invalidation. All `MKMapView` camera writes (engine `.focus`, search fit, route fit, 210 ms viewport re-focus) now pass a single permit check, so an older asynchronous command can no longer overwrite a newer context. Opening the route planner invalidates pending search/selection/viewport commands.

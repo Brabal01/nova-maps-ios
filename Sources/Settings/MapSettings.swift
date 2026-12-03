@@ -79,12 +79,14 @@ enum PlaceProviderPreference: String, CaseIterable, Codable, Sendable {
     case automaticHybrid
     case appleMaps
     case photonOSM
+    case googlePlaces
 
     var title: LocalizedStringKey {
         switch self {
         case .automaticHybrid: "Automatic hybrid"
         case .appleMaps: "Apple Maps"
         case .photonOSM: "Photon / OpenStreetMap"
+        case .googlePlaces: "Google Places (experimental)"
         }
     }
 
@@ -93,6 +95,7 @@ enum PlaceProviderPreference: String, CaseIterable, Codable, Sendable {
         case .automaticHybrid: "Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication."
         case .appleMaps: "Apple Maps search and details only."
         case .photonOSM: "OpenStreetMap search via Photon with automatic Apple Maps fallback."
+        case .googlePlaces: "Experimental Google Maps place search. No account, key or billing. Falls back to Apple + Photon when Google is unavailable or restricts access."
         }
     }
 }

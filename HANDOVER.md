@@ -1,5 +1,15 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.4 (`1.6.0` build `20`) — Checkpoint 3: Experimental Google Places
+
+- **Branch:** `feature/v6-4-routing-search-google-places`. Tracking doc: [docs/V6_4_ROUTING_SEARCH_GOOGLE.md](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).
+- **Added:** `Sources/Search/Google/{GooglePlacesClient,GooglePlacesParser,GooglePlacesProvider}.swift` — clean-room Swift client for the public Google Maps place search. Verified live: `Šantovka` returned Galerie Šantovka with coordinates, rating and reviews.
+- **Access:** no key, account, billing, SDK, cookies or fabricated consent. Consent walls / CAPTCHA / 401 / 403 / 429 mark the provider unavailable and the app falls back to Apple + Photon.
+- **Integration:** `PlaceProviderPreference.googlePlaces`, `PlaceSuggestionToken.google`, `PlaceSelectionCoordinator` instant resolution, `HybridPlaceSearchProvider` `.googlePlaces` branch with fallback. Provider label: *Google Places (experimental)*.
+- **Diagnostics:** camera authority, camera reason and requested vs rendered span in runtime health.
+- **Tests:** `Tests/V64GooglePlacesTests.swift`.
+- **Next step:** final `Full Verification`, targeted regression suites, iPhone 14 field pass (Directions, Šantovka, Google provider).
+
 ## V6.4 (`1.6.0` build `19`) — Checkpoint 2: Search Camera Authority & Local Zoom Recovery
 
 - **Branch:** `feature/v6-4-routing-search-google-places`. Tracking doc: [docs/V6_4_ROUTING_SEARCH_GOOGLE.md](docs/V6_4_ROUTING_SEARCH_GOOGLE.md).

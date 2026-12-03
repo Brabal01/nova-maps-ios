@@ -770,3 +770,12 @@
 "Last recorded stage" = "Last recorded stage";
 "Previous launch ended unexpectedly" = "Previous launch ended unexpectedly";
 "Stage trail" = "Stage trail";
+
+"Google Places (experimental)" = "Google Places (experimental)";
+"Experimental Google Maps place search. No account, key or billing. Falls back to Apple + Photon when Google is unavailable or restricts access." = "Experimental Google Maps place search. No account, key or billing. Falls back to Apple + Photon when Google is unavailable or restricts access.";
+"Experimental" = "Experimental";
+"Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable." = "Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable.";
+"Camera authority" = "Camera authority";
+"Camera reason" = "Camera reason";
+"Requested span" = "Requested span";
+"Rendered span" = "Rendered span";

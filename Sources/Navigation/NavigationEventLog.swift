@@ -89,6 +89,10 @@ final class NavigationEventLog {
         var mapAnnotationCount: Int = 0
         var searchCacheEntries: Int = 0
         var lastErrorCode: String? = nil
+        var cameraAuthority: String = "browse"
+        var cameraReason: String = "browse"
+        var cameraRequestedSpanMeters: Double? = nil
+        var cameraRenderedSpanMeters: Double? = nil
         var recentTransitions: [RuntimeStateTransition] = []
     }
 
@@ -118,6 +122,15 @@ final class NavigationEventLog {
         if let annotationCount { runtimeHealth.mapAnnotationCount = max(0, annotationCount) }
         if let searchCacheEntries { runtimeHealth.searchCacheEntries = max(0, searchCacheEntries) }
         if let lastErrorCode { runtimeHealth.lastErrorCode = lastErrorCode }
+    }
+
+    /// Records which context currently owns the camera and what span the last search write produced.
+    /// Only names and metre values are stored — never coordinates or queries.
+    func recordCamera(authority: String, reason: String, requestedSpanMeters: Double?, renderedSpanMeters: Double?) {
+        runtimeHealth.cameraAuthority = authority
+        runtimeHealth.cameraReason = reason
+        runtimeHealth.cameraRequestedSpanMeters = requestedSpanMeters.flatMap { $0.isFinite ? $0 : nil }
+        runtimeHealth.cameraRenderedSpanMeters = renderedSpanMeters.flatMap { $0.isFinite ? $0 : nil }
     }
 
     func recordTraffic(_ snapshot: RouteTrafficSnapshot?, showsAppleFallback: Bool) {

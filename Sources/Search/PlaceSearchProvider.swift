@@ -57,6 +57,9 @@ struct PhotonPlaceRecord: Hashable, Sendable {
 enum PlaceSuggestionToken {
     case apple(MKLocalSearchCompletion)
     case photon(PhotonPlaceRecord)
+    /// Experimental Google Places result. Carries coordinates so selection is instant and never
+    /// depends on a second network round trip.
+    case google(GooglePlaceRecord)
 }
 
 enum PlaceCategory: String, CaseIterable, Identifiable, Sendable {

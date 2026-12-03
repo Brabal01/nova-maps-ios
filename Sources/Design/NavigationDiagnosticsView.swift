@@ -90,6 +90,14 @@ struct NavigationDiagnosticsView: View {
                 LabeledContent("Active overlays", value: log.renderDiagnostics.activeOverlayCount.formatted())
                 LabeledContent("Map annotations", value: health.mapAnnotationCount.formatted())
                 LabeledContent("Recorded transitions", value: health.recentTransitions.count.formatted())
+                LabeledContent("Camera authority", value: health.cameraAuthority)
+                LabeledContent("Camera reason", value: health.cameraReason)
+                if let requested = health.cameraRequestedSpanMeters {
+                    LabeledContent("Requested span", value: spanText(requested))
+                }
+                if let rendered = health.cameraRenderedSpanMeters {
+                    LabeledContent("Rendered span", value: spanText(rendered))
+                }
                 if let lastError = health.lastErrorCode {
                     LabeledContent("Last error", value: lastError)
                 }
@@ -189,6 +197,14 @@ struct NavigationDiagnosticsView: View {
         .alert("Unable to export the navigation report", isPresented: $exportFailed) {
             Button("OK", role: .cancel) {}
         }
+    }
+
+    private func spanText(_ meters: Double) -> String {
+        guard meters.isFinite, meters >= 0 else { return "—" }
+        if meters >= 1_000 {
+            return (meters / 1_000).formatted(.number.precision(.fractionLength(0...1))) + " km"
+        }
+        return meters.formatted(.number.precision(.fractionLength(0))) + " m"
     }
 
     private func trafficReason(_ reason: RouteTrafficSnapshot.Unavailability) -> LocalizedStringKey {
