@@ -616,6 +616,9 @@ final class ApplePlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProv
                 search = MKLocalSearch(request: request)
             case let .photon(record):
                 return [PhotonPlaceSearchProvider.makePlaceResult(from: record)]
+            case let .google(record):
+                // A Google suggestion carries coordinates and never needs a second lookup.
+                return GooglePlacesPlaceSearchProvider.makePlaceResult(from: record).map { [$0] } ?? []
             }
         }
 

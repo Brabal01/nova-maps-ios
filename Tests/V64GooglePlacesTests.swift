@@ -10,7 +10,7 @@ import XCTest
 @MainActor
 final class V64GooglePlacesTests: XCTestCase {
     private func payload(record: String) -> Data {
-        Data((")]}'\n[[\"Šantovka\",[[\(record)]]]").utf8)
+        Data((")]}'\n[[\"Šantovka\",[[\(record)]]]]").utf8)
     }
 
     private let santovkaRecord = """
