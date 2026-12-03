@@ -1,5 +1,13 @@
 # Test plan
 
+## V6.3 Search Experience 2.0 & Navigation Experience (`1.5.3` build `14`)
+
+- **Default CI vs Full Verification:** Automatic pushes run `Fast IPA Build` (automated tests `NOT RUN`, artifact `NovaMaps-SideStore-Fast` labeled `UNVERIFIED — DEVICE TEST BUILD`). All unit, UI, Release smoke, and screenshot suites remain intact in the repository and are executed on demand via manual `Full Verification` (`workflow_dispatch`, with optional `test_filter`).
+- **New unit suites:**
+  - `V63NavigationAndRenderingTests`: solid `#007AFF` driving route default, V6.2 upgrade migration preserving explicit user opt-in, `TranslucentTrafficCorridorRenderer` continuous translucent fill, full-width traffic & solid cyan walking line, `NavigationCameraController` single-animation recenter + GPS coalescing + manual interruption, per-mode compass orientation defaults & strict North Up / Course Up / Heading Up resolution, `HeadingFilter` 0°/360° wraparound + `UserLocationConeMath` zero-double-rotation & real accuracy halo, and `ManeuverPreviewController` + `ManeuverPreviewAutoReturnPolicy`.
+  - `V63PedestrianMapMatchingTests`: all 17 mandatory deterministic pedestrian replay scenarios (on route, 5 m/10 m/16 m/18 m parallel sidewalks, crossing street, obstacle detour, stationary phone spin, 24 m noisy GPS without false `gpsUnavailable`, wrong turn, opposite direction, missed maneuver, genuine GPS timeout, incompatible parallel road, underpass recovery, parallel-sidewalk arrival, backwards phone hold) + driving profile non-regression.
+  - `V63SearchAndGlobalMatrixTests`: `PlaceSelectionCoordinator` 1-tap resolution & batch paging, **F-006** true Apple+Photon hybrid augmentation, **F-007** official Photon `osm_tag` category filters, **F-024** safe multi-attribute deduplication, global ranking of exact distant destinations, 16-city Global Verification Matrix (Olomouc, Prague, London, Paris, Rome, Berlin, Warsaw, Barcelona, New York, Toronto, Tokyo, Seoul, Dubai, Sydney, São Paulo, Cape Town), persistence safety, and `PlaceEnrichmentPolicy.isTemporarilySuspended == true`.
+
 ## V6.2 Global Traffic, Route Rendering & Navigation Experience (`1.5.2` build `13`)
 
 - **New unit suites:**

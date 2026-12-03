@@ -1,5 +1,11 @@
 # API capabilities
 
+## V6.3 Search Experience 2.0, Navigation Hotfix & Fast IPA
+
+- **Route rendering:** Active driving routes default to solid Apple-Maps-style `#007AFF` fill with outer casing; opt-in `Apple Native Traffic fallback` (OFF by default) uses continuous `TranslucentTrafficCorridorRenderer`. Structured traffic segments recolor full inner route width independently of surrounding roads.
+- **Location & Compass:** Core Location `CLHeading` (`trueHeading` preferred, `magneticHeading` low-confidence fallback) powers `UserLocationConeAnnotationView` (blue dot, real horizontal-accuracy halo, radial-gradient heading cone) outside navigation, strictly decoupled from `North Up` / `Heading Up` / `Course Up` camera orientation.
+- **Hybrid Search 2.0:** Combines Apple `MKLocalSearch` + `MKLocalSearchCompleter` with Komoot Photon (`osm_tag=key:value` category filters) via `HybridPlaceSearchProvider` and 1-tap `PlaceSelectionCoordinator`. Google Places UI Kit (`GooglePlacesSwift`) is scoped for **V6.3.1** (zero Google network calls in V6.3).
+
 ## V6.2 global traffic, lanes, roundabouts, and road objects
 
 - **Global traffic (`GlobalTrafficCoordinator`):** Combines optional keyless regional open data (`AutobahnOpenTrafficProvider` for German motorways) and opt-in user-key TomTom Traffic Flow (stored in Keychain, OFF by default) with strict spatial/directional matching (`TrafficSegmentMatcher`). When no structured provider covers the route, falls back cleanly to `HollowRouteCorridorRenderer` revealing Apple MapKit's native traffic layer.

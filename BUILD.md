@@ -1,5 +1,11 @@
 # Build and install
 
+## V6.3+ Fast IPA Build & Manual Full Verification (`1.5.3` build `14`)
+
+- **Permanent Default Workflow (`Fast IPA Build` — `.github/workflows/fast-ipa.yml`):** Automatically runs on `push` to `main` and `feature/**` (ignoring `**.md`, `docs/**`, `LICENSE`) and via manual `workflow_dispatch`. Does NOT trigger on `pull_request` (avoiding duplicate macOS runs) and cancels superseded branch runs automatically.
+- **What Fast IPA runs:** Checkout → XcodeGen/module cache → `xcodegen generate` → `scripts/build-ipa.sh` (arm64 Release `SideStore` compile + package + strict `validate-ipa.py` including API-key-leak checks + SHA-256) → `scripts/write-release-manifest.py --mode fast` → immediate upload of **`NovaMaps-SideStore-Fast`** (`NovaMaps-v1.5.3-SideStore.ipa` + `release-manifest.json` labeled `UNVERIFIED — DEVICE TEST BUILD`, `automatedTestsStatus: "NOT RUN"`).
+- **Manual Full Verification (`Full Verification` — `.github/workflows/full-verification.yml`):** Triggered exclusively via `workflow_dispatch` (never on push, PR, or tags). Supports optional `test_filter` for targeted suites or full Debug unit + UI + Release `SideStore` smoke + flaky-check + screenshots. Publishes **`NovaMaps-SideStore-Verified`** only when the complete gate passes with zero flaky retries. See [docs/FAST_IPA_BUILD.md](docs/FAST_IPA_BUILD.md).
+
 ## V6.1 Foundation & Release Safety (`1.5.1` build `12`)
 
 - **Automatic CI triggers:** Pushes and Pull Requests to `main` and any `feature/**` branch automatically trigger **iOS build** (skipping macOS runs on docs-only edits via `paths-ignore`).

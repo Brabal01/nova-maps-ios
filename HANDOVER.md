@@ -1,4 +1,25 @@
-# Nova Maps — Cross-AI Handover (`feature/v6-2-global-traffic-route-rendering`)
+# Nova Maps — Cross-AI Handover (`feature/v6-3-search-experience-google-places`)
+
+## V6.3 (`1.5.3` build `14`)
+
+- **Branch:** `feature/v6-3-search-experience-google-places` (branched from `feature/v6-2-global-traffic-route-rendering` at `bf2e93c`).
+- **Phase A — Fast IPA Distribution:** Replaced legacy automatic `ios.yml` with `.github/workflows/fast-ipa.yml` (`Fast IPA Build`, automatic on push to `main` & `feature/**`, ignoring `docs/**` & `*.md`, no `pull_request` trigger, producing `NovaMaps-SideStore-Fast` labeled `UNVERIFIED — DEVICE TEST BUILD` with `automatedTestsStatus: "NOT RUN"`) and `.github/workflows/full-verification.yml` (`Full Verification`, manual `workflow_dispatch` only, producing `NovaMaps-SideStore-Verified` only after all gates pass). Added API-key-leak checks to `scripts/validate-ipa.py`.
+- **Phase B — Navigation & Map Experience:**
+  - **B1 Solid Driving Route:** Restored bold solid Apple-Maps-style `#007AFF` driving route by default (`appleNativeTrafficFallback` defaults to `false` with clean V6.2 upgrade migration preserving explicit user opt-in), replaced `HollowRouteCorridorRenderer` with continuous `TranslucentTrafficCorridorRenderer`.
+  - **B2 Smooth Recenter:** Unified `MapCameraState` (`following`, `freeExploration`, `recentering`, `routeOverview`, `maneuverPreview`) and single-animation coalescing `NavigationCameraController` (0.38s ease-in-out, zero animation stacking, manual gesture interruption).
+  - **B3 Compass & Orientation:** Always-visible Apple-style `CompassControlButton` in browse & active navigation with per-mode persisted defaults (Browse/Walking = `North Up`, Driving/Cycling/Free Drive = `Course Up`), 1-tap toggle/North-alignment, strictly decoupled from Recenter and 2D/3D pitch.
+  - **B4 Location Indicator & Heading Cone:** `HeadingFilter` + foreground-only Core Location heading in `LocationEngine`, Apple-style `UserLocationConeAnnotationView` (blue dot, real accuracy halo, radial-gradient blue heading cone rotating smoothly independently of overlays, zero double rotation in Heading Up, stale GPS dimming).
+  - **B5 Pedestrian Map Matching 2.0:** Separated `GPSValidityState` from `RouteMatchState`, eliminated false `.gpsUnavailable` on 19–55 m GPS fixes, added `PedestrianMotionEstimator` (GPS trajectory bearing decoupled from phone compass) + `PedestrianCorridorModel` adaptive corridor (18–32 m parallel, tightened to 11–17 m on sharp divergence), preserved true filtered sidewalk marker position, expanded anonymized `NavigationEventLog`, and added 17 deterministic replay scenarios.
+  - **B6 Swipeable Maneuver Preview:** Added `ManeuverPreviewController` + `ManeuverPreviewAutoReturnPolicy` (driving 15s moving / 150m / 10s, walking 40m / no timeout, cycling adaptive, immediate invalidation on reroute), horizontal swipe & VoiceOver adjustable action on top HUD, `"Preview"` badge, `"Back to navigation"` pill, and smooth junction camera framing.
+- **Phase C — Search Experience 2.0 & Hybrid Search 2.0:**
+  - Unified 1-tap `PlaceSelectionCoordinator` (instant 0ms Photon resolution, single-step Apple completion resolution with stale-token cancellation, horizontal swipe paging across multi-result batches in `PlaceDetailView`).
+  - Prominent crimson red selected pin (`#EA4335`, never clustered), 13 global `PlaceCategory` types, anti-outlier `SearchViewport.fitPoints`.
+  - Resolved audit findings **F-006** (`HybridSearchQualityEvaluator` true hybrid augmentation), **F-007** (official Photon `osm_tag=key:value` filters), and **F-024** (`PlaceResult.areLikelySamePlace` safe multi-attribute deduplication).
+  - Enhanced `LocalLibrary` with `RecentPlaceEntry` (separate `library.recentPlaces.v1` key preserving V6.1 schema v2), individual history deletion, Home/Work quick shortcuts, `POIProviderMode.off`, and `MapOrientationSettingsView`.
+  - Preserved `PlaceEnrichmentPolicy.isTemporarilySuspended = true` (until V6.4).
+- **Handover to Codex for V6.3.1 (Google Places Integration):**
+  - Per owner decision, Google Places SDK/REST/API key/billing were deferred to **V6.3.1**.
+  - `PlaceProviderKind.googlePlaces` (with `requiresLicenseIsolation == true`), `PlaceSelectionCoordinator`, and `PlaceSearchProvider` are ready for V6.3.1 to plug in official **Google Places UI Kit** (`GooglePlacesSwift` from `https://github.com/googlemaps/ios-places-sdk`) in compliance with EEA July 2025 terms — see [docs/GOOGLE_PLACES_INTEGRATION_POLICY.md](docs/GOOGLE_PLACES_INTEGRATION_POLICY.md) and [docs/GOOGLE_PLACES_SETUP.md](docs/GOOGLE_PLACES_SETUP.md).
 
 ## V6.2 (`1.5.2` build `13`)
 
