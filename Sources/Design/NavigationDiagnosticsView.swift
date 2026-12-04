@@ -163,6 +163,41 @@ struct NavigationDiagnosticsView: View {
                 LabeledContent("Road object map annotations", value: log.renderDiagnostics.roadObjectAnnotationCount.formatted())
             }
 
+            Section("Enforcement and cameras") {
+                let enforcement = road.enforcementDiagnostics
+                LabeledContent("Camera country", value: enforcement.country ?? "—")
+                LabeledContent("Regional policy", value: enforcement.policy)
+                LabeledContent("Verified sections", value: enforcement.sections.formatted())
+                LabeledContent("Fixed / red-light / average",
+                               value: "\(enforcement.fixed) / \(enforcement.redLight) / \(enforcement.average)")
+                LabeledContent("Last camera approach", value: enforcement.lastCameraKind ?? "—")
+                if let id = enforcement.activeAverageID {
+                    LabeledContent("Active average section", value: String(id))
+                    LabeledContent("Average measurement") {
+                        Text(LocalizedStringKey(enforcement.activeAveragePartial ? "Partial measurement" : "Verified entry"))
+                    }
+                    LabeledContent("Measurement confidence",
+                                   value: enforcement.activeAverageConfidence.formatted(.percent.precision(.fractionLength(0))))
+                } else {
+                    LabeledContent("Active average section", value: "—")
+                }
+            }
+
+            Section("Road alert providers") {
+                LabeledContent("OpenStreetMap enforcement") {
+                    Text(verbatim: road.coverage == .available ? "Loaded for this tile" : "Not loaded")
+                }
+                LabeledContent("Waze") {
+                    Text(verbatim: "Unavailable — no authorised keyless source")
+                }
+                LabeledContent("Reported mobile enforcement") {
+                    Text(verbatim: "Unavailable — no authorised live source")
+                }
+                LabeledContent("Czech live incidents") {
+                    Text(verbatim: "Unavailable — operator feed required")
+                }
+            }
+
             if let roundabout = log.lastRoundabout {
                 Section("Last roundabout") {
                     LabeledContent("Roundabout exit") {

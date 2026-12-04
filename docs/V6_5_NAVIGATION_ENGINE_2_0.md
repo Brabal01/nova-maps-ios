@@ -103,24 +103,35 @@ Defects/gaps found before implementation:
   destinations, with the strict radius retained while moving.
 - Tests: `Tests/V65NavigationAccuracyTests.swift`.
 
-### Checkpoint 2 - Guidance Experience (local commits, may ride with build 31)
+### Checkpoint 2 - Guidance Experience (local commit, rides with build 31)
 
-- Navigation marker: stable annotation identity is already used; preserve it and add heading
-  wraparound coverage.
-- Camera: preserve `MapCameraCoordinator` as the authority model; do not add a second writer.
-- Voice: improve priority scheduling, Czech distance grammar and warning speech.
-- Maneuvers: preserve canonical roundabout ordinals across HUD, icon, upcoming strip, preview and
-  voice.
-- ETA/alternatives/waypoints/walking/cycling: targeted improvements only where evidence exists.
+- Navigation marker: stable annotation identity is unchanged; added short-arc heading wraparound
+  coverage so 359° to 1° never rotates through 180°.
+- Camera: `MapCameraCoordinator` remains the authority for browse/search/planning. Active
+  navigation continues to use the single `NavigationCameraController`; no second writer was added.
+- Voice: Czech maneuver clauses now use natural "Za 500 metrů odbočte doprava" grammar (no comma),
+  and camera warnings use explicit Czech phrases such as "Pozor, stacionární radar" and
+  "Pozor, úsekové měření."
+- Maneuvers/roundabouts: preserved the V6.4.2 canonical ordinal pipeline. No angle-only ordinals
+  or cross-provider associations were introduced.
+- ETA/alternatives/waypoints: preserved existing ETA smoothing and alternative thresholds. The
+  reroute changes above stop an alternative check from delaying a deviation replacement. Arrival
+  gains the bounded stopped-vehicle venue radius.
+- Walking/cycling: preserved corridor, threshold, presentation and North Up/Heading Up behaviour.
 
 ### Checkpoint 3 - Radar Intelligence 2.0 (build 31)
 
-- Remove the guided-navigation camera guard.
-- Multi-way average-speed section model and tracker.
-- Adaptive warning distance.
-- Compact radar card and average-section HUD.
-- Direction-aware relevance and stable marker identity.
-- Settings, jurisdiction explanations and regression tests.
+- Removed the guided-navigation camera guard. GPS-derived current-road warnings now run in Apple,
+  OSRM and Valhalla guidance and Free Drive.
+- Replaced the per-way section provider with a graph-wide index and multi-way relation model.
+- Average sections track by relation id and section offset; way transitions, tile refreshes and
+  short gaps no longer reset a valid measurement.
+- Adaptive warning distance with manual fixed-mode migration.
+- Compact radar card, average-section progress HUD, distinct native markers and direction-aware
+  relevance.
+- Settings, country policy explanations and diagnostics.
+- Tests: multi-way section identity, way-transition continuity, partial start, reversal, long gap,
+  adaptive distance, alert store dedup/expiry.
 
 ### Checkpoint 4 - Road Alerts and final V6.5 (build 32)
 
@@ -152,7 +163,7 @@ Unexecuted until `Full Verification`:
   `RADAR_INTELLIGENCE_2_0.md`, `WAZE_INTEGRATION.md`.
 - **Next step:** implement Checkpoint 1, update version/build, run the Fast IPA.
 
-### Checkpoint 1 - Pending commit
+### Checkpoint 1 - `c675ebd` (build 29, verified compile)
 
 - **Completed:** GPS quality model, plausible-travel guard, confidence continuity, high-speed
   deviation window, display-only dead reckoning, reroute pre-emption, replacement connectivity,
@@ -162,5 +173,22 @@ Unexecuted until `Full Verification`:
   `Sources/Navigation/NavigationSession.swift`, `Sources/Navigation/NavigationEventLog.swift`,
   `Sources/Design/NavigationDiagnosticsView.swift`,
   `Tests/V65NavigationAccuracyTests.swift`.
+- **Fast IPA:** [run 47234112386](https://github.com/Brabal01/nova-maps-ios/actions/runs/47234112386)
+  **succeeded** at `c675ebd` (4m 0s). Compile/package only; tests `NOT RUN`.
+- **Next step:** Checkpoints 2-3, build 31.
+
+### Checkpoint 2-3 - pending commit (build 31)
+
+- **Completed:** heading wraparound, Czech clause grammar and camera speech; graph-wide multi-way
+  enforcement model; relation-id section tracking; guided warning guard removal; adaptive warning
+  distance; compact radar/average card; native category markers; country policy explanations and
+  diagnostics; `RoadAlert` provider seam and store.
+- **Changed files:** `Sources/RoadIntelligence/SpeedCameraProvider.swift`,
+  `Sources/RoadIntelligence/NavigationRoadIntelligence.swift`,
+  `Sources/RoadIntelligence/RoadAlert.swift`, `Sources/Navigation/NavigationSettings.swift`,
+  `Sources/Navigation/NavigationSession.swift`, `Sources/Design/RoadIntelligenceViews.swift`,
+  `Sources/Design/NavigationScreen.swift`, `Sources/Design/NavigationDiagnosticsView.swift`,
+  `Sources/Map/RouteOverlayManager.swift`, `Tests/SpeedCameraTests.swift`,
+  `Tests/V65NavigationAccuracyTests.swift`, localization files.
 - **Tests executed:** none locally. Fast IPA compiles the app target only.
-- **Next step:** bump to `1.7.0` build `29`, commit, push, verify Fast IPA.
+- **Next step:** commit, push, verify Fast IPA build 31.

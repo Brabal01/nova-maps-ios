@@ -227,9 +227,10 @@ final class NavigationSession {
 
     func setForeground(_ active: Bool) {
         self.active = active
-        if !active {
-            road.resetZone()
-            if !guided { road.stop() }
+        if !active, !guided {
+            // Guided navigation keeps its verified average-speed section across a background
+            // transition. Free Drive is foreground-only and releases its road session.
+            road.stop()
         }
         location.setForeground(active)
         if active && visible { tick() }
@@ -515,7 +516,15 @@ final class NavigationSession {
                     voice.roadAlert(String(localized: "Speed limit exceeded"), settings: settings.value,
                                     tone: settings.road.soundOverspeed, spoken: settings.road.speakOverspeed)
                 case .camera(let kind):
-                    voice.roadAlert(kind.title, settings: settings.value,
+                    voice.roadAlert(kind.spokenTitle, settings: settings.value,
+                                    tone: settings.road.cameraSound, spoken: settings.road.cameraVoice)
+                case .averageSpeedEntered:
+                    voice.roadAlert(String(localized: "Entering average speed section"),
+                                    settings: settings.value,
+                                    tone: settings.road.cameraSound, spoken: settings.road.cameraVoice)
+                case .averageSpeedCompleted:
+                    voice.roadAlert(String(localized: "Average speed section ended"),
+                                    settings: settings.value,
                                     tone: settings.road.cameraSound, spoken: settings.road.cameraVoice)
                 }
             }

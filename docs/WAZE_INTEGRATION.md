@@ -87,7 +87,26 @@ A future V6.x can add Waze if all of the following are true:
 
 ## 7. V6.5 implementation consequence
 
-- `RoadAlertProvider` and `RoadAlert` are provider-independent.
+- `Sources/RoadIntelligence/RoadAlert.swift` defines the provider-independent `RoadAlert` model,
+  `RoadAlertProvider` protocol, `RoadAlertBounds`, `RoadAlertError`, a bounded `RoadAlertStore`
+  with source-aware deduplication and expiry, and an OSM enforcement adapter.
+- `RoadAlert` preserves category, source, point, optional geometry, direction, road identity,
+  severity, report/update timestamps, expiration, confidence (only when supplied), verified speed
+  limit, attribution and an optional authorised canonical id for cross-provider association.
+- Different providers are kept separate unless they supply the same canonical id. A generic
+  police report cannot become a verified camera report.
 - Waze availability is reported as `unavailable` with the reason “no authorised keyless source”.
 - No Waze toggle, marker, voice prompt or synthetic fixture is presented as live Waze data.
 - The workstream remains deferred, not permanently closed.
+
+## 8. Files for a future Waze adapter
+
+A future adapter would add:
+
+- `WazePartnerFeedProvider: RoadAlertProvider`
+- a typed JSON/XML parser for the documented Waze Data Feed schema
+- Keychain-backed feed URL/token storage and an explicit consent flow
+- freshness, attribution and memory-only retention rules
+- provider diagnostics and rate-limit/backoff handling
+
+No such adapter is present in V6.5 because no authorised keyless source exists.

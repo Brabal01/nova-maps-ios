@@ -86,6 +86,24 @@ final class V65NavigationAccuracyTests: XCTestCase {
         XCTAssertEqual(second?.arrival, .destination)
     }
 
+    func testHeadingWraparoundKeepsTheShortArc() throws {
+        let epoch = Date(timeIntervalSince1970: 23_500)
+        let profile = NavigationProfile(mode: .driving)
+        var heading = NavigationHeading()
+        let northWest = FilteredNavigationFix(
+            raw: navigationFix(point(0, 0), time: epoch, speed: 10),
+            point: point(0, 0), speed: 10, course: 359, isStationary: false
+        )
+        XCTAssertEqual(heading.resolve(northWest, matchedBearing: nil, profile: profile), 359, accuracy: 0.5)
+        let northEast = FilteredNavigationFix(
+            raw: navigationFix(point(0, 0), time: epoch.addingTimeInterval(1), speed: 10),
+            point: point(0, 0), speed: 10, course: 1, isStationary: false
+        )
+        let resolved = heading.resolve(northEast, matchedBearing: nil, profile: profile)
+        XCTAssertLessThan(abs(NavigationMath.delta(0, resolved)), 5)
+        XCTAssertEqual(NavigationMath.delta(359, 1), 2, accuracy: 0.001)
+    }
+
     func testDeadReckoningIsDisplayOnlyAndBounded() throws {
         var filter = NavigationLocationFilter()
         let epoch = Date(timeIntervalSince1970: 24_000)

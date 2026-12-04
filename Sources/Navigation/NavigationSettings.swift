@@ -37,6 +37,37 @@ final class NavigationSettings {
         var background = true
     }
 
+    enum CameraWarningMode: String, CaseIterable, Codable, Hashable, Sendable {
+        case adaptive, fixed
+
+        var title: String {
+            switch self {
+            case .adaptive: String(localized: "Adaptive (recommended)")
+            case .fixed: String(localized: "Fixed distance")
+            }
+        }
+    }
+
+    enum CameraWarningPreference: String, CaseIterable, Codable, Hashable, Sendable {
+        case short, normal, long
+
+        var multiplier: Double {
+            switch self {
+            case .short: 0.75
+            case .normal: 1.0
+            case .long: 1.3
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .short: String(localized: "Short")
+            case .normal: String(localized: "Normal")
+            case .long: String(localized: "Long")
+            }
+        }
+    }
+
     struct RoadValues: Codable, Equatable {
         var enabled = false
         var showLimit = true
@@ -55,11 +86,15 @@ final class NavigationSettings {
         var fixedCameras = false
         var redLightCameras = false
         var averageSpeedZones = false
+        var mobileCameras = false
         var cameraVisual = true
         var showCameraMarkers = true
         var showAverageSpeed = true
         var cameraSound = false
         var cameraVoice = false
+        var cameraWarningMode: CameraWarningMode = .adaptive
+        var cameraWarningPreference: CameraWarningPreference = .normal
+        /// Legacy/manual fixed lead. Preserved for users who deliberately set it.
         var cameraDistance = 150.0
 
         init() {}
@@ -68,8 +103,9 @@ final class NavigationSettings {
             case enabled, showLimit, warnOverspeed, tolerance, speakOverspeed, soundOverspeed
             case upcomingLimit, showRoadName, showStructures, showToll
             case showLaneGuidance, showTrafficSignals, showStopSigns, showRailwayCrossings
-            case fixedCameras, redLightCameras, averageSpeedZones, cameraVisual
-            case showCameraMarkers, showAverageSpeed, cameraSound, cameraVoice, cameraDistance
+            case fixedCameras, redLightCameras, averageSpeedZones, mobileCameras, cameraVisual
+            case showCameraMarkers, showAverageSpeed, cameraSound, cameraVoice
+            case cameraWarningMode, cameraWarningPreference, cameraDistance
         }
 
         init(from decoder: Decoder) throws {
@@ -91,21 +127,52 @@ final class NavigationSettings {
             fixedCameras = try c.decodeIfPresent(Bool.self, forKey: .fixedCameras) ?? false
             redLightCameras = try c.decodeIfPresent(Bool.self, forKey: .redLightCameras) ?? false
             averageSpeedZones = try c.decodeIfPresent(Bool.self, forKey: .averageSpeedZones) ?? false
+            mobileCameras = try c.decodeIfPresent(Bool.self, forKey: .mobileCameras) ?? false
             cameraVisual = try c.decodeIfPresent(Bool.self, forKey: .cameraVisual) ?? true
             showCameraMarkers = try c.decodeIfPresent(Bool.self, forKey: .showCameraMarkers) ?? true
             showAverageSpeed = try c.decodeIfPresent(Bool.self, forKey: .showAverageSpeed) ?? true
             cameraSound = try c.decodeIfPresent(Bool.self, forKey: .cameraSound) ?? false
             cameraVoice = try c.decodeIfPresent(Bool.self, forKey: .cameraVoice) ?? false
             cameraDistance = try c.decodeIfPresent(Double.self, forKey: .cameraDistance) ?? 150.0
+            // A stored cameraDistance means the user ran a build with the old fixed slider. Keep
+            // that deliberate behaviour. A fresh configuration starts in adaptive mode.
+            if let mode = try c.decodeIfPresent(CameraWarningMode.self, forKey: .cameraWarningMode) {
+                cameraWarningMode = mode
+            } else {
+                cameraWarningMode = c.contains(.cameraDistance) ? .fixed : .adaptive
+            }
+            cameraWarningPreference = try c.decodeIfPresent(CameraWarningPreference.self,
+                                                            forKey: .cameraWarningPreference) ?? .normal
         }
 
-        var camerasEnabled: Bool { fixedCameras || redLightCameras || averageSpeedZones }
+        var camerasEnabled: Bool {
+            fixedCameras || redLightCameras || averageSpeedZones || mobileCameras
+        }
 
         func cameraEnabled(_ kind: SpeedCameraEncounter.Kind) -> Bool {
             switch kind {
             case .fixedSpeed: fixedCameras
             case .redLight: redLightCameras
             case .averageSpeed: averageSpeedZones
+            case .mobileEnforcement: mobileCameras
+            case .combinedSpeedAndRedLight: fixedCameras || redLightCameras
+            }
+        }
+
+        /// Speed-aware warning lead. The base is clamped before the preference multiplier; the
+        /// final bound is documented and deliberately finite so a fast motorway approach does not
+        /// fire absurdly early. A missing speed uses a conservative regional fallback.
+        func cameraLeadDistance(speedMetersPerSecond: Double?, kind: SpeedCameraEncounter.Kind) -> Double {
+            switch cameraWarningMode {
+            case .fixed:
+                return min(600, max(75, cameraDistance))
+            case .adaptive:
+                let fallback = kind == .averageSpeed ? 13.9 : 11.1
+                let speed = speedMetersPerSecond.flatMap { $0.isFinite && $0 >= 0 && $0 <= 67 ? $0 : nil } ?? fallback
+                var lead = min(600, max(150, speed * 10))
+                lead *= cameraWarningPreference.multiplier
+                if kind == .averageSpeed { lead *= 1.2 }
+                return min(700, max(100, lead))
             }
         }
     }

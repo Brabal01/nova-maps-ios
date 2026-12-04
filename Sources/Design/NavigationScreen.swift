@@ -231,9 +231,14 @@ struct NavigationScreen: View {
 
     private var drawingWithRoadMarker: RouteMapContent {
         var content = drawing
-        if session.roadOptions.showCameraMarkers, let camera = session.road.details?.camera,
-           session.roadOptions.cameraEnabled(camera.kind) {
-            content.markers.append(.init(point: camera.point, title: camera.kind.title, kind: .roadCamera))
+        if session.roadOptions.showCameraMarkers, let markers = session.road.details?.enforcementMarkers {
+            for marker in markers {
+                content.markers.append(.init(
+                    point: marker.point,
+                    title: marker.title,
+                    kind: .enforcement(id: marker.id, kind: marker.kind, role: marker.role, passed: marker.passed)
+                ))
+            }
         }
         // V6.2 Milestone 10: Road objects (traffic signals, railway crossings, STOP signs) are shown
         // strictly during active driving navigation and Free Drive (never during route planning).
@@ -373,6 +378,13 @@ struct NavigationScreen: View {
                 NovaNotice(title: session.message?.label ?? stateLabel,
                            icon: session.state == .gpsUnavailable ? "location.slash" : "location",
                            tone: session.state == .gpsUnavailable ? .critical : .information)
+            }
+
+            if session.mode == .driving, session.state != .arrived, let road = session.road.details {
+                RoadAlertCard(info: road, options: session.roadOptions, units: mapSettings.units,
+                              locale: locale,
+                              speed: session.state == .gpsUnavailable ? nil : session.frame?.speed,
+                              navigation: session.settings)
             }
 
             if session.log.showLiveOverlay, let progress = session.progress {

@@ -9,6 +9,7 @@ struct RouteMapMarker: Equatable {
         case trafficIncident(severity: TrafficSeverity, delayText: String?)
         case maneuverStreetLabel(name: String, roadRef: String?)
         case roadObject(RoadObject.Kind, passed: Bool)
+        case enforcement(id: String, kind: SpeedCameraEncounter.Kind, role: SpeedEnforcementMarker.Role, passed: Bool)
         case maneuverPreview(kind: NavigationManeuver.Kind, exitNumber: Int?)
     }
 
@@ -608,6 +609,7 @@ final class RouteOverlayManager {
         marker.glyphImage = nil
         marker.displayPriority = .required
         marker.titleVisibility = .adaptive
+        marker.alpha = 1
         marker.markerTintColor = .systemBlue
         switch annotation.descriptor.kind {
         case .start:
@@ -625,6 +627,27 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: "camera.fill")
             marker.displayPriority = .defaultHigh
             marker.titleVisibility = .hidden
+        case let .enforcement(_, kind, role, passed):
+            switch kind {
+            case .fixedSpeed:
+                marker.markerTintColor = .systemOrange
+                marker.glyphImage = UIImage(systemName: "camera.fill")
+            case .redLight:
+                marker.markerTintColor = .systemRed
+                marker.glyphImage = UIImage(systemName: "trafficlight")
+            case .averageSpeed:
+                marker.markerTintColor = .systemPurple
+                marker.glyphImage = UIImage(systemName: role == .sectionEnd ? "flag.checkered" : "gauge.with.dots.needle.50percent")
+            case .mobileEnforcement:
+                marker.markerTintColor = .systemYellow
+                marker.glyphImage = UIImage(systemName: "camera.metering.center.weighted")
+            case .combinedSpeedAndRedLight:
+                marker.markerTintColor = .systemRed
+                marker.glyphImage = UIImage(systemName: "exclamationmark.camera.fill")
+            }
+            marker.alpha = passed ? 0.52 : 1
+            marker.displayPriority = .defaultHigh
+            marker.titleVisibility = .adaptive
         case .nearby:
             marker.markerTintColor = .systemTeal
             marker.glyphImage = UIImage(systemName: "mappin")
@@ -650,7 +673,7 @@ final class RouteOverlayManager {
             marker.displayPriority = .required
             marker.zPriority = .max
             marker.titleVisibility = .hidden
-        case .routeBubble, .maneuverStreetLabel, .roadObject:
+        case .routeBubble, .maneuverStreetLabel, .roadObject, .enforcement:
             break
         }
         marker.accessibilityLabel = annotation.title

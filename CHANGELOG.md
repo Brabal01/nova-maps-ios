@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0 build 31 - V6.5 Checkpoints 2-3: Guidance, Radar Intelligence & Multi-Way Sections
+
+- **Guided radar warnings:** the over-broad `guard !guided` was removed. GPS-derived current-road fixed, red-light and verified average-speed warnings now work in Apple, OSRM and Valhalla guidance and Free Drive. Apple route geometry, steps and identifiers never enter OSM matching or requests.
+- **Multi-way average sections:** `SpeedCameraProvider` is now a graph-wide index built once per tile. Sections carry ordered directed segments, cumulative offsets, stable relation identity and a verified marker offset. The tracker follows the relation id across OSM way transitions instead of resetting on a way change.
+- **Honest measurement:** entry must be bracketed within 40 m and 4 s. Starting inside is labelled partial. A gap over 12 s keeps the section visible but removes the measured average; reversal and identity changes invalidate. Distance uses observed section offsets and monotonic time, never predicted movement or instantaneous speed samples.
+- **Adaptive warning distance:** `clamp(speed x 10 s, 150 m, 600 m) x preference`, Short 0.75 / Normal 1.0 / Long 1.3, average entry x1.2, final bound 700 m. Existing stored `cameraDistance` migrates to fixed mode; fresh setups start adaptive.
+- **Radar UI:** a compact card below the maneuver instruction shows category, remaining distance, verified limit and current speed, or the active average section with limit, current speed, observed average, remaining distance, progress, partial and low-confidence status. Distinct native markers use stable relation/role identity; passed markers dim.
+- **Czech guidance:** maneuver clauses use natural “Za 500 metrů odbočte doprava” grammar; camera speech uses “Pozor, stacionární radar”, “Pozor, úsekové měření” and related phrases.
+- **Heading and voice:** added 359°→1° short-arc coverage. Camera warning speech no longer uses a generic mapped-camera label.
+- **Road alert architecture:** added `RoadAlert`, `RoadAlertProvider`, `RoadAlertBounds`, `RoadAlertError`, a bounded source-aware `RoadAlertStore` and an OSM enforcement adapter. Waze remains unavailable with an honest reason; mobile enforcement has no live provider.
+- **Tests:** `SpeedCameraTests` covers adaptive distance, multi-way identity/offset, way-transition continuity, partial start, reversal, long gap, alert dedup/expiry and the OSM adapter. `V65NavigationAccuracyTests` adds heading wraparound.
+- **Verification:** build 29 Fast IPA succeeded at `c675ebd` ([run 47234112386](https://github.com/Brabal01/nova-maps-ios/actions/runs/47234112386)). Build 31 compiles/packages only; automated tests require manual Full Verification.
+
 ## 1.7.0 build 29 - V6.5 Checkpoint 1: Navigation Accuracy Foundation
 
 - **GPS quality is separate from route matching.** `NavigationGPSQuality` distinguishes reliable, reduced-accuracy, approximate, stale, estimated and unavailable fixes. A poor fix no longer reads as a missed turn, and the diagnostics keep the categories distinct.

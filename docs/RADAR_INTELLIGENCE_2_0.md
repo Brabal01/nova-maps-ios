@@ -137,6 +137,35 @@ Tracking:
 - Jurisdiction: CZ and PL only in the initial implementation; no new country without a documented
   review.
 
+## 6a. Implemented model (build 31)
+
+- `SpeedCameraProvider` is now a graph-wide index built once per loaded tile. It is no longer
+  recreated for every matched way.
+- `Section` carries an ordered directed `Segment` list, cumulative section offsets, per-way
+  cumulative offsets, stable relation identity, entry/exit points and a verified marker offset.
+- `directedPath` is bounded (256 edges, 20 km, 20,000 queue states) and rejects multiple possible
+  paths. `section` members, when present, restrict the path. Incomplete relations are rejected.
+- `AverageSpeedZoneTracker` tracks by relation id and section offset. A way transition does not
+  reset it. Entry is inferred only from a bracketed crossing within 40 m and 4 s. A gap over 12 s
+  keeps the section visible but removes the measured average and labels the next observation
+  partial. Reversal and section identity changes invalidate.
+- `NavigationRoadIntelligence.cameraEvents` no longer returns `nil` for guided navigation. It uses
+  only the GPS fix, the independently matched OSM way, direction and section offset. Apple route
+  geometry, step text and identifiers are not involved.
+- Adaptive warning lead is implemented in `NavigationSettings.RoadValues.cameraLeadDistance`:
+  clamp(speed x 10 s, 150, 600) x preference, average entry x1.2, final bound 700 m. A manual fixed
+  mode is retained. Existing stored `cameraDistance` values decode as fixed mode; fresh
+  configurations start adaptive.
+- A compact `RoadAlertCard` is placed below the maneuver instruction. It shows camera category,
+  remaining distance, verified limit and current speed, or the active average section with limit,
+  current speed, observed average, remaining distance, progress and partial/low-confidence status.
+- Enforcement markers are native annotations with stable relation/role identity and distinct
+  category glyphs. Passed markers dim. The average section has start and end markers.
+- The average tracker is preserved across a background transition while guided; position updates
+  and expiry still decide whether the measurement remains valid.
+- Diagnostics now report country, policy decision, verified section counts, the last camera
+  approach and active average section/partial/confidence.
+
 ## 7. Test plan
 
 - Fixed camera, direction-specific camera, opposite carriageway, parallel road, red light,

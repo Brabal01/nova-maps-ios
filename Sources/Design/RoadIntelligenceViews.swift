@@ -40,8 +40,7 @@ struct RoadContextView: View {
         (includeRoadName && options.showRoadName && info.roadName != nil) ||
             (options.showStructures && info.structure != nil) ||
             (options.showToll && info.toll) ||
-            (options.upcomingLimit && info.upcoming != nil) ||
-            camera != nil || average != nil
+            (options.upcomingLimit && info.upcoming != nil)
     }
 
     var body: some View {
@@ -69,27 +68,6 @@ struct RoadContextView: View {
                         .font(.caption.weight(.bold))
                         .accessibilityIdentifier("roadUpcomingLimit")
                 }
-                if let camera {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label(camera.kind.title, systemImage: "camera.fill")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.orange)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text(verbatim: camera.kind.title))
-                            .accessibilityIdentifier("roadCameraWarning.\(camera.kind.rawValue)")
-                        eventMetrics(distance: camera.distance, limit: camera.limit)
-                    }
-                }
-                if let average {
-                    let speed = navigation.speedPresentation(average.meanSpeed, locale: locale)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label("Estimated average \(speed.amount) \(speed.unit)", systemImage: "gauge.with.dots.needle.50percent")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.orange)
-                            .accessibilityIdentifier("roadAverageSpeed")
-                        eventMetrics(distance: average.remaining, limit: average.limit)
-                    }
-                }
                 OSMAttribution().font(.caption2).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 11)
@@ -100,6 +78,17 @@ struct RoadContextView: View {
         }
     }
 
+}
+
+@MainActor
+struct RoadAlertCard: View {
+    let info: RoadDrivingInfo
+    let options: NavigationSettings.RoadValues
+    let units: DistanceUnits
+    let locale: Locale
+    let speed: Double?
+    let navigation: NavigationSettings
+
     private var camera: SpeedCameraEncounter? {
         guard options.cameraVisual, let camera = info.camera, options.cameraEnabled(camera.kind) else { return nil }
         return camera
@@ -109,14 +98,109 @@ struct RoadContextView: View {
         options.averageSpeedZones && options.cameraVisual && options.showAverageSpeed ? info.average : nil
     }
 
-    @ViewBuilder private func eventMetrics(distance: Double, limit: RoadSpeedLimit?) -> some View {
-        let measure = units.navigationDistance(meters: distance, locale: locale)
-        HStack(spacing: 5) {
-            Text(verbatim: measure)
-            if let numeric = limit?.numeric { Text("Limit \(numeric.value) \(numeric.symbol)") }
+    var body: some View {
+        if let camera {
+            cameraCard(camera)
+        } else if let average {
+            averageCard(average)
         }
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(.secondary)
+    }
+
+    private func cameraCard(_ camera: SpeedCameraEncounter) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: camera.kind.symbol)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(camera.kind == .redLight ? Color.red : Color.orange)
+                .frame(width: 36, height: 36)
+                .background((camera.kind == .redLight ? Color.red : Color.orange).opacity(0.14), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: camera.kind.title)
+                    .font(.subheadline.weight(.bold))
+                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    Text(verbatim: units.navigationDistance(meters: camera.distance, locale: locale))
+                    if let numeric = camera.limit?.numeric {
+                        Text(verbatim: "Limit \(numeric.value) \(numeric.symbol)")
+                    }
+                    if let speed {
+                        let display = navigation.speedPresentation(speed, locale: locale)
+                        Text(verbatim: "\(display.amount) \(display.unit)")
+                    }
+                }
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                Text("OpenStreetMap mapped data")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: 620, alignment: .leading)
+        .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder((camera.kind == .redLight ? Color.red : Color.orange).opacity(0.42), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.12), radius: 7, y: 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("roadAlertCard")
+    }
+
+    private func averageCard(_ reading: AverageSpeedZoneTracker.Reading) -> some View {
+        let current = speed.map { navigation.speedPresentation($0, locale: locale) }
+        let mean = reading.meanSpeed.map { navigation.speedPresentation($0, locale: locale) }
+        let averageText = mean.map { "\($0.amount) \($0.unit)" } ?? "—"
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: SpeedCameraEncounter.Kind.averageSpeed.symbol)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(NovaPalette.accent)
+                Text("Average speed section")
+                    .font(.subheadline.weight(.bold))
+                if reading.isPartial {
+                    Text("Partial measurement")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.14), in: Capsule())
+                }
+                Spacer(minLength: 0)
+                if reading.confidence < 0.6 {
+                    Text("Low confidence")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 10) {
+                if let numeric = reading.limit?.numeric {
+                    Text(verbatim: "Limit \(numeric.value) \(numeric.symbol)")
+                }
+                if let current {
+                    Text(verbatim: "Now \(current.amount) \(current.unit)")
+                }
+                Text(verbatim: "Avg \(averageText)")
+                Text(verbatim: "\(units.navigationDistance(meters: reading.remaining, locale: locale)) left")
+            }
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.secondary)
+            ProgressView(value: reading.progress)
+                .tint(NovaPalette.accent)
+                .accessibilityLabel("Section progress")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: 620, alignment: .leading)
+        .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(NovaPalette.accent.opacity(0.42), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.12), radius: 7, y: 3)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("roadAverageSectionHUD")
     }
 }
 
@@ -159,6 +243,11 @@ struct RoadIntelligenceSettingsView: View {
                     .accessibilityIdentifier("roadFixedCameras")
                 Toggle("Red-light cameras", isOn: $settings.road.redLightCameras)
                 Toggle("Average speed zones", isOn: $settings.road.averageSpeedZones)
+                Toggle("Reported mobile enforcement", isOn: $settings.road.mobileCameras)
+                    .disabled(true)
+                    .accessibilityIdentifier("roadMobileCameras")
+                Text("No authorised live mobile-enforcement source is available in this build. The category is ready for a future provider and does not show invented reports.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 if settings.road.camerasEnabled {
                     Toggle("Show camera alerts", isOn: $settings.road.cameraVisual)
                     if settings.road.averageSpeedZones {
@@ -166,10 +255,25 @@ struct RoadIntelligenceSettingsView: View {
                     }
                     Toggle("Play camera warning sound", isOn: $settings.road.cameraSound)
                     Toggle("Speak camera warnings", isOn: $settings.road.cameraVoice)
-                    Stepper("Camera warning distance \(Int(settings.road.cameraDistance)) m",
-                            value: $settings.road.cameraDistance, in: 75...300, step: 25)
+                    Picker("Warning distance", selection: $settings.road.cameraWarningMode) {
+                        ForEach(NavigationSettings.CameraWarningMode.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    if settings.road.cameraWarningMode == .adaptive {
+                        Picker("Warning lead", selection: $settings.road.cameraWarningPreference) {
+                            ForEach(NavigationSettings.CameraWarningPreference.allCases, id: \.self) { preference in
+                                Text(preference.title).tag(preference)
+                            }
+                        }
+                        Text("Adaptive uses about 10 seconds of travel, clamped to 150–600 m, then applies the selected lead. Average-section entry is warned slightly earlier. The final bound is 700 m.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Stepper("Camera warning distance \(Int(settings.road.cameraDistance)) m",
+                                value: $settings.road.cameraDistance, in: 75...300, step: 25)
+                    }
                 }
-                Text(cameraPolicy).font(.footnote).foregroundStyle(.secondary)
+                Text(verbatim: cameraPolicy).font(.footnote).foregroundStyle(.secondary)
             }
             Section("Current road") {
                 Toggle("Show road name or number", isOn: $settings.road.showRoadName)
@@ -200,10 +304,14 @@ struct RoadIntelligenceSettingsView: View {
         .task(id: road.coverage) { bytes = await road.cacheBytes() }
     }
 
-    private var cameraPolicy: LocalizedStringKey {
-        guard let country = road.cameraCountry else { return "Camera alerts need a confirmed location in a supported country." }
-        if JurisdictionPolicy.permitsMappedEnforcement(in: country) { return "Mapped camera alerts are permitted here. Coverage varies." }
-        return "Camera alerts are disabled for this location."
+    private var cameraPolicy: String {
+        guard let country = road.cameraCountry, !country.isEmpty else {
+            return String(localized: "Camera alerts need a confirmed location in a supported country.")
+        }
+        if JurisdictionPolicy.permitsMappedEnforcement(in: country) {
+            return String(localized: "Mapped camera alerts are permitted here. Coverage varies and mapped data does not certify active equipment.") + " (\(country))"
+        }
+        return String(localized: "Camera alerts are disabled for this location by the regional policy.") + " (\(country))"
     }
 
     private var status: LocalizedStringKey {
