@@ -19,6 +19,7 @@ struct SearchContents: View {
     let onResult: (PlaceResult) -> Void
     let onSavedPin: (SavedPin) -> Void
     var onRecentPlace: ((RecentPlaceEntry) -> Void)? = nil
+    var onHistory: ((String) -> Void)? = nil
     let onShowResults: () -> Void
     var onSearchWider: (() -> Void)? = nil
     let onRetry: () -> Void
@@ -379,7 +380,7 @@ struct SearchContents: View {
                         ForEach(recentItems, id: \.self) { query in
                             HStack(spacing: 6) {
                                 row(title: Text(query), subtitle: nil, icon: "clock.arrow.circlepath", tint: .secondary) {
-                                    onSubmit(query)
+                                    (onHistory ?? onSubmit)(query)
                                 }
                                 Button {
                                     library.removeHistoryItem(query)
@@ -444,7 +445,6 @@ struct SearchContents: View {
 
             Toggle("Search in this map area", isOn: $search.inVisibleRegion)
                 .font(.subheadline.weight(.medium))
-                .onChange(of: search.inVisibleRegion) { search.queryChanged(region: map.region) }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .novaGlassCard(radius: 16)

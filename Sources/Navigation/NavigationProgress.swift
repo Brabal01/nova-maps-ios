@@ -588,7 +588,7 @@ struct NavigationCuePolicy {
             let primary = step.kind == .roundabout && step.roundabout != nil
                 ? RoundaboutVoiceFormatter.prompt(
                     exitNumber: step.roundabout?.exitNumber ?? step.exitNumber,
-                    roadName: step.roadName,
+                    roadName: step.primaryRoadLabel,
                     distanceMeters: nil,
                     units: units,
                     locale: locale
@@ -603,7 +603,7 @@ struct NavigationCuePolicy {
         if step.kind == .roundabout, step.roundabout != nil {
             return RoundaboutVoiceFormatter.prompt(
                 exitNumber: step.roundabout?.exitNumber ?? step.exitNumber,
-                roadName: step.roadName,
+                roadName: step.primaryRoadLabel,
                 distanceMeters: distance,
                 units: units,
                 locale: locale

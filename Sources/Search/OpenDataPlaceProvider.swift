@@ -171,10 +171,10 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                 }
                 return PlaceResult.unique(results)
             case let .category(category):
-                let keyword = Self.categorySearchTerm(category)
-                let tags = Self.osmTagFilters(for: category)
-                let records = try await self.fetchRecords(query: keyword, region: region,
-                                                          inVisibleRegion: true, limit: 18, osmTags: tags)
+                let includes = Self.categoryIncludeFilters(for: category)
+                let records = try await self.fetchRecords(query: "", region: region,
+                                                          inVisibleRegion: true, limit: 18,
+                                                          includeCategories: includes)
                 let results = records.map(Self.makePlaceResult(from:))
                 if let center = GeoPoint(coordinate: region.center) {
                     return PlaceResult.ranked(PlaceResult.unique(results), query: nil, around: center)
@@ -189,15 +189,36 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     func nearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) async throws -> [PlaceResult] {
         let meters = max(500, min(15_000, radius))
         let region = MKCoordinateRegion(center: center.coordinate, latitudinalMeters: meters * 2, longitudinalMeters: meters * 2)
-        let keyword = Self.categorySearchTerm(category)
-        let tags = Self.osmTagFilters(for: category)
-        let records = try await fetchRecords(query: keyword, region: region, inVisibleRegion: true, limit: 12, osmTags: tags)
+        let includes = Self.categoryIncludeFilters(for: category)
+        let records = try await fetchRecords(query: "", region: region, inVisibleRegion: true,
+                                             limit: 12, includeCategories: includes)
         return records.map(Self.makePlaceResult(from:))
     }
 
     func cancelSearch() {
         searchTask?.cancel()
         searchTask = nil
+    }
+
+    /// Photon category filters use the reserved `osm` category group exported from the Nominatim
+    /// main tag (`osm.<key>.<value>`). A comma-separated include list is OR. This finds places
+    /// whose names do not contain the category keyword.
+    nonisolated static func categoryIncludeFilters(for category: PlaceCategory) -> [String] {
+        switch category {
+        case .restaurants: ["osm.amenity.restaurant", "osm.amenity.fast_food"]
+        case .cafes: ["osm.amenity.cafe"]
+        case .supermarkets: ["osm.shop.supermarket", "osm.shop.convenience"]
+        case .hotels: ["osm.tourism.hotel", "osm.tourism.guest_house", "osm.tourism.hostel"]
+        case .fuel: ["osm.amenity.fuel"]
+        case .parking: ["osm.amenity.parking"]
+        case .pharmacies: ["osm.amenity.pharmacy"]
+        case .sights: ["osm.tourism.attraction", "osm.tourism.museum"]
+        case .atms: ["osm.amenity.atm", "osm.amenity.bank"]
+        case .transit: ["osm.public_transport.station", "osm.railway.station", "osm.highway.bus_stop"]
+        case .charging: ["osm.amenity.charging_station"]
+        case .shops: ["osm.shop.mall", "osm.shop.department_store"]
+        case .hospitals: ["osm.amenity.hospital", "osm.amenity.clinic"]
+        }
     }
 
     /// Official Photon `osm_tag=key:value` filters for accurate OSM category matching (fixes audit F-007).
@@ -224,16 +245,23 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         region: MKCoordinateRegion,
         inVisibleRegion: Bool,
         limit: Int,
-        osmTags: [String] = []
+        osmTags: [String] = [],
+        includeCategories: [String] = []
     ) -> URL? {
         guard var components = URLComponents(string: "https://photon.komoot.io/api") else { return nil }
-        var items: [URLQueryItem] = [
-            URLQueryItem(name: "q", value: query),
+        var items: [URLQueryItem] = []
+        if includeCategories.isEmpty {
+            items.append(URLQueryItem(name: "q", value: query))
+        } else {
+            // A comma-separated include list is OR. Repeated include parameters would be AND.
+            items.append(URLQueryItem(name: "include", value: includeCategories.joined(separator: ",")))
+        }
+        items.append(contentsOf: [
             URLQueryItem(name: "lat", value: String(format: "%.5f", region.center.latitude)),
             URLQueryItem(name: "lon", value: String(format: "%.5f", region.center.longitude)),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "lang", value: photonLanguageCode())
-        ]
+        ])
         for tag in osmTags {
             items.append(URLQueryItem(name: "osm_tag", value: tag))
         }
@@ -249,10 +277,11 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     }
 
     private func fetchRecords(query: String, region: MKCoordinateRegion,
-                              inVisibleRegion: Bool, limit: Int, osmTags: [String] = []) async throws -> [PhotonPlaceRecord] {
+                              inVisibleRegion: Bool, limit: Int, osmTags: [String] = [],
+                              includeCategories: [String] = []) async throws -> [PhotonPlaceRecord] {
         let latBucket = (region.center.latitude * 100).rounded() / 100
         let lonBucket = (region.center.longitude * 100).rounded() / 100
-        let tagKey = osmTags.joined(separator: ",")
+        let tagKey = (osmTags + includeCategories).joined(separator: ",")
         let cacheKey = "\(query.lowercased())|\(tagKey)|\(latBucket)|\(lonBucket)|\(inVisibleRegion)|\(limit)"
         let now = Date()
         if var cached = cache[cacheKey], now.timeIntervalSince(cached.timestamp) < Self.cacheTTL {
@@ -263,7 +292,8 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         }
 
         guard let url = Self.buildRequestURL(query: query, region: region, inVisibleRegion: inVisibleRegion,
-                                             limit: limit, osmTags: osmTags) else { return [] }
+                                             limit: limit, osmTags: osmTags,
+                                             includeCategories: includeCategories) else { return [] }
 
         OpenDataRequestTracker.shared.recordRequest(for: .photonOSM)
         let (data, response) = try await session.data(from: url)

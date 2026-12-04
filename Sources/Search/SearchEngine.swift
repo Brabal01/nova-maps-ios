@@ -5,11 +5,18 @@ import OSLog
 
 /// Anonymized Search Engine 3.0 telemetry snapshot (zero raw queries, zero addresses, zero exact GPS).
 struct SearchDiagnosticsSnapshot: Equatable, Encodable, Sendable {
+    var entryPoint: SearchEntryPoint? = nil
+    var action: SearchActionKind? = nil
+    var committedCategory: String? = nil
+    var generation: Int = 0
+    var autocompleteCancelled: Int = 0
     var intent: SearchIntentKind? = nil
     var returnedProviders: [String] = []
     var rawResultCount: Int = 0
     var uniqueResultCount: Int = 0
+    var categoryFilteredCount: Int = 0
     var locallyRelevantCount: Int = 0
+    var rejectedDistantCount: Int = 0
     var cameraTargetCount: Int = 0
     var visibleMarkerCount: Int = 0
     var filteredOutlierCount: Int = 0
@@ -56,6 +63,13 @@ final class SearchEngine {
     @ObservationIgnored private static let cacheTTL: TimeInterval = 180
     @ObservationIgnored private static let maxCacheEntries = 40
 
+    /// Monotonic request generation. Every reset creates a new generation; late callbacks from an
+    /// older generation are ignored. This is the single authority for stale-work rejection.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var autocompleteCancelledCount = 0
+    @ObservationIgnored private var pendingEntryPoint: SearchEntryPoint?
+    @ObservationIgnored private var pendingAction: SearchActionKind?
+
     var query = ""
     var inVisibleRegion = false
     private(set) var suggestions: [PlaceSuggestion] = []
@@ -89,25 +103,69 @@ final class SearchEngine {
 
     func providerPreferenceChanged() {
         queryCache.removeAll()
-        diagnostics.cacheEntryCount = 0
+        pendingEntryPoint = .providerChange
+        pendingAction = .providerChange
         if case .loading = state {
             resetWork()
             state = places.isEmpty ? .idle : .results(places)
             diagnostics.requestState = places.isEmpty ? "idle" : "results"
         } else {
-            suggestionTask?.cancel()
-            suggestionTask = nil
-            provider.cancelSuggestions()
+            resetWork()
+            diagnostics.entryPoint = .providerChange
+            diagnostics.action = .providerChange
+            diagnostics.autocompleteCancelled = autocompleteCancelledCount
+            diagnostics.cacheEntryCount = 0
         }
+    }
+
+    /// Explicit committed category action. The display text is assigned without entering the
+    /// user-typing path, so no autocomplete request can be started and no focus timing is involved.
+    func submitCategory(
+        _ category: PlaceCategory,
+        region: MKCoordinateRegion,
+        userLocation: GeoPoint? = nil,
+        inVisibleRegion: Bool = false,
+        entryPoint: SearchEntryPoint
+    ) {
+        query = category.displayTitle
+        lastTextSignature = nil
+        lastQuery = nil
+        run(
+            .category(category),
+            region: region,
+            userLocation: userLocation,
+            inArea: inVisibleRegion,
+            retainingResults: false,
+            bypassCache: false,
+            entryPoint: entryPoint,
+            action: .category
+        )
+    }
+
+    /// The only path from a TextField edit into autocomplete. Programmatic display-text changes
+    /// (category submission, clear, installed batch) never call this method.
+    func userEditedQuery(_ text: String, region: MKCoordinateRegion) {
+        guard text != query else { return }
+        query = text
+        queryChanged(region: region)
     }
 
     func queryChanged(region: MKCoordinateRegion) {
         resetWork()
+        pendingEntryPoint = .textField
+        pendingAction = .textEdit
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         batch = nil
         lastQuery = nil
         state = text.isEmpty ? .idle : .typing
-        diagnostics.requestState = text.isEmpty ? "idle" : "typing"
+        diagnostics = SearchDiagnosticsSnapshot(
+            entryPoint: .textField,
+            action: .textEdit,
+            generation: generation,
+            autocompleteCancelled: autocompleteCancelledCount,
+            requestState: text.isEmpty ? "idle" : "typing",
+            cacheEntryCount: queryCache.count
+        )
         guard text.count >= 2, GeoPoint.parse(text) == nil else { return }
         let id = requestID
         let restrictToRegion = inVisibleRegion
@@ -129,7 +187,10 @@ final class SearchEngine {
         userLocation: GeoPoint? = nil,
         inArea: Bool = false,
         retainingResults: Bool = false,
-        bypassCache: Bool = false
+        bypassCache: Bool = false,
+        entryPoint: SearchEntryPoint = .programmatic,
+        action: SearchActionKind? = nil,
+        bypassLocalFilter: Bool = false
     ) {
         let restrictToRegion = inArea || inVisibleRegion
         if case let .text(rawText) = query {
@@ -147,11 +208,21 @@ final class SearchEngine {
             lastTextSignature = nil
         }
         resetWork()
+        pendingEntryPoint = entryPoint
+        pendingAction = action ?? Self.defaultAction(for: query, inArea: restrictToRegion)
         if !retainingResults { batch = nil }
         lastQuery = query
         lastScope = restrictToRegion
         state = .loading
-        diagnostics.requestState = "loading"
+        diagnostics = SearchDiagnosticsSnapshot(
+            entryPoint: entryPoint,
+            action: pendingAction,
+            committedCategory: Self.category(of: query),
+            generation: generation,
+            autocompleteCancelled: autocompleteCancelledCount,
+            requestState: "loading",
+            cacheEntryCount: queryCache.count
+        )
 
         let initialParsed = SearchIntentParser.parse(query, inVisibleRegion: restrictToRegion)
         let cacheKey = Self.makeCacheKey(query: query, region: region, inVisibleRegion: restrictToRegion)
@@ -168,7 +239,8 @@ final class SearchEngine {
                 inArea: restrictToRegion,
                 fallback: cached.fallback,
                 durationMs: 0,
-                cacheHit: true
+                cacheHit: true,
+                bypassLocalFilter: bypassLocalFilter
             )
             return
         }
@@ -204,7 +276,8 @@ final class SearchEngine {
                     inArea: restrictToRegion,
                     fallback: fallback,
                     durationMs: durationMs,
-                    cacheHit: false
+                    cacheHit: false,
+                    bypassLocalFilter: bypassLocalFilter
                 )
             } catch {
                 guard !Task.isCancelled, self.requestID == id else { return }
@@ -219,7 +292,8 @@ final class SearchEngine {
                         inArea: restrictToRegion,
                         fallback: nil,
                         durationMs: nil,
-                        cacheHit: false
+                        cacheHit: false,
+                        bypassLocalFilter: bypassLocalFilter
                     )
                 } else {
                     Diagnostics.search.error("Place search failed, error code \(failure.code, privacy: .public)")
@@ -239,13 +313,27 @@ final class SearchEngine {
         resetWork()
         batch = nil
         state = .idle
-        diagnostics = SearchDiagnosticsSnapshot(cacheEntryCount: queryCache.count)
+        diagnostics = SearchDiagnosticsSnapshot(
+            entryPoint: .programmatic,
+            action: .clear,
+            generation: generation,
+            autocompleteCancelled: autocompleteCancelledCount,
+            requestState: "idle",
+            cacheEntryCount: queryCache.count
+        )
     }
 
-    func repeatLast(region: MKCoordinateRegion, userLocation: GeoPoint? = nil, inArea: Bool = false) {
+    func repeatLast(
+        region: MKCoordinateRegion,
+        userLocation: GeoPoint? = nil,
+        inArea: Bool = false,
+        entryPoint: SearchEntryPoint = .searchRetry
+    ) {
         guard let lastQuery else { return }
         run(lastQuery, region: region, userLocation: userLocation,
-            inArea: inArea || lastScope, retainingResults: true, bypassCache: true)
+            inArea: inArea || lastScope, retainingResults: true, bypassCache: true,
+            entryPoint: entryPoint,
+            action: (inArea || lastScope) ? .areaSearch : .retry)
     }
 
     func searchWiderArea(from region: MKCoordinateRegion, userLocation: GeoPoint? = nil) {
@@ -254,7 +342,8 @@ final class SearchEngine {
         lastScope = false
         let expanded = SearchViewport.expandedRegion(from: region)
         run(lastQuery, region: expanded, userLocation: userLocation,
-            inArea: false, retainingResults: false, bypassCache: true)
+            inArea: false, retainingResults: false, bypassCache: true,
+            entryPoint: .searchWiderArea, action: .widerArea, bypassLocalFilter: true)
     }
 
     func installResolvedBatch(
@@ -264,6 +353,8 @@ final class SearchEngine {
         userLocation: GeoPoint? = nil
     ) {
         resetWork()
+        pendingEntryPoint = .programmatic
+        pendingAction = .suggestion
         query = queryText
         lastQuery = .text(queryText)
         let unique = PlaceResult.unique(places)
@@ -287,10 +378,16 @@ final class SearchEngine {
         )
         state = unique.isEmpty ? .empty : .results(unique)
         diagnostics = SearchDiagnosticsSnapshot(
+            entryPoint: .programmatic,
+            action: .suggestion,
+            committedCategory: refined.matchedCategory?.rawValue,
+            generation: generation,
+            autocompleteCancelled: autocompleteCancelledCount,
             intent: refined.intent,
             returnedProviders: Set(unique.map(\.provider.displayName)).sorted(),
             rawResultCount: places.count,
             uniqueResultCount: unique.count,
+            categoryFilteredCount: unique.count,
             locallyRelevantCount: partition.localCount,
             cameraTargetCount: partition.cameraTargets.count,
             visibleMarkerCount: diagnostics.visibleMarkerCount,
@@ -314,12 +411,20 @@ final class SearchEngine {
         inArea: Bool,
         fallback: String?,
         durationMs: Int?,
-        cacheHit: Bool
+        cacheHit: Bool,
+        bypassLocalFilter: Bool
     ) {
         let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: userLocation)
         let refined = SearchIntentParser.refine(initialParsed, with: uniquePlaces, contextCenter: contextCenter)
+        let eligibility = bypassLocalFilter
+            ? SearchLocalRelevancePolicy.Result(places: uniquePlaces, rejectedCount: 0)
+            : SearchLocalRelevancePolicy.filter(
+                uniquePlaces, parsed: refined, region: region,
+                userLocation: userLocation, inArea: inArea
+            )
+        let eligible = eligibility.places
         let partition = SearchSpatialAnalyzer.partition(
-            results: uniquePlaces,
+            results: eligible,
             parsed: refined,
             viewport: region,
             userLocation: userLocation
@@ -332,25 +437,32 @@ final class SearchEngine {
             inVisibleAreaSearch: inArea
         )
         batch = ResultBatch(
-            places: uniquePlaces,
+            places: eligible,
             parsed: refined,
             partition: partition,
             cameraDecision: decision,
             inVisibleAreaSearch: inArea
         )
-        state = uniquePlaces.isEmpty ? .empty : .results(uniquePlaces)
+        state = eligible.isEmpty ? .empty : .results(eligible)
         diagnostics = SearchDiagnosticsSnapshot(
+            entryPoint: pendingEntryPoint,
+            action: pendingAction,
+            committedCategory: refined.matchedCategory?.rawValue,
+            generation: generation,
+            autocompleteCancelled: autocompleteCancelledCount,
             intent: refined.intent,
-            returnedProviders: Set(uniquePlaces.map(\.provider.displayName)).sorted(),
+            returnedProviders: Set(eligible.map(\.provider.displayName)).sorted(),
             rawResultCount: rawCount,
             uniqueResultCount: uniquePlaces.count,
+            categoryFilteredCount: uniquePlaces.count,
             locallyRelevantCount: partition.localCount,
+            rejectedDistantCount: eligibility.rejectedCount,
             cameraTargetCount: partition.cameraTargets.count,
             visibleMarkerCount: diagnostics.visibleMarkerCount,
             filteredOutlierCount: partition.filteredOutlierCount,
             cameraStrategy: decision.strategy,
             zoomReason: decision.reason,
-            requestState: uniquePlaces.isEmpty ? "empty" : "results",
+            requestState: eligible.isEmpty ? "empty" : "results",
             activeFallback: fallback,
             processingDurationMs: durationMs,
             cacheHit: cacheHit,
@@ -381,8 +493,26 @@ final class SearchEngine {
         return "\(queryKey)|\(latB)|\(lonB)|\(spanB)|\(inVisibleRegion)"
     }
 
+    private static func defaultAction(for query: SearchQuery, inArea: Bool) -> SearchActionKind {
+        if inArea { return .areaSearch }
+        switch query {
+        case .category: return .category
+        case .text: return .text
+        case .suggestion: return .suggestion
+        }
+    }
+
+    private static func category(of query: SearchQuery) -> String? {
+        if case let .category(category) = query { return category.rawValue }
+        return nil
+    }
+
     private func resetWork() {
         requestID = UUID()
+        generation += 1
+        if suggestionTask != nil {
+            autocompleteCancelledCount += 1
+        }
         suggestionTask?.cancel()
         searchTask?.cancel()
         suggestionTask = nil

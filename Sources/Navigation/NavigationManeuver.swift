@@ -54,13 +54,19 @@ struct NavigationManeuver: Equatable, Sendable {
     var roundabout: RoundaboutDetails? = nil
     var stepStartOffset: Double?
     var stepEndOffset: Double?
+    var roadAliases: [String] = []
+    var roadReferences: [RoadReference] = []
+    var beginRoadName: String? = nil
+    var beginRoadRef: String? = nil
 
     var id: UUID { step.id }
     var instruction: String { step.instruction }
+    var primaryRoadLabel: String? { RoadLabel.primary(name: roadName, ref: roadRef) }
+    var secondaryRoadRef: String? { RoadLabel.secondaryRef(name: roadName, ref: roadRef) }
     var presentationInstruction: String {
         if let roundabout, let exit = roundabout.exitNumber {
             let language = Bundle.main.preferredLocalizations.first ?? "en"
-            return RoundaboutVoiceFormatter.prompt(exitNumber: exit, roadName: roadName ?? roadRef,
+            return RoundaboutVoiceFormatter.prompt(exitNumber: exit, roadName: primaryRoadLabel,
                                                    distanceMeters: nil, units: .system,
                                                    locale: Locale(identifier: language))
         }
@@ -102,7 +108,11 @@ enum ManeuverResolver {
                 kind: mapped, confidence: .confirmed, exitNumber: exit,
                 roadName: step.roadName ?? extractRoadName(from: step.presentationInstruction),
                 roadRef: step.roadRef ?? step.signpost?.roadNumbers.first,
-                signpost: step.signpost, lanes: step.lanes, roundabout: roundabout
+                signpost: step.signpost, lanes: step.lanes, roundabout: roundabout,
+                roadAliases: step.roadAliases,
+                roadReferences: step.roadReferences,
+                beginRoadName: step.beginRoadName,
+                beginRoadRef: step.beginRoadRef
             )
         }
 
@@ -191,12 +201,17 @@ enum ManeuverResolver {
             kind: kind, confidence: confidence, exitNumber: exit,
             roadName: step.roadName ?? extractRoadName(from: step.presentationInstruction),
             roadRef: step.roadRef ?? step.signpost?.roadNumbers.first,
-            signpost: step.signpost, lanes: step.lanes, roundabout: roundaboutDetails
+            signpost: step.signpost, lanes: step.lanes, roundabout: roundaboutDetails,
+            roadAliases: step.roadAliases,
+            roadReferences: step.roadReferences,
+            beginRoadName: step.beginRoadName,
+            beginRoadRef: step.beginRoadRef
         )
     }
 
     private static func mapStructured(_ kind: StructuredManeuverKind, endsLeg: Bool, finalLeg: Bool) -> NavigationManeuver.Kind {
         switch kind {
+        case .unknown: .unknown
         case .depart, .straight: .straight
         case .left: .left
         case .right: .right

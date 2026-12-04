@@ -1,5 +1,29 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.6 (`1.8.0` build `33` in progress) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
+
+- **Branch:** `feature/v6-6-search-valhalla-global-road-intelligence`, branched from V6.5 at
+  `c2bce9731b8d3743dab9f10d25ae16d17368c096`. Tracking document:
+  [docs/V6_6_GLOBAL_ROAD_INTELLIGENCE_2_0.md](docs/V6_6_GLOBAL_ROAD_INTELLIGENCE_2_0.md).
+  Grill Me is closed; the nine approved decisions must not be re-opened without new evidence.
+- **Checkpoint 1 (build 33, implementation complete, compile pending):** programmatic search text
+  is separated from user typing; category submission is one committed action used by the upper
+  strip, main panel, typed category, suggestion and history; autocomplete cancellation and stale
+  request generations are authoritative; local category eligibility is
+  `clamp(1.25 x visible radius, 10 km, 35 km)` and applies to the list, markers, counts and camera;
+  Photon uses q-less `include=osm.*` category filters with a bounding box; Valhalla splits street
+  names from verified references, keeps interchange names separate, preserves real exit numbers,
+  and no longer maps `exit_name_elements` into `roadNumbers`.
+- **Valhalla findings:** live `exit_name_elements` were `Brno-západ`/`Brno-východ`; `street_names`
+  began with `23`, `D46`, `D1` or `50`; sign elements expose only `text`/`consecutive_count`; no
+  `lanes` were returned with `turn_lanes: true`. Valhalla lane guidance remains `false`.
+- **Tests:** new `V66SearchRecoveryTests`, `V66ValhallaMetadataTests` and
+  `V66CategorySearchUITests`; existing V6.5 suites are unchanged.
+- **Verification:** no local Xcode. Build 33 must compile/package through `Fast IPA Build`; the
+  targeted `Full Verification` filters and the iPhone 14 checklist remain manual.
+- **Next step:** push build 33, record the Fast IPA run and artifact, then implement Checkpoint 2
+  (Global Road Intelligence 2.0) for build 34.
+
 ## V6.5 (`1.7.0` build `32`) - Navigation Engine 2.0 & Radar Intelligence 2.0 (Final)
 
 - **Branch:** `feature/v6-5-navigation-radar-waze-intelligence`, branched from V6.4.2 at `0072e1b`. Tracking docs: [navigation](docs/V6_5_NAVIGATION_ENGINE_2_0.md), [radar](docs/RADAR_INTELLIGENCE_2_0.md), [Waze audit](docs/WAZE_INTEGRATION.md). Grill Me Round 1 is closed; do not re-open it without new evidence.

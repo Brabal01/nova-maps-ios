@@ -521,9 +521,15 @@ enum HybridSearchQualityEvaluator {
         case .suggestion:
             return primaryResults.isEmpty
         case .category(let category):
-            if primaryResults.count < 5 { return true }
-            if let center, primaryResults.allSatisfy({ $0.point.distance(to: center) > 35_000 }) { return true }
-            return !primaryResults.contains(where: { $0.category == category })
+            let local: [PlaceResult]
+            if let center {
+                local = primaryResults.filter { $0.point.distance(to: center) <= 35_000 }
+            } else {
+                local = primaryResults
+            }
+            if primaryResults.count < 6 { return true }
+            if local.count < 6 { return true }
+            return !local.contains(where: { $0.category == category })
         case let .text(raw):
             if primaryResults.count < 4 { return true }
             let trimmed = SearchIntentParser.normalize(raw)

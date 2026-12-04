@@ -408,7 +408,7 @@ struct ExplorerView: View {
                 ForEach(PlaceCategory.allCases) { category in
                     Button {
                         feedback()
-                        searchCategory(category)
+                        searchCategory(category, entryPoint: .upperCategoryStrip)
                     } label: {
                         HStack(spacing: 7) {
                             Image(systemName: category.symbol)
@@ -533,7 +533,10 @@ struct ExplorerView: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(NovaPalette.accent)
                     .accessibilityHidden(true)
-                TextField("Search Maps", text: $search.query)
+                TextField("Search Maps", text: Binding(
+                    get: { search.query },
+                    set: { search.userEditedQuery($0, region: map.region) }
+                ))
                     .font(.body.weight(.medium))
                     .submitLabel(.search)
                     .focused($searchFocused)
@@ -548,9 +551,6 @@ struct ExplorerView: View {
                             clusterPlaces = nil
                             transition { $0.beginSearch() }
                         }
-                    }
-                    .onChange(of: search.query) { _, _ in
-                        if searchFocused { search.queryChanged(region: map.region) }
                     }
                     .accessibilityIdentifier("placeSearch")
                 if !search.query.isEmpty {
@@ -757,9 +757,11 @@ struct ExplorerView: View {
                            onClearCluster: { clusterPlaces = nil },
                            compactResults: presentation.context == .search && panel == .compact,
                            onExpandResults: { resize(.middle) },
-                           onSubmit: submit, onCategory: searchCategory,
+                           onSubmit: { submit($0) },
+                           onCategory: { searchCategory($0, entryPoint: .mainSearchPanel) },
                            onSuggestion: searchSuggestion, onResult: selectSearchPlace, onSavedPin: openSavedPin,
                            onRecentPlace: openRecentPlace,
+                           onHistory: { submit($0, entryPoint: .searchHistory) },
                            onShowResults: showSearchResultsOnMap,
                            onSearchWider: { searchWiderArea() },
                            onRetry: { repeatSearch(area: false) },
@@ -1130,7 +1132,7 @@ struct ExplorerView: View {
         }
     }
 
-    private func submit(_ query: String) {
+    private func submit(_ query: String, entryPoint: SearchEntryPoint = .textField) {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
         searchFocused = false
@@ -1142,20 +1144,20 @@ struct ExplorerView: View {
             map.clearSelection()
             search.query = query
             if let category = PlaceCategory.fromGeneralQuery(query) {
-                runCategory(category)
+                runCategory(category, entryPoint: entryPoint == .textField ? .typedCategory : entryPoint)
             } else {
-                search.run(.text(query), region: map.region, userLocation: map.routingLocation())
+                search.run(.text(query), region: map.region, userLocation: map.routingLocation(),
+                           entryPoint: entryPoint == .textField ? .typedSearch : entryPoint,
+                           action: .text)
             }
         }
     }
 
-    private func searchCategory(_ category: PlaceCategory) {
+    private func searchCategory(_ category: PlaceCategory, entryPoint: SearchEntryPoint) {
         searchFocused = false
-        search.clear()
-        search.query = category.displayTitle
         map.clearSelection()
         prepareSubmittedSearch()
-        runCategory(category)
+        runCategory(category, entryPoint: entryPoint)
     }
 
     private func searchSuggestion(_ suggestion: PlaceSuggestion) {
@@ -1178,7 +1180,7 @@ struct ExplorerView: View {
             inVisibleRegion: search.inVisibleRegion,
             onCategory: { category in
                 prepareSubmittedSearch()
-                runCategory(category)
+                runCategory(category, entryPoint: .categorySuggestion)
             },
             onResolved: { place in
                 search.installResolvedBatch([place], queryText: suggestion.title,
@@ -1230,9 +1232,10 @@ struct ExplorerView: View {
         transition { $0.submitSearch() }
     }
 
-    private func runCategory(_ category: PlaceCategory) {
+    private func runCategory(_ category: PlaceCategory, entryPoint: SearchEntryPoint) {
         let region = SearchViewport.nearby(map.region, location: map.routingLocation(), scoped: search.inVisibleRegion)
-        search.run(.category(category), region: region, userLocation: map.routingLocation())
+        search.submitCategory(category, region: region, userLocation: map.routingLocation(),
+                              inVisibleRegion: search.inVisibleRegion, entryPoint: entryPoint)
     }
 
     private func mapWillMoveManually() {
@@ -1258,7 +1261,8 @@ struct ExplorerView: View {
         clusterPlaces = nil
         searchAnchor = map.region
         movedWhileSearching = false
-        search.repeatLast(region: map.region, userLocation: map.routingLocation(), inArea: true)
+        search.repeatLast(region: map.region, userLocation: map.routingLocation(),
+                          inArea: true, entryPoint: .searchThisArea)
     }
 
     private func searchWiderArea() {
@@ -1268,7 +1272,8 @@ struct ExplorerView: View {
 
     private func repeatSearch(area: Bool) {
         prepareSubmittedSearch()
-        search.repeatLast(region: map.region, userLocation: map.routingLocation(), inArea: area)
+        search.repeatLast(region: map.region, userLocation: map.routingLocation(), inArea: area,
+                          entryPoint: area ? .searchThisArea : .searchRetry)
     }
 
     private func selectSearchPlace(_ place: PlaceResult) {

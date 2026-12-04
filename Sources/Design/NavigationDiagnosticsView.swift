@@ -79,10 +79,23 @@ struct NavigationDiagnosticsView: View {
                 if let intent = sd.intent {
                     LabeledContent("Search intent", value: intent.rawValue)
                 }
+                if let entry = sd.entryPoint {
+                    LabeledContent("Search entry point", value: entry.displayName)
+                }
+                if let action = sd.action {
+                    LabeledContent("Search action", value: action.rawValue)
+                }
+                if let category = sd.committedCategory {
+                    LabeledContent("Committed category", value: category)
+                }
+                LabeledContent("Request generation", value: sd.generation.formatted())
+                LabeledContent("Autocomplete cancellations", value: sd.autocompleteCancelled.formatted())
                 LabeledContent("Request state", value: sd.requestState)
                 LabeledContent("Raw search results", value: sd.rawResultCount.formatted())
                 LabeledContent("Last search results", value: sd.uniqueResultCount.formatted())
+                LabeledContent("Category-eligible results", value: sd.categoryFilteredCount.formatted())
                 LabeledContent("Local relevant results", value: sd.locallyRelevantCount.formatted())
+                LabeledContent("Rejected distant results", value: sd.rejectedDistantCount.formatted())
                 LabeledContent("Viewport camera targets", value: sd.cameraTargetCount.formatted())
                 LabeledContent("Visible map markers", value: sd.visibleMarkerCount.formatted())
                 LabeledContent("Filtered outliers", value: sd.filteredOutlierCount.formatted())

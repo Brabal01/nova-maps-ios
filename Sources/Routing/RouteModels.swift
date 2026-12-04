@@ -325,7 +325,7 @@ struct LaneGuidance: Equatable, Sendable {
 }
 
 enum StructuredManeuverKind: String, Codable, Hashable, Sendable {
-    case depart, straight, left, right, slightLeft, slightRight, sharpLeft, sharpRight
+    case unknown, depart, straight, left, right, slightLeft, slightRight, sharpLeft, sharpRight
     case keepLeft, keepRight, merge, rampOn, rampOff, exit, uTurn
     case roundaboutEnter, roundaboutExit, ferry, waypoint, destination
 }
@@ -334,12 +334,23 @@ struct RouteSignpost: Equatable, Sendable {
     let exitNumber: String?
     let branchNames: [String]
     let towardNames: [String]
+    /// Verified road references only. Interchange names must never be stored here.
     let roadNumbers: [String]
+    /// Interchange identifiers such as `Brno-západ`; never displayed as road numbers.
+    var interchangeNames: [String] = []
+    /// All provider exit identifiers (normally one value).
+    var exitNumbers: [String] = []
+    /// Typed references found in exit branch elements.
+    var roadReferences: [RoadReference] = []
 
     var primaryLabel: String? {
         if let toward = towardNames.first, !toward.isEmpty { return toward }
         if let branch = branchNames.first, !branch.isEmpty { return branch }
         return nil
+    }
+
+    var primaryInterchangeName: String? {
+        interchangeNames.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 }
 
@@ -361,9 +372,21 @@ struct RouteManeuver: Identifiable, Equatable, Sendable {
     var roadRef: String? = nil
     var signpost: RouteSignpost? = nil
     var duration: TimeInterval? = nil
+    var roadAliases: [String] = []
+    var roadReferences: [RoadReference] = []
+    var beginRoadName: String? = nil
+    var beginRoadRef: String? = nil
+    var beginRoadReference: RoadReference? = nil
+    var isHighway: Bool? = nil
+    var isToll: Bool? = nil
 
     var hasInstruction: Bool { !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     var presentationInstruction: String { NavigationValueFormatter.instruction(instruction) }
+
+    /// Human name first; a verified reference only when no human name exists.
+    var primaryRoadLabel: String? { RoadLabel.primary(name: roadName, ref: roadRef) }
+    /// A reference badge that is not a duplicate of the primary name.
+    var secondaryRoadRef: String? { RoadLabel.secondaryRef(name: roadName, ref: roadRef) }
 }
 
 enum TransitVehicleKind: String, Codable, Hashable, Sendable {

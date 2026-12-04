@@ -190,6 +190,7 @@ final class OSRMRoutingProvider: RoutingProvider {
     private static func formatInstruction(kind: StructuredManeuverKind, roadName: String?, exitNumber: Int?) -> String {
         let base: String
         switch kind {
+        case .unknown: base = String(localized: "Continue")
         case .depart: base = String(localized: "Head out")
         case .straight: base = String(localized: "Continue straight")
         case .left: base = String(localized: "Turn left")

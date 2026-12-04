@@ -150,16 +150,40 @@ final class ValhallaRoutingProvider: RoutingProvider {
             let stepGeometry: [GeoPoint] = startIdx < endIdx
                 ? Array(points[startIdx...endIdx])
                 : [points[startIdx]]
+            let context = RoadReferenceParser.Context(
+                maneuverType: maneuver.type,
+                isHighway: maneuver.highway == true,
+                instruction: maneuver.instruction
+            )
+            let currentRoad = RoadReferenceParser.splitStreetNames(
+                maneuver.streetNames ?? [], context: context
+            )
+            let approachRoad = RoadReferenceParser.splitStreetNames(
+                maneuver.beginStreetNames ?? [], context: context
+            )
             let signpost = maneuver.sign.map { sign in
-                RouteSignpost(
-                    exitNumber: sign.exitNumberElements?.first?.text,
-                    branchNames: sign.exitBranchElements?.map(\.text) ?? [],
-                    towardNames: sign.exitTowardElements?.map(\.text) ?? [],
-                    roadNumbers: sign.exitNameElements?.map(\.text) ?? []
+                let exitNumbers = (sign.exitNumberElements ?? [])
+                    .map(\.text)
+                    .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                let branchTexts = (sign.exitBranchElements ?? [])
+                    .map(\.text)
+                    .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                let branchReferences = branchTexts.compactMap { text in
+                    RoadReferenceParser.parse(text, context: context)
+                }
+                let branchNames = branchTexts.filter { text in
+                    !branchReferences.contains { RoadLabel.areEquivalent($0.raw, text) }
+                }
+                return RouteSignpost(
+                    exitNumber: exitNumbers.first,
+                    branchNames: branchNames,
+                    towardNames: (sign.exitTowardElements ?? []).map(\.text),
+                    roadNumbers: branchReferences.map(\.display),
+                    interchangeNames: (sign.exitNameElements ?? []).map(\.text),
+                    exitNumbers: exitNumbers,
+                    roadReferences: branchReferences
                 )
             }
-            let roadName = maneuver.streetNames?.first ?? maneuver.beginStreetNames?.first
-            let roadRef = signpost?.roadNumbers.first
             return RouteManeuver(
                 instruction: maneuver.instruction,
                 notice: nil,
@@ -171,14 +195,31 @@ final class ValhallaRoutingProvider: RoutingProvider {
                 maneuverPoint: points[startIdx],
                 shapeIndex: startIdx,
                 exitNumber: maneuver.roundaboutExitCount,
-                roadName: roadName,
-                roadRef: roadRef,
+                roadName: currentRoad.names.first,
+                roadRef: currentRoad.references.first?.display,
                 signpost: signpost,
-                duration: maneuver.time
+                duration: maneuver.time,
+                roadAliases: currentRoad.aliases,
+                roadReferences: currentRoad.references,
+                beginRoadName: approachRoad.names.first,
+                beginRoadRef: approachRoad.references.first?.display,
+                beginRoadReference: approachRoad.references.first,
+                isHighway: maneuver.highway,
+                isToll: maneuver.toll
             )
         }
 
-        let summaryName = leg.maneuvers.compactMap { $0.streetNames?.first }.first(where: { !$0.isEmpty }) ?? ""
+        let summaryName = leg.maneuvers.compactMap { maneuver -> String? in
+            let split = RoadReferenceParser.splitStreetNames(
+                maneuver.streetNames ?? [],
+                context: RoadReferenceParser.Context(
+                    maneuverType: maneuver.type,
+                    isHighway: maneuver.highway == true,
+                    instruction: maneuver.instruction
+                )
+            )
+            return split.names.first ?? split.references.first?.display
+        }.first(where: { !$0.isEmpty }) ?? ""
         return LegOption(
             name: summaryName,
             distance: max(0, trip.summary.length * 1_000),
@@ -219,7 +260,8 @@ final class ValhallaRoutingProvider: RoutingProvider {
         case 26: return .roundaboutEnter
         case 27: return .roundaboutExit
         case 28, 29: return .ferry
-        default: return .straight
+        case 37, 38: return .merge
+        default: return .unknown
         }
     }
 }
@@ -266,10 +308,12 @@ private struct ValhallaManeuver: Decodable {
     let beginShapeIndex: Int
     let endShapeIndex: Int
     let roundaboutExitCount: Int?
+    let highway: Bool?
+    let toll: Bool?
     let sign: ValhallaSign?
 
     private enum CodingKeys: String, CodingKey {
-        case type, instruction, time, length, sign
+        case type, instruction, time, length, sign, highway, toll
         case streetNames = "street_names"
         case beginStreetNames = "begin_street_names"
         case beginShapeIndex = "begin_shape_index"
@@ -279,7 +323,15 @@ private struct ValhallaManeuver: Decodable {
 }
 
 private struct ValhallaSign: Decodable {
-    struct Element: Decodable { let text: String }
+    struct Element: Decodable {
+        let text: String
+        let consecutiveCount: Int?
+
+        private enum CodingKeys: String, CodingKey {
+            case text
+            case consecutiveCount = "consecutive_count"
+        }
+    }
     let exitNumberElements: [Element]?
     let exitBranchElements: [Element]?
     let exitTowardElements: [Element]?

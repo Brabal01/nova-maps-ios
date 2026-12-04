@@ -253,13 +253,13 @@ struct NavigationScreen: View {
            let current = session.progress?.current,
            let dist = session.progress?.maneuverDistance,
            dist >= 30 && dist <= 900,
-           let targetRoad = current.roadName, !targetRoad.isEmpty,
+           let targetRoad = current.primaryRoadLabel, !targetRoad.isEmpty,
            targetRoad != currentRoadTitle {
             content.markers.append(
                 RouteMapMarker(
                     point: current.location,
                     title: targetRoad,
-                    kind: .maneuverStreetLabel(name: targetRoad, roadRef: current.roadRef)
+                    kind: .maneuverStreetLabel(name: targetRoad, roadRef: current.secondaryRoadRef)
                 )
             )
         }

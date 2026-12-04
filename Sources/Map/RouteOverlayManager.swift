@@ -587,7 +587,8 @@ final class RouteOverlayManager {
                 ?? StreetLabelAnnotationView(annotation: annotation, reuseIdentifier: reuse)
             labelView.annotation = annotation
             labelView.configure(name: name, roadRef: roadRef)
-            labelView.accessibilityLabel = roadRef.map { "\($0), \(name)" } ?? name
+            labelView.accessibilityLabel = RoadLabel.secondaryRef(name: name, ref: roadRef)
+                .map { "\($0), \(name)" } ?? name
             labelView.accessibilityIdentifier = "maneuverStreetMapLabel"
             return labelView
         }
@@ -946,8 +947,8 @@ final class StreetLabelAnnotationView: MKAnnotationView {
 
     func configure(name: String, roadRef: String?) {
         nameLabel.text = name
-        if let roadRef, !roadRef.isEmpty {
-            refBadge.text = " \(roadRef) "
+        if let badge = RoadLabel.secondaryRef(name: name, ref: roadRef) {
+            refBadge.text = " \(badge) "
             refBadge.isHidden = false
         } else {
             refBadge.isHidden = true

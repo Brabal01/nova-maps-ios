@@ -53,7 +53,14 @@ enum RouteValidator {
                     roadName: step.roadName,
                     roadRef: step.roadRef,
                     signpost: step.signpost,
-                    duration: step.duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+                    duration: step.duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil },
+                    roadAliases: step.roadAliases,
+                    roadReferences: step.roadReferences,
+                    beginRoadName: step.beginRoadName,
+                    beginRoadRef: step.beginRoadRef,
+                    beginRoadReference: step.beginRoadReference,
+                    isHighway: step.isHighway,
+                    isToll: step.isToll
                 )
             }
             return copy
