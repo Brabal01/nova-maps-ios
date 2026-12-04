@@ -26,6 +26,13 @@ struct TransitLayerStatusPill: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .novaGlassPill()
+            .overlay(alignment: .bottomTrailing) {
+                Text("Transitous")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.trailing, 5)
+                    .padding(.bottom, 1)
+            }
             .accessibilityIdentifier("transitLayerStatus")
     }
 }

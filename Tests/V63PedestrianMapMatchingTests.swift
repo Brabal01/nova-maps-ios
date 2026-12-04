@@ -141,7 +141,7 @@ final class V63PedestrianMapMatchingTests: XCTestCase {
         let session = NavigationSession()
         let navRoute = NavigationRoute(alternative: route, waypoints: [.coordinate(start)] + targets,
                                        mode: .walking, preferences: RoutePreferences(),
-                                       calculatedAt: Date(), schedule: RouteSchedule())
+                                       calculatedAt: Date(), schedule: .now)
         session.beginSimulation(navRoute)
         let t0 = Date()
 

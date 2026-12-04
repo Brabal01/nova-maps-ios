@@ -49,6 +49,9 @@ struct RadarLayerStatusPill: View {
                         .padding(.vertical, 1)
                         .background(.white.opacity(0.22), in: Capsule())
                 }
+                Text("© OSM")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
