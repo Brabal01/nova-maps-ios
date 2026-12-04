@@ -2,6 +2,7 @@ import Contacts
 import MapKit
 
 extension RouteWaypoint {
+    @MainActor
     init(selection: MapSelection) {
         let reference: RouteReference?
         switch selection.reference {
@@ -15,6 +16,7 @@ extension RouteWaypoint {
                   verifiedOpeningHours: VerifiedPlaceHoursStore.hours(for: selection))
     }
 
+    @MainActor
     init(place: PlaceResult, customName: String? = nil) {
         self.init(reference: place.item.identifier.map { .applePlace($0.rawValue) },
                   point: place.point, title: place.title, customName: customName,

@@ -400,7 +400,8 @@ final class RoutePlanningSession {
     func requestOptimization() {
         guard canOptimize, let currentPlan = planSnapshot else { return }
         guard let startPoint = draft.start?.point, let destinationPoint = draft.destination?.point,
-              startPoint.isFinite, destinationPoint.isFinite else {
+              startPoint.latitude.isFinite, startPoint.longitude.isFinite,
+              destinationPoint.latitude.isFinite, destinationPoint.longitude.isFinite else {
             optimizationState = .failed(.missingLocation)
             return
         }
