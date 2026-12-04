@@ -192,7 +192,9 @@ enum RoadObjectsEngine {
             let appliesToAll = tags["stop"] == "all" || tags["give_way"] == "all"
             let sharedJunction = graph.edges(at: nodeID).contains { $0.wayID != way.id }
             let stopDirection = tags["stop:direction"] ?? tags["direction"]
-            guard (appliesToAll || !sharedJunction), matchesDirection(stopDirection, travel: direction),
+            let explicitDirection = stopDirection != nil
+            guard (appliesToAll || explicitDirection || !sharedJunction),
+                  matchesDirection(stopDirection, travel: direction),
                   stopDirection == nil || ["forward", "backward", "both", "all"].contains(stopDirection?.lowercased() ?? "") else {
                 return nil
             }
