@@ -167,3 +167,209 @@ Olomouc -> Brno.
   presented as a route-specific requirement; a missing entry is unknown, not toll-free.
 - Added `V66RoadIntelligenceTests`. Build 34 compile/package is pending.
 - **Next step:** run the final documentation update, commit, push checkpoint 2 and record build 34.
+
+## 10. Search entry-point comparison
+
+| Aspect | Upper category strip | Main search panel | Result |
+| --- | --- | --- | --- |
+| Visible while focused | No | Yes | The old asymmetry that exposed the race |
+| Action | `searchCategory(.upperCategoryStrip)` | `searchCategory(.mainSearchPanel)` | Same committed action |
+| Display text | Engine-owned `submitCategory` | Engine-owned `submitCategory` | No TextField callback |
+| Autocomplete | Cancelled on submit | Cancelled on submit | No 260 ms replacement |
+| Intent | `.localCategory` | `.localCategory` | Same parser |
+| Region | `SearchViewport.nearby` around the manual map context | Same | Same provider request |
+| Local eligibility | Adaptive radius | Adaptive radius | Same list/markers/camera |
+| Markers | Automatic compact summary | Automatic compact summary | Same presentation |
+
+The deterministic Olomouc category fixture (local Olomouc restaurant, Brno restaurant,
+Boskovice restaurant) keeps only the Olomouc place in the committed batch, reports two rejected
+distant results, and creates one local camera target. The explicit `Restaurace Brno` text query
+keeps Brno because its intent is `.categoryInCity`, not `.localCategory`.
+
+## 11. Valhalla field mapping
+
+| Provider field | Canonical field | Rule |
+| --- | --- | --- |
+| `street_names` | `roadName` + `roadRef` + `roadAliases` + `roadReferences` | Human names first; recognized references separated; ambiguous numeric aliases are not shown |
+| `begin_street_names` | `beginRoadName` + `beginRoadRef` + `beginRoadReference` | Approach/transition road, never the current road |
+| `exit_number_elements` | `signpost.exitNumber` / `exitNumbers` | Real interchange exit identifier; never a road reference or roundabout ordinal |
+| `exit_branch_elements` | `signpost.branchNames` + verified `roadNumbers` | Recognized route references become typed references; other text stays a branch name |
+| `exit_toward_elements` | `signpost.towardNames` | Destination/control-city information |
+| `exit_name_elements` | `signpost.interchangeNames` | Interchange identifier only; never a road reference |
+| `roundabout_exit_count` | `RouteManeuver.exitNumber` → roundabout details | Spoke ordinal for the roundabout maneuver |
+| `highway` / `toll` | `RouteManeuver.isHighway` / `isToll` | Optional provider facts; absent remains nil |
+| `type` | `StructuredManeuverKind` | Unknown/transit/elevator/step types remain `.unknown` |
+| `lanes` | Not mapped | No live response contained lanes even with `turn_lanes: true` |
+
+Verified formats include `D1`, `D35`, `D46`, `I/35`, `I/55`, `II/448`, `III/5704`, `E442`,
+`E462`, `A7`, `B2`, `M25`, `N7`, `I-95` and `US-101`. Bare numeric values require motorway,
+ramp/exit, companion-reference or continuation-with-instruction evidence; otherwise they are
+omitted. `Brno-západ`, `Brno-východ`, five-digit numbers and `8A` on an ordinary turn are not
+promoted.
+
+## 12. Global Road Intelligence 2.0 coverage
+
+- **Typed attributes:** road class, surface, access, toll, advisory limit, layer, lanes,
+  bridge/tunnel, destination, oneway, height, width, weight and length.
+- **Canonical signs:** typed restrictions plus direction-verified STOP, give-way and railway
+  crossing objects. No sign is generated from geometry or a speed guess.
+- **Matching:** unchanged independent GPS fix → Overpass tile → `RoadGraph` →
+  `RoadNetworkMatcher` → current-way match. Road attributes use the matched way and direction.
+- **Networking:** no new provider or per-sign request. Attributes and signs come from the existing
+  road tile; the only query addition is `highway=give_way` on nodes already returned for the tile.
+- **Presentation:** critical restrictions and unpaved surfaces appear only when enabled; full
+  attributes and counts appear in diagnostics. The HUD is not flooded with every mapped value.
+
+## 13. Speed limits and upcoming limits
+
+- Existing direction-aware `maxspeed` / `maxspeed:forward` / `maxspeed:backward` resolution is
+  preserved. `maxspeed:conditional` and directional conditional rules are evaluated only when the
+  time-zone and condition can be resolved; otherwise the limit is withheld.
+- `maxspeed:advisory` is exposed separately as an advisory attribute and never replaces the legal
+  posted limit.
+- Unknown `maxspeed:*` categories and unsupported conditional forms do not produce a numeric
+  limit. A stale limit is cleared when the road match is invalidated.
+- Upcoming limits now use the independent OSM forward corridor during guided navigation and Free
+  Drive. The corridor must be unambiguous, on the same road identity, within 250 m, and at least
+  15 m ahead. Side roads, junctions, conditional changes and opposite carriageways are excluded.
+
+## 14. Road signs, restrictions and road objects
+
+- Height, width, weight, length and access restrictions are typed; conditional or implausible
+  values are omitted. A missing value is unknown, not unrestricted.
+- STOP, give-way, traffic-signal and railway-crossing objects remain strictly current-way,
+  direction-verified and deduplicated. They represent mapped infrastructure only.
+- No live traffic-light state, railway gate state or enforcement state is fabricated.
+- The canonical `RoadSign` model is ready for additional mapped categories without creating a
+  second alert engine.
+
+## 15. Toll and vignette information
+
+Verified official-source entries exist for Czechia, Slovakia, Austria, Germany, Poland and
+Hungary. Each entry states the requirement type, vehicle category, summary, official link and
+last-verification date (`2026-12-04`). No prices are stored and no reseller links are included.
+
+The app distinguishes:
+- Country-level requirement information (catalog).
+- A provider-confirmed route toll fact (`RouteFact.present`).
+- An OSM current-road `toll=yes` attribute (may be unknown or conditional).
+- Unknown fee status (no claim).
+
+A toll route crossing a catalog country shows a link-oriented hint naming the country; it never
+promises that the route requires a vignette. A country without an entry is unknown, not toll-free.
+
+## 16. Radar, road objects and traffic regression protection
+
+- No radar, average-speed, warning-distance, alert-store or native route-rendering logic was
+  intentionally changed in V6.6. The existing V6.5 unit suites remain in the target.
+- Give-way support extends the same `RoadObjectsEngine` path; it does not add a new alert engine
+  or a new network request.
+- Native `MKPolylineRenderer` remains the only driving overlay renderer. Traffic band ordering,
+  full-width rendering and traveled-prefix logic are untouched.
+- `V66RoadIntelligenceTests` covers the new restriction/sign model. Runtime radar and navigation
+  behavior still requires the existing Full Verification suites and a device pass.
+
+## 17. Executed and unexecuted verification
+
+**Executed on this Windows host:**
+- `git diff --check` (clean).
+- Fast IPA build 33 compile/package: **succeeded**.
+- Live Valhalla response inspection against `valhalla1.openstreetmap.de`.
+- Live Photon category-filter inspection against `photon.komoot.io`.
+- Official-source link review for CZ/SK/AT/DE/PL/HU fee information.
+
+**Not executed on this host:**
+- `V66SearchRecoveryTests`, `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`,
+  `V66CategorySearchUITests`.
+- All existing V6.5/V6.4.2 unit and UI suites.
+- Release smoke tests.
+- Any physical iPhone 14 journey.
+
+Fast IPA compiles and packages only. Compilation is not runtime acceptance.
+
+## 18. Performance findings
+
+- No new per-sign, per-camera or per-GPS request was introduced. Road attributes and signs use the
+  already loaded Overpass tile.
+- The parser is a single pass over the matched way's tags. The fee catalog is a small in-memory
+  static table with no network call.
+- The search local filter is a linear distance check over the provider batch, before the existing
+  partition. The category request replaces the previous keyword/OSM-tag request; no additional
+  Photon request is made when Apple returns six or more local results.
+- No device thermal, battery or frame-time measurement was possible on this host. Those remain
+  part of the physical checklist.
+
+## 19. Regional traffic and incident availability
+
+- Apple surrounding-road traffic remains available through MapKit.
+- The German Autobahn provider and optional TomTom integration are preserved.
+- OSM Road Intelligence remains the independent current-road source.
+- Czech NDIC/ŘSD live incidents remain blocked by the operator agreement; no new feed was added.
+- Waze and Google Places remain deferred. Mobile enforcement has no authorised live provider.
+- No unauthorized endpoint was integrated.
+
+## 20. Remaining limitations
+
+- The two P0 fixes are compile-verified but not device-confirmed.
+- Local eligibility can require the explicit wider-area action in sparse regions.
+- Photon category coverage is instance-dependent; Apple remains primary.
+- Valhalla schema and optional fields vary by deployment; ambiguous numeric references are
+  omitted and lane guidance is unavailable on the tested endpoint.
+- OSM restriction coverage and tagging quality vary by region; conditional restrictions are
+  withheld when the condition cannot be resolved.
+- The fee catalog is country-level and limited to six countries; it is not a route-specific legal
+  guarantee and contains no prices.
+- No new regional traffic provider was added.
+
+## 21. Physical iPhone 14 acceptance checklist
+
+1. Install build 33 (recovery) and build 34 (final) from the Fast IPA artifacts.
+2. Center the map on Olomouc. Tap **Restaurants** in the upper strip. Confirm local category
+   results, category markers, visible names and a compact summary; no distant Brno/Boskovice
+   suggestions.
+3. Tap **Restaurants** in the main search panel while the field is focused. Confirm the keyboard
+   closes and the same committed batch appears. Wait at least two seconds; the results must not be
+   replaced by magnifier suggestions.
+4. Repeat for **Pharmacies**. Confirm the same behavior from both entry points.
+5. Type a category word (for example `Restaurace`), submit it, and confirm the same local category
+   pipeline. Then test `Restaurace Brno` and confirm Brno results remain.
+6. Pan the map to another city and repeat a category search; confirm the manual map context wins.
+7. Move the map after a local search and use **Search wider area**; confirm the scope expands and
+   distant results are not silently mixed into the original local batch.
+8. Plan a Valhalla route through Olomouc/Prague/Brno. Confirm the HUD shows a human street name
+   with a separate verified road-reference badge, not `Brno-západ`/`Brno-východ` as a road number.
+9. Confirm motorway exit numbers appear only as exit identifiers and roundabout ordinals remain
+   correct. Confirm the Valhalla provider preference survives an app restart.
+10. Enable Road Intelligence. Confirm the posted limit, upcoming limit, structures, toll status,
+    critical restriction and unpaved-surface state behave honestly when the data is present or
+    absent.
+11. Confirm traffic signals, STOP/give-way signs and railway crossings appear only on the current
+    road and in the correct direction; no live state is implied.
+12. Confirm fixed, red-light and average-speed warnings still work in guided navigation and Free
+    Drive, with no duplicate cards.
+13. Confirm the native blue route, casing, orange/red/dark-red traffic bands and gray traveled
+    prefix render correctly; no custom renderer is present.
+14. Open **Settings → Navigation → Road intelligence → Tolls and vignettes**. Confirm the six
+    country entries, official links and last-verification dates; no prices are shown.
+15. End navigation, open a place detail, and confirm search results/selection survive the detail
+    flow.
+
+## 22. Recommended next milestone
+
+**V6.7 Advanced Lane Guidance**, focusing on:
+- Authorized lane-level topology for Valhalla where a deployment actually returns verified lanes.
+- Gantry/exit signboard composition from typed signpost elements.
+- Turbo-roundabout lane transitions without deriving lanes from geometry.
+- A lane-source capability matrix that distinguishes verified, inferred and unavailable data.
+
+## 23. Final release checklist
+
+- [x] Approved decisions recorded.
+- [x] Checkpoint 1 search and Valhalla implementation.
+- [x] Checkpoint 1 Fast IPA build 33 compiled/packaged.
+- [x] Checkpoint 2 road-intelligence implementation.
+- [ ] Checkpoint 2 Fast IPA build 34 compiled/packaged.
+- [ ] Targeted Full Verification executed.
+- [ ] Physical iPhone 14 checklist executed.
+- [ ] Final documentation links and artifact recorded.
+

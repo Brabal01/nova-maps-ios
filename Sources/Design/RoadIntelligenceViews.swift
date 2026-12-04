@@ -89,7 +89,7 @@ struct RoadContextView: View {
                     .accessibilityIdentifier("roadRestriction")
                 }
                 if options.showRestrictions, info.attributes.surface?.isUnpaved == true {
-                    Label("Unpaved road", systemImage: "road.lanes.curved.left")
+                    Label("Unpaved road", systemImage: "road.lanes")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.orange)
                         .accessibilityIdentifier("roadSurface")
