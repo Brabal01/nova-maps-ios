@@ -865,5 +865,9 @@
 "Caution, average speed section." = "Pozor, úsekové měření.";
 "Caution, reported mobile enforcement." = "Pozor, hlášené mobilní měření.";
 "Caution, speed and red-light camera." = "Pozor, kombinovaná kamera.";
+"Mapped speed and red-light camera" = "Mapovaná kombinovaná kamera";
+"Fixed speed camera" = "Stacionární radar";
+"Red-light camera" = "Kamera na červenou";
+"Speed and red-light camera" = "Kombinovaná kamera";
 "Verified entry" = "Ověřený vjezd";
 "Adaptive uses about 10 seconds of travel, clamped to 150–600 m, then applies the selected lead. Average-section entry is warned slightly earlier. The final bound is 700 m." = "Adaptivní režim používá přibližně 10 sekund jízdy, omezených na 150–600 m, a poté použije zvolenou délku. Vjezd do úsekového měření je hlášen o něco dříve. Konečný limit je 700 m.";

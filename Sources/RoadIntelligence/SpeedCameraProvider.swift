@@ -62,6 +62,16 @@ struct SpeedCameraEncounter: Equatable, Sendable {
             }
         }
 
+        var shortTitle: String {
+            switch self {
+            case .fixedSpeed: String(localized: "Fixed speed camera")
+            case .redLight: String(localized: "Red-light camera")
+            case .averageSpeed: String(localized: "Average speed section")
+            case .mobileEnforcement: String(localized: "Reported mobile enforcement")
+            case .combinedSpeedAndRedLight: String(localized: "Speed and red-light camera")
+            }
+        }
+
         var spokenTitle: String {
             switch self {
             case .fixedSpeed: String(localized: "Caution, fixed speed camera.")
@@ -103,7 +113,7 @@ struct SpeedEnforcementMarker: Equatable, Sendable {
         case .sectionEnd:
             return String(localized: "Average speed section end")
         case .device:
-            return kind.title
+            return kind.shortTitle
         }
     }
 }
@@ -293,7 +303,7 @@ struct SpeedCameraProvider {
         for device in devices {
             guard let offset = sectionOffset(ofNode: device.ref, segments: segments,
                                              graph: graph, wayOffsets: wayOffsets) else { continue }
-            if deviceOffset == nil || offset > (deviceOffset ?? -.infinity) {
+            if deviceOffset == nil || offset > (deviceOffset ?? -Double.infinity) {
                 deviceOffset = offset
                 devicePoint = graph.nodes[device.ref].flatMap { node in
                     guard let latitude = node.lat, let longitude = node.lon else { return nil }

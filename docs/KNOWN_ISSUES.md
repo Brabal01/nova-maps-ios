@@ -1,5 +1,27 @@
 # Known issues & verified limitations
 
+## V6.5 (`1.7.0` build `29`/`31`)
+
+- **Waze is unavailable.** No authorised keyless read source exists. Vela's PR #861 is closed and
+  non-functional; Kite's GeoRSS/RT path uses account registration and device impersonation and was
+  not copied. No Waze toggle, marker, voice prompt or fixture is presented as live data.
+- **Mobile enforcement is unavailable.** The category, provider seam and disabled settings row are
+  present, but no live source is approved. No fake markers or generic-police-to-camera mapping.
+- **Czech live incidents are unavailable.** The ŘSD/NDIC live flow requires an operator agreement;
+  no authorised keyless feed was added.
+- **Average-speed sections depend on complete OSM enforcement relations.** Relations whose anchors
+  are ways, whose section members are incomplete, or whose directed path cannot be resolved inside
+  the loaded tile are rejected rather than guessed. A section spanning beyond the tile may not be
+  measurable.
+- **Partial measurement is not a full-section average.** If the entry was not observed, the card
+  labels the reading partial and uses only observed distance/time. A gap over 12 s removes the
+  measured average until a new observed segment starts.
+- **Camera warning policy is not a legal guarantee.** The CZ/PL allowlist is the initial operating
+  policy, not a current legal assessment for every device type. No new country was enabled.
+- **No local Xcode.** Builds 29 and 31 compiled and packaged; build 32 is the final artifact.
+  Automated XCTest and UI journeys require manual `Full Verification`. Physical iPhone 14 evidence
+  is pending.
+
 ## V6.4.2 (`1.6.2` build `28`)
 
 - **Apple roundabout exit numbers remain text-only.** Public MapKit supplies no structured exit field, and the documented Apple/OSM boundary prevents associating Apple route geometry with independent topology. An instruction without an ordinal intentionally stays blank. Valhalla/OSRM can use structured counts and verified topology; the settings screen explains the difference.

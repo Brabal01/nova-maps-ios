@@ -140,6 +140,39 @@ Defects/gaps found before implementation:
 - Authorised providers only; Waze remains unavailable and honestly reported.
 - Performance, walking/cycling regression protection, background recovery, final IPA.
 
+## 4a. Physical iPhone 14 acceptance checklist
+
+1. Install the final `NovaMaps-v1.7.0-SideStore.ipa` via SideStore or LiveContainer and confirm
+   version `1.7.0` with the expected build number.
+2. Drive a normal urban route: confirm the marker follows the road, the camera keeps the vehicle in
+   the lower unobstructed area, and the instruction/radar cards do not cover each other.
+3. Approach a junction with a genuine missed turn: confirm the deviation is detected promptly,
+   the old route remains visible during recalculation, and the replacement installs atomically.
+   Check Settings -> Navigation diagnostics -> Rerouting for latency, stale and failure counts.
+4. Drive under a short tunnel or GPS shadow: confirm the marker continues briefly, the HUD shows
+   degraded/estimated status, confirmed progress does not jump, and recovery is smooth.
+5. Approach a known fixed speed camera in guided navigation and in Free Drive: confirm the card,
+   marker, optional sound and Czech speech. Repeat on the opposite carriageway and confirm no
+   warning.
+6. Approach a red-light camera: confirm the distinct icon and card.
+7. Drive a verified multi-way average-speed section: confirm the section HUD, limit, current speed,
+   observed average, remaining distance and progress bar. Confirm the measurement does not reset
+   when the OSM way changes. Start a second run inside the section and confirm the partial label.
+8. Stop inside a section and confirm the average does not advance; simulate a GPS gap and confirm
+   the average becomes unavailable/partial rather than fabricated.
+9. Check Czech voice: “Za 500 metrů odbočte doprava”, “Pozor, stacionární radar”,
+   “Vjíždíte do úsekového měření”, “Úsekové měření skončilo”. Verify priority against a simultaneous
+   maneuver instruction, Bluetooth, a phone call and music ducking.
+10. Confirm a disabled camera category hides its markers and warnings, and an unsupported country
+    disables enforcement warnings while keeping the ordinary speed limit.
+11. Regression: search `Šantovka`, open a result, start Directions, close the planner, confirm the
+    search batch/viewport returns. Confirm route rendering remains native blue with orange/red/dark
+    red bands and a gray traveled prefix.
+12. Test light/dark, standard/satellite/hybrid, 2D/3D, rotation, North Up/Heading Up/Course Up,
+    Dynamic Type, Reduce Motion and VoiceOver.
+13. Record actual device evidence separately from engineering estimates. Do not treat a successful
+    compile or IPA package as runtime acceptance.
+
 ## 5. Test strategy
 
 Executed locally: none (Windows host, no Xcode). The authoritative compile and XCTest signal is
@@ -177,7 +210,7 @@ Unexecuted until `Full Verification`:
   **succeeded** at `c675ebd` (4m 0s). Compile/package only; tests `NOT RUN`.
 - **Next step:** Checkpoints 2-3, build 31.
 
-### Checkpoint 2-3 - pending commit (build 31)
+### Checkpoint 2-3 - `167d5a3` (build 31, verified compile)
 
 - **Completed:** heading wraparound, Czech clause grammar and camera speech; graph-wide multi-way
   enforcement model; relation-id section tracking; guided warning guard removal; adaptive warning
@@ -190,5 +223,15 @@ Unexecuted until `Full Verification`:
   `Sources/Design/NavigationScreen.swift`, `Sources/Design/NavigationDiagnosticsView.swift`,
   `Sources/Map/RouteOverlayManager.swift`, `Tests/SpeedCameraTests.swift`,
   `Tests/V65NavigationAccuracyTests.swift`, localization files.
+- **Fast IPA:** [run 47236128279](https://github.com/Brabal01/nova-maps-ios/actions/runs/47236128279)
+  **succeeded** at `167d5a3` (4m 0s). Compile/package only; tests `NOT RUN`.
+- **Next step:** final build 32 and handoff.
+
+### Final build 32 - pending commit
+
+- **Completed:** canonical `RoadAlertStore` integration with the OSM enforcement index;
+  source-aware dedup/expiry diagnostics; short category titles; preference-filtered markers; final
+  documentation and physical checklist.
 - **Tests executed:** none locally. Fast IPA compiles the app target only.
-- **Next step:** commit, push, verify Fast IPA build 31.
+- **Next step:** commit, push, verify final Fast IPA build 32; provide exact Full Verification
+  inputs and the iPhone 14 checklist.

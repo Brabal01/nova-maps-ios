@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0 build 32 - V6.5 Final: Road Alerts, Radar Polish & Handoff
+
+- **Canonical alert store:** the OSM enforcement index now feeds the provider-independent `RoadAlertStore`, which deduplicates by source/id, merges across providers only with an authorised canonical id, expires stale entries, and reports canonical/expired/duplicate counts in diagnostics. No synthetic Waze, mobile or Czech live data is added.
+- **Radar polish:** short category titles (“Stacionární radar”, “Kamera na červenou”, “Úsekové měření”, “Kombinovaná kamera”), natural Czech camera speech, and marker visibility filtered by the user's per-category preferences.
+- **Documentation:** final architecture, radar, Waze, licensing, roadmap, status, known-issues and iPhone 14 acceptance documents updated. Build 31 Fast IPA [47236128279](https://github.com/Brabal01/nova-maps-ios/actions/runs/47236128279) succeeded at `167d5a3`.
+- **Verification:** final Fast IPA build 32 compiles/packages only. Automated tests and physical acceptance remain `NOT RUN`.
+- See [V6.5 tracking](docs/V6_5_NAVIGATION_ENGINE_2_0.md), [radar](docs/RADAR_INTELLIGENCE_2_0.md), [Waze audit](docs/WAZE_INTEGRATION.md).
+
 ## 1.7.0 build 31 - V6.5 Checkpoints 2-3: Guidance, Radar Intelligence & Multi-Way Sections
 
 - **Guided radar warnings:** the over-broad `guard !guided` was removed. GPS-derived current-road fixed, red-light and verified average-speed warnings now work in Apple, OSRM and Valhalla guidance and Free Drive. Apple route geometry, steps and identifiers never enter OSM matching or requests.
@@ -11,7 +19,7 @@
 - **Heading and voice:** added 359°→1° short-arc coverage. Camera warning speech no longer uses a generic mapped-camera label.
 - **Road alert architecture:** added `RoadAlert`, `RoadAlertProvider`, `RoadAlertBounds`, `RoadAlertError`, a bounded source-aware `RoadAlertStore` and an OSM enforcement adapter. Waze remains unavailable with an honest reason; mobile enforcement has no live provider.
 - **Tests:** `SpeedCameraTests` covers adaptive distance, multi-way identity/offset, way-transition continuity, partial start, reversal, long gap, alert dedup/expiry and the OSM adapter. `V65NavigationAccuracyTests` adds heading wraparound.
-- **Verification:** build 29 Fast IPA succeeded at `c675ebd` ([run 47234112386](https://github.com/Brabal01/nova-maps-ios/actions/runs/47234112386)). Build 31 compiles/packages only; automated tests require manual Full Verification.
+- **Verification:** build 29 Fast IPA succeeded at `c675ebd` ([run 47234112386](https://github.com/Brabal01/nova-maps-ios/actions/runs/47234112386)); build 31 succeeded at `167d5a3` ([run 47236128279](https://github.com/Brabal01/nova-maps-ios/actions/runs/47236128279)). Automated tests require manual Full Verification.
 
 ## 1.7.0 build 29 - V6.5 Checkpoint 1: Navigation Accuracy Foundation
 

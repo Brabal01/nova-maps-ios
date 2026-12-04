@@ -114,7 +114,7 @@ struct RoadAlertCard: View {
                 .frame(width: 36, height: 36)
                 .background((camera.kind == .redLight ? Color.red : Color.orange).opacity(0.14), in: Circle())
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: camera.kind.title)
+                Text(verbatim: camera.kind.shortTitle)
                     .font(.subheadline.weight(.bold))
                     .lineLimit(1)
                 HStack(spacing: 8) {

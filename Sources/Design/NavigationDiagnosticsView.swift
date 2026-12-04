@@ -171,6 +171,9 @@ struct NavigationDiagnosticsView: View {
                 LabeledContent("Fixed / red-light / average",
                                value: "\(enforcement.fixed) / \(enforcement.redLight) / \(enforcement.average)")
                 LabeledContent("Last camera approach", value: enforcement.lastCameraKind ?? "—")
+                LabeledContent("Canonical alert store", value: enforcement.alertStoreCount.formatted())
+                LabeledContent("Expired / duplicate alerts",
+                               value: "\(enforcement.expiredAlerts) / \(enforcement.duplicateAlerts)")
                 if let id = enforcement.activeAverageID {
                     LabeledContent("Active average section", value: String(id))
                     LabeledContent("Average measurement") {

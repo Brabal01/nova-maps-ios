@@ -77,6 +77,9 @@ final class NavigationRoadIntelligence {
         var activeAveragePartial = false
         var activeAverageConfidence = 0.0
         var lastCameraKind: String?
+        var alertStoreCount = 0
+        var expiredAlerts = 0
+        var duplicateAlerts = 0
     }
 
     private(set) var cameraCountry: String?
@@ -105,6 +108,9 @@ final class NavigationRoadIntelligence {
             result.activeAverageConfidence = average.confidence
         }
         result.lastCameraKind = details?.camera?.kind.rawValue
+        result.alertStoreCount = roadAlerts.alerts.count
+        result.expiredAlerts = roadAlerts.expiredCount
+        result.duplicateAlerts = roadAlerts.duplicateCount
         return result
     }
 
@@ -119,6 +125,7 @@ final class NavigationRoadIntelligence {
     @ObservationIgnored private let regions = RoadRegionIndex()
     @ObservationIgnored private var recentRegion: (GeoPoint, String?)?
     @ObservationIgnored private var enforcement: SpeedCameraProvider?
+    @ObservationIgnored private var roadAlerts = RoadAlertStore()
     @ObservationIgnored private var averageSpeed = AverageSpeedZoneTracker()
     @ObservationIgnored private var alertedCameras = [Int64: ContinuousClock.Instant]()
     @ObservationIgnored private var matcher = RoadNetworkMatcher()
@@ -157,7 +164,7 @@ final class NavigationRoadIntelligence {
         if cameraCountry != country {
             averageSpeed.clear()
             alertedCameras.removeAll()
-            if let graph { enforcement = SpeedCameraProvider(graph: graph) }
+            if let graph { installEnforcement(graph, now: now) }
         }
         cameraCountry = country
         let permitted = JurisdictionPolicy.permitsMappedEnforcement(in: country)
@@ -171,7 +178,7 @@ final class NavigationRoadIntelligence {
             graph = try? DebugRoadFixture.graph(tile: tile, now: now)
             if let graph {
                 objectDiagnostics.record(graph)
-                enforcement = SpeedCameraProvider(graph: graph)
+                installEnforcement(graph, now: now)
             }
         }
         #endif
@@ -202,7 +209,7 @@ final class NavigationRoadIntelligence {
         let enforcementEvent = cameraEvents(graph: graph, match: match, way: way, options: options,
                                             permitted: permitted, speed: reliableSpeed)
         let enforcementMarkers = permitted && options.showCameraMarkers
-            ? (enforcement?.markers(for: match) ?? [])
+            ? (enforcement?.markers(for: match).filter { options.cameraEnabled($0.kind) } ?? [])
             : []
         let locale = Bundle.main.preferredLocalizations.first ?? "en"
         let roadRef = way.tags["ref"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
@@ -282,6 +289,7 @@ final class NavigationRoadIntelligence {
     }
 
     func expire(now: Date) {
+        roadAlerts.expire(now: now)
         if let lastReliableFix, now.timeIntervalSince(lastReliableFix) > 4 {
             recordObjects(phase: .gpsRejected)
             invalidateFix()
@@ -327,6 +335,7 @@ final class NavigationRoadIntelligence {
         pendingTile = nil
         graph = nil
         enforcement = nil
+        roadAlerts = RoadAlertStore()
         averageSpeed.clear()
         alertedCameras.removeAll()
         recentRegion = nil
@@ -342,6 +351,13 @@ final class NavigationRoadIntelligence {
         tryAfter = .distantFuture
         await provider.clear()
         tryAfter = .distantPast
+    }
+
+    private func installEnforcement(_ graph: RoadGraph, now: Date) {
+        let index = SpeedCameraProvider(graph: graph)
+        enforcement = index
+        roadAlerts = RoadAlertStore()
+        roadAlerts.ingest(OSMEnforcementAlertAdapter.alerts(from: index), now: now)
     }
 
     private func invalidateDetails() {
@@ -441,7 +457,7 @@ final class NavigationRoadIntelligence {
                 self.lastLoadedTopology = tileGraph
                 self.objectDiagnostics.record(tileGraph)
                 self.recordObjects(phase: .roadUnmatched)
-                self.enforcement = SpeedCameraProvider(graph: tileGraph)
+                self.installEnforcement(tileGraph, now: Date())
                 self.averageSpeed.clear()
                 self.coverage = .available
                 self.request = nil

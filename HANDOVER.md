@@ -1,14 +1,15 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.5 (`1.7.0` build `31`) - Navigation Engine 2.0 & Radar Intelligence 2.0 (Checkpoints 1-3)
+## V6.5 (`1.7.0` build `32`) - Navigation Engine 2.0 & Radar Intelligence 2.0 (Final)
 
 - **Branch:** `feature/v6-5-navigation-radar-waze-intelligence`, branched from V6.4.2 at `0072e1b`. Tracking docs: [navigation](docs/V6_5_NAVIGATION_ENGINE_2_0.md), [radar](docs/RADAR_INTELLIGENCE_2_0.md), [Waze audit](docs/WAZE_INTEGRATION.md). Grill Me Round 1 is closed; do not re-open it without new evidence.
 - **Waze:** no authorised keyless source. Vela `main` has no Waze provider; PR #861 is closed and non-functional. Kite uses an undocumented GeoRSS/RT path with anonymous account registration and device impersonation; it was audited only, not copied. A plain probe returned HTTP 403. V6.5 ships no Waze data and reports the provider gap honestly. The provider-independent `RoadAlert`/`RoadAlertProvider`/`RoadAlertStore` seam is implemented.
 - **Checkpoint 1 (build 29, verified):** separate `NavigationGPSQuality`; implausible-jump protection; high-speed deviation confirmation; 5-second display-only dead reckoning; reroute pre-emption and latency/stale/cancel metrics; bounded stopped-vehicle venue arrival. Fast IPA [47234112386](https://github.com/Brabal01/nova-maps-ios/actions/runs/47234112386) **succeeded** at `c675ebd` (4m 0s).
-- **Checkpoint 2 (local, rides with 31):** heading wraparound coverage; Czech clause grammar; camera warning speech; canonical roundabout pipeline preserved; alternative checks no longer delay replacement.
-- **Checkpoint 3 (build 31):** guided camera guard removed; graph-wide multi-way average-section model; section tracking by relation id; way-transition continuity; partial/long-gap honesty; adaptive warning distance with fixed-mode migration; compact radar card and average HUD; native category markers; country policy explanations and diagnostics.
+- **Checkpoint 2 (rides with 31):** heading wraparound coverage; Czech clause grammar; camera warning speech; canonical roundabout pipeline preserved; alternative checks no longer delay replacement.
+- **Checkpoint 3 (build 31, verified):** guided camera guard removed; graph-wide multi-way average-section model; section tracking by relation id; way-transition continuity; partial/long-gap honesty; adaptive warning distance with fixed-mode migration; compact radar card and average HUD; native category markers; country policy explanations and diagnostics. Fast IPA [47236128279](https://github.com/Brabal01/nova-maps-ios/actions/runs/47236128279) **succeeded** at `167d5a3` (4m 0s).
+- **Final build 32:** canonical `RoadAlert` model and source-aware store integrated with the OSM enforcement index; short category titles and Czech speech; expanded diagnostics; final documentation and physical checklist.
 - **Verification:** no local Xcode on this Windows host. Fast IPA compiles/packages only. `V65NavigationAccuracyTests`, updated `SpeedCameraTests`, the existing suites and UI journeys require the manual `Full Verification` workflow.
-- **Next step:** verify Fast IPA build 31, then finish the final V6.5 provider/alert diagnostics, regression pass and build 32.
+- **Next step:** verify final Fast IPA build 32, then run the physical iPhone 14 checklist and manual targeted `Full Verification` (filters below).
 
 ## V6.4.2 (`1.6.2` build `28`) - Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
 

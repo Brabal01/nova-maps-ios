@@ -1,5 +1,26 @@
 # Data licensing
 
+## V6.5 radar, alerts and Waze boundary
+
+Review date **2026-12-04**.
+
+- OSM enforcement relations remain the only static radar source. The app builds multi-way sections
+  only from complete, direction-consistent relations in the GPS-selected tile. No OSM geometry is
+  associated with Apple route geometry, step text or identifiers. ODbL attribution remains visible.
+- Guided camera warnings use the GPS fix, the independently matched OSM way, travel direction and
+  section offset. This is the same independent OSM use already approved for Free Drive; it is not
+  an Apple-route-to-OSM association.
+- No Waze data is fetched. The public live-map GeoRSS endpoint is undocumented and returned 403;
+  Kite's account/device impersonation path and Vela's closed PR were audited only. A future Waze
+  for Cities partner feed requires an approved partner agreement, a partner-specific URL/token,
+  permitted display/caching terms, attribution and explicit opt-in. See
+  [WAZE_INTEGRATION.md](WAZE_INTEGRATION.md).
+- No mobile enforcement or Czech live incident feed is enabled. The canonical `RoadAlert` model is
+  provider-independent and keeps different providers separate unless an authorised canonical id is
+  supplied. No synthetic Waze or community data is produced.
+- OSM enforcement data does not certify that a device is active. The UI describes it as mapped
+  static data and never as an official live enforcement measurement.
+
 ## V6.4.2 place enrichment boundary
 
 - The global V6.1 enrichment hold is replaced by an explicit, default-off rule for **Photon results carrying a verified OSM object type and id** (`N`/`W`/`R` + numeric id). The Overpass request asks for that exact object only; no coordinates, route geometry, place name or nearby search is sent.

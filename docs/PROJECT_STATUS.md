@@ -1,5 +1,31 @@
 # Project status
 
+## V6.5 (`1.7.0` builds `29`/`31`/`32`) - Navigation Engine 2.0, Radar Intelligence 2.0 & Road Alerts
+
+- Branch `feature/v6-5-navigation-radar-waze-intelligence` from `0072e1b`. Tracking:
+  [navigation](V6_5_NAVIGATION_ENGINE_2_0.md), [radar](RADAR_INTELLIGENCE_2_0.md),
+  [Waze audit](WAZE_INTEGRATION.md).
+- **Checkpoint 1 (build 29, verified compile):** GPS quality separation, plausible-progress guard,
+  high-speed deviation confirmation, display-only dead reckoning, reroute pre-emption/latency,
+  venue arrival. Fast IPA
+  [47234112386](https://github.com/Brabal01/nova-maps-ios/actions/runs/47234112386) succeeded at
+  `c675ebd`.
+- **Checkpoint 2-3 (build 31, verified compile):** guided radar guard removed; graph-wide multi-way
+  average sections; relation-id tracking across OSM ways; partial/long-gap honesty; adaptive
+  warning distance with legacy fixed-mode migration; compact radar/average card; native category
+  markers; Czech warning speech; heading wraparound; country policy diagnostics. Fast IPA
+  [47236128279](https://github.com/Brabal01/nova-maps-ios/actions/runs/47236128279) succeeded at
+  `167d5a3`.
+- **Final build 32:** canonical `RoadAlert`/`RoadAlertProvider`/`RoadAlertStore` integrated with
+  the OSM enforcement index; source-aware dedup/expiry; short category titles; final docs and
+  iPhone 14 checklist.
+- **Provider limits:** Waze remains unavailable (no authorised keyless source; Vela PR #861 is
+  closed and non-functional; Kite's bypass was audited only). Mobile enforcement has no live
+  provider. Czech live incidents require an operator feed. OSM enforcement is static mapped data.
+- **Tests:** `V65NavigationAccuracyTests`, updated `SpeedCameraTests`. No local Xcode. Fast IPA
+  compiles/packages only; manual `Full Verification` is required.
+- **Physical iPhone 14:** pending build 31/32 installation and the V6.5 checklist.
+
 ## V6.4.2 (`1.6.2` build `28`) - Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
 
 - Branch `feature/v6-4-2-map-search-navigation-intelligence` from `3bd213d`. See [V6.4.2 tracking](V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md).

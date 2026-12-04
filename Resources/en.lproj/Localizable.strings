@@ -865,5 +865,9 @@
 "Caution, average speed section." = "Caution, average speed section.";
 "Caution, reported mobile enforcement." = "Caution, reported mobile enforcement.";
 "Caution, speed and red-light camera." = "Caution, speed and red-light camera.";
+"Mapped speed and red-light camera" = "Mapped speed and red-light camera";
+"Fixed speed camera" = "Fixed speed camera";
+"Red-light camera" = "Red-light camera";
+"Speed and red-light camera" = "Speed and red-light camera";
 "Verified entry" = "Verified entry";
 "Adaptive uses about 10 seconds of travel, clamped to 150–600 m, then applies the selected lead. Average-section entry is warned slightly earlier. The final bound is 700 m." = "Adaptive uses about 10 seconds of travel, clamped to 150–600 m, then applies the selected lead. Average-section entry is warned slightly earlier. The final bound is 700 m.";
