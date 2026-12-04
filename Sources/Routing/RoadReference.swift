@@ -33,12 +33,16 @@ enum RoadReferenceParser {
         let isContinuation: Bool
         let instruction: String
         let companionReference: Bool
+        /// Provider exit identifiers for this maneuver. A bare number equal to an exit identifier
+        /// must never be promoted to a road reference.
+        let exitNumbers: Set<String>
 
         init(
             maneuverType: Int,
             isHighway: Bool = false,
             instruction: String = "",
-            companionReference: Bool = false
+            companionReference: Bool = false,
+            exitNumbers: Set<String> = []
         ) {
             self.maneuverType = maneuverType
             self.isHighway = isHighway
@@ -46,6 +50,7 @@ enum RoadReferenceParser {
             self.isContinuation = [7, 8, 22].contains(maneuverType)
             self.instruction = instruction
             self.companionReference = companionReference
+            self.exitNumbers = exitNumbers
         }
     }
 
@@ -133,7 +138,8 @@ enum RoadReferenceParser {
                     maneuverType: context.maneuverType,
                     isHighway: context.isHighway,
                     instruction: context.instruction,
-                    companionReference: true
+                    companionReference: true,
+                    exitNumbers: context.exitNumbers
                 )
                 if let reference = parse(value, context: companion) {
                     references.append(reference)
@@ -157,11 +163,19 @@ enum RoadReferenceParser {
     }
 
     private static func isVerifiedBareNumeric(_ value: String, context: Context) -> Bool {
-        guard context.isHighway || context.isRampOrExit || context.companionReference else {
-            guard context.isContinuation else { return false }
-            return containsStandaloneToken(context.instruction, token: value)
-        }
-        return true
+        // Never turn a provider exit identifier into a road number.
+        guard !context.exitNumbers.contains(value) else { return false }
+        // A typed companion reference elsewhere in the same maneuver is enough to accept a bare
+        // numeric sibling (for example ["23", "E461"]).
+        if context.companionReference { return true }
+        // Outside a highway/ramp, a bare numeric is a reference only when the provider instruction
+        // actually contains it as a standalone token. This avoids house numbers and unrelated
+        // numeric aliases.
+        if containsStandaloneToken(context.instruction, token: value) { return true }
+        // On a highway or ramp a bare numeric can be a real national road reference even when the
+        // spoken instruction omits it. It is still rejected above when it equals an exit number.
+        // A continuation on an ordinary road requires the instruction token match above.
+        return context.isHighway || context.isRampOrExit
     }
 
     private static func containsStandaloneToken(_ text: String, token: String) -> Bool {
@@ -186,6 +200,11 @@ enum RoadReferenceParser {
     private static func isPlausibleName(_ text: String) -> Bool {
         guard text.rangeOfCharacter(from: .letters) != nil else { return false }
         guard text.count <= 90 else { return false }
+        // A single road-like token that was not recognized by the typed reference parser must not
+        // become the primary human-readable street name. Keep it as an alias instead.
+        if text.range(of: #"^[A-Za-z]{1,3}\s*-?\s*\d{1,4}[A-Za-z]?$"#, options: .regularExpression) != nil {
+            return false
+        }
         let words = text.split(whereSeparator: { $0.isWhitespace })
         guard !words.isEmpty, words.count <= 8 else { return false }
         // Never present an entire instruction sentence as a street name.
@@ -233,7 +252,10 @@ enum RoadLabel {
 
     static func secondaryRef(name: String?, ref: String?) -> String? {
         guard let reference = clean(ref) else { return nil }
-        if let name = clean(name), comparisonKey(name) == comparisonKey(reference) {
+        // Without a human name the primary label already uses the reference. Returning it here
+        // would print the same value twice (badge plus primary text).
+        guard let name = clean(name) else { return nil }
+        if comparisonKey(name) == comparisonKey(reference) {
             return nil
         }
         return reference

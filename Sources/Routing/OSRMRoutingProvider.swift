@@ -221,18 +221,30 @@ final class OSRMRoutingProvider: RoutingProvider {
 
     private static func parseLanes(from intersections: [OSRMIntersection]?, approachBearing: Double?) -> LaneGuidance? {
         guard let lanes = intersections?.first?.lanes, !lanes.isEmpty else { return nil }
-        let parsed: [LaneGuidance.Lane] = lanes.compactMap { lane in
-            let directions = lane.indications.compactMap(mapLaneDirection)
-            guard !directions.isEmpty else { return nil }
-            return LaneGuidance.Lane(allowed: directions, recommended: lane.valid)
+        let parsed: [LaneGuidance.Lane] = lanes.map { lane in
+            var directions = lane.indications.compactMap(mapLaneDirection)
+            if directions.isEmpty { directions = [.unknown] }
+            let recommended = lane.valid == true
+            let evidence = directions.map { direction in
+                LaneGuidance.DirectionEvidence(
+                    direction,
+                    direction == .unknown ? .unknown : (recommended ? .recommended : .compatible)
+                )
+            }
+            return LaneGuidance.Lane(
+                allowed: directions,
+                recommended: recommended,
+                evidenceByDirection: evidence
+            )
         }
-        guard !parsed.isEmpty, parsed.contains(where: \.recommended) else { return nil }
+        guard !parsed.isEmpty else { return nil }
         return LaneGuidance(
             lanesInTravelOrder: parsed,
             approachBearingDegrees: approachBearing,
             appliesBeforeMeters: 250,
             source: "OSRM",
-            confidence: 0.9
+            confidence: 0.9,
+            sourceKind: .osrm
         )
     }
 
@@ -241,12 +253,14 @@ final class OSRMRoutingProvider: RoutingProvider {
         case "left": return .left
         case "sharp left": return .sharpLeft
         case "slight left": return .slightLeft
-        case "straight", "none": return .straight
+        case "straight": return .straight
+        // `none` means no dedicated indication is mapped. It is not a straight arrow.
+        case "none": return .unknown
         case "slight right": return .slightRight
         case "right": return .right
         case "sharp right": return .sharpRight
         case "uturn": return .uTurn
-        default: return nil
+        default: return .unknown
         }
     }
 
@@ -309,5 +323,29 @@ private struct OSRMIntersection: Decodable {
 
 private struct OSRMLane: Decodable {
     let indications: [String]
-    let valid: Bool
+    let valid: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case indications, valid
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        indications = try container.decodeIfPresent([String].self, forKey: .indications) ?? []
+        // OSRM deployments have emitted `valid` as both a boolean and a string. A missing or
+        // malformed value must not fail the whole route; it means "no provider recommendation".
+        if let value = try? container.decode(Bool.self, forKey: .valid) {
+            valid = value
+        } else if let value = try? container.decode(String.self, forKey: .valid) {
+            switch value.lowercased() {
+            case "true", "1", "yes": valid = true
+            case "false", "0", "no": valid = false
+            default: valid = nil
+            }
+        } else if let value = try? container.decode(Int.self, forKey: .valid) {
+            valid = value == 1 ? true : (value == 0 ? false : nil)
+        } else {
+            valid = nil
+        }
+    }
 }

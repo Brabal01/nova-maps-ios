@@ -54,13 +54,13 @@ struct LaneGuidanceStripView: View {
     private var accessibilitySummary: String {
         let total = guidance.lanesInTravelOrder.count
         let recommended = guidance.lanesInTravelOrder.enumerated()
-            .filter { $0.element.recommended }
+            .filter { $0.element.evidence.isRecommendation }
             .map { "\($0.offset + 1)" }
             .joined(separator: ", ")
         if recommended.isEmpty {
-            return String(localized: "\(total) lanes")
+            return String(localized: "\(total) lanes, \(guidance.source)")
         }
-        return String(localized: "\(total) lanes, use lane \(recommended)")
+        return String(localized: "\(total) lanes, use lane \(recommended), \(guidance.source)")
     }
 }
 
@@ -69,17 +69,21 @@ private struct LaneGlyphView: View {
     let onDarkBackground: Bool
     let size: CGFloat
 
-    private var activeColor: Color {
-        if lane.isRestricted {
-            return onDarkBackground ? Color.white.opacity(0.20) : Color.secondary.opacity(0.30)
-        }
-        if lane.isPreferred {
+    private func color(for evidence: LaneGuidance.Evidence) -> Color {
+        switch evidence {
+        case .preferred:
             return onDarkBackground ? .white : NovaPalette.accent
-        }
-        if lane.recommended {
+        case .recommended:
             return onDarkBackground ? Color.white.opacity(0.95) : Color.primary
+        case .compatible:
+            return onDarkBackground ? Color.white.opacity(0.62) : Color.primary.opacity(0.66)
+        case .available:
+            return onDarkBackground ? Color.white.opacity(0.38) : Color.secondary.opacity(0.44)
+        case .restricted:
+            return onDarkBackground ? Color.white.opacity(0.18) : Color.secondary.opacity(0.26)
+        case .unknown:
+            return onDarkBackground ? Color.white.opacity(0.30) : Color.secondary.opacity(0.36)
         }
-        return onDarkBackground ? Color.white.opacity(0.26) : Color.secondary.opacity(0.32)
     }
 
     var body: some View {
@@ -95,7 +99,7 @@ private struct LaneGlyphView: View {
             var stem = Path()
             stem.move(to: CGPoint(x: stemX, y: baseY))
             stem.addLine(to: CGPoint(x: stemX, y: forkY))
-            context.stroke(stem, with: .color(activeColor),
+            context.stroke(stem, with: .color(color(for: lane.evidence)),
                            style: StrokeStyle(lineWidth: lineW, lineCap: .round))
 
             for direction in lane.allowed {
@@ -115,6 +119,19 @@ private struct LaneGlyphView: View {
     ) {
         let w = size.width
         let h = size.height
+        let arrowColor = color(for: lane.evidence(for: direction))
+
+        // `unknown` is a real state: no dedicated arrow is mapped. Draw a neutral marker instead
+        // of inventing a straight arrow.
+        if direction == .unknown {
+            let radius = max(1.8, lineW * 0.72)
+            var dot = Path()
+            dot.addEllipse(in: CGRect(x: stemX - radius, y: forkY - radius,
+                                      width: radius * 2, height: radius * 2))
+            context.fill(dot, with: .color(arrowColor))
+            return
+        }
+
         let tip: CGPoint
         let control: CGPoint?
 
@@ -143,6 +160,8 @@ private struct LaneGlyphView: View {
         case .uTurn:
             tip = CGPoint(x: w * 0.22, y: h * 0.68)
             control = CGPoint(x: w * 0.22, y: h * 0.18)
+        case .unknown:
+            return
         }
 
         var path = Path()
@@ -152,7 +171,7 @@ private struct LaneGlyphView: View {
         } else {
             path.addLine(to: tip)
         }
-        context.stroke(path, with: .color(activeColor),
+        context.stroke(path, with: .color(arrowColor),
                        style: StrokeStyle(lineWidth: lineW, lineCap: .round, lineJoin: .round))
 
         let prev = control ?? CGPoint(x: stemX, y: forkY)
@@ -163,7 +182,7 @@ private struct LaneGlyphView: View {
         head.move(to: CGPoint(x: tip.x + cos(angle + wing) * headLen, y: tip.y + sin(angle + wing) * headLen))
         head.addLine(to: tip)
         head.addLine(to: CGPoint(x: tip.x + cos(angle - wing) * headLen, y: tip.y + sin(angle - wing) * headLen))
-        context.stroke(head, with: .color(activeColor),
+        context.stroke(head, with: .color(arrowColor),
                        style: StrokeStyle(lineWidth: lineW * 0.92, lineCap: .round, lineJoin: .round))
     }
 }

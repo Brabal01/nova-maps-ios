@@ -350,7 +350,8 @@ Fast IPA compiles and packages only. Compilation is not runtime acceptance.
 
 ## 21. Physical iPhone 14 acceptance checklist
 
-1. Install build 33 (recovery) and build 34 (final) from the Fast IPA artifacts.
+1. Install build 33 (recovery) and build 35 (final V6.6 artifact) from the Fast IPA artifacts.
+   Build 34 was the Checkpoint 2 artifact; build 35 supersedes it and is the release candidate.
 2. Center the map on Olomouc. Tap **Restaurants** in the upper strip. Confirm local category
    results, category markers, visible names and a compact summary; no distant Brno/Boskovice
    suggestions.

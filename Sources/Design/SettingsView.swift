@@ -494,6 +494,16 @@ private struct AdvancedRoutingSettingsView: View {
                                    ? String(localized: "Available")
                                    : String(localized: "Not provided"))
             }
+            Section("Lane guidance") {
+                Text(laneCapabilityText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                LabeledContent("Native provider lanes") { Text(nativeLaneValue) }
+                LabeledContent("Independent OSM lanes") { Text(independentLaneValue) }
+                Text("Native lane availability is route- and deployment-dependent. A route without lanes is not a provider failure.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Section("Reliability") {
                 Toggle("Automatic fallback routing", isOn: $fallbackEnabled)
                     .onChange(of: fallbackEnabled) { _, newValue in
@@ -520,6 +530,39 @@ private struct AdvancedRoutingSettingsView: View {
             return "Driving and walking default to Apple Maps, where exit numbers come from the localized instruction. Independent routes can use structured provider counts and verified OpenStreetMap topology."
         case .transitous:
             return "Public transit does not use roundabout exit numbers."
+        }
+    }
+
+    private var laneCapabilityText: LocalizedStringKey {
+        switch selectedProvider {
+        case .apple:
+            return "Apple MKDirections does not expose structured lane guidance. Nova Maps never associates Apple route geometry or step text with external OSM lanes. A mapped current-road layout may appear in Road Intelligence details, but it is not a route-specific recommendation."
+        case .valhalla:
+            return "Valhalla is requested with native turn lanes. When the deployment returns the documented lanes array, Nova Maps uses active lanes as preferred and valid lanes as recommended. When native lanes are absent, authorized OpenStreetMap lane topology is associated only after the approach and departure roads are verified."
+        case .osrm:
+            return "OSRM can return lane indications and valid lanes at the maneuver intersection. Nova Maps preserves provider-valid lanes and can supplement them with verified independent OpenStreetMap topology."
+        case .automatic:
+            return "Lane support depends on the provider selected for the route. Apple routes use Apple guidance only. Valhalla and OSRM routes may use native lanes and verified independent OpenStreetMap topology."
+        case .transitous:
+            return "Public transit does not use lane guidance."
+        }
+    }
+
+    private var nativeLaneValue: String {
+        switch selectedProvider {
+        case .apple: return String(localized: "Not provided")
+        case .valhalla: return String(localized: "When returned by the deployment")
+        case .osrm: return String(localized: "Indications and valid lanes")
+        case .automatic: return String(localized: "Provider-dependent")
+        case .transitous: return String(localized: "Not applicable")
+        }
+    }
+
+    private var independentLaneValue: String {
+        switch selectedProvider {
+        case .apple: return String(localized: "Not associated with Apple routes")
+        case .valhalla, .osrm, .automatic: return String(localized: "Verified association only")
+        case .transitous: return String(localized: "Not applicable")
         }
     }
 }

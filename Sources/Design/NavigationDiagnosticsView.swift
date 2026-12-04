@@ -198,6 +198,37 @@ struct NavigationDiagnosticsView: View {
                 }
             }
 
+            Section("Lane guidance") {
+                let lane = road.laneDiagnostics
+                LabeledContent("Lane data requested") {
+                    Text(LocalizedStringKey(lane.requested ? "Yes" : "No"))
+                }
+                LabeledContent("Active lane source", value: lane.source)
+                LabeledContent("Evidence source kind", value: lane.sourceKind.displayName)
+                LabeledContent("Native provider lanes returned") {
+                    Text(verbatim: lane.nativeReturned ? "Yes" : "No / not returned for this route")
+                }
+                LabeledContent("Lanes / recommended / restricted",
+                               value: "\(lane.laneCount) / \(lane.recommendedCount) / \(lane.restrictedCount)")
+                if let window = lane.windowMeters {
+                    LabeledContent("Lane display window",
+                                   value: NavigationValueFormatter.distance(window, units: .system,
+                                                                           locale: .current))
+                }
+                if let approach = lane.approachWayID {
+                    LabeledContent("Approach way", value: String(approach))
+                }
+                if let departure = lane.departureWayID {
+                    LabeledContent("Departure way", value: String(departure))
+                }
+                LabeledContent("Current-road layout") {
+                    Text(LocalizedStringKey(lane.currentRoadLayout ? "Mapped layout only" : "No"))
+                }
+                LabeledContent("Unavailable reason", value: lane.rejectionReason ?? "—")
+                LabeledContent("Apple route association", value: "Not permitted by data policy")
+                LabeledContent("Independent OSM association", value: "Valhalla / OSRM only")
+            }
+
             Section("Enforcement and cameras") {
                 let enforcement = road.enforcementDiagnostics
                 LabeledContent("Camera country", value: enforcement.country ?? "—")

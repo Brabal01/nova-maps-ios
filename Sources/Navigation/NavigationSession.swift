@@ -109,8 +109,8 @@ final class NavigationSession {
     @ObservationIgnored private var blockOrigin: GeoPoint?
     @ObservationIgnored private var consecutiveReroutes = 0
     @ObservationIgnored private var recentAutomatic = [Date]()
-    @ObservationIgnored private var lastRoundaboutPrefetchOffset = -Double.greatestFiniteMagnitude
-    @ObservationIgnored private var lastRoundaboutPrefetchRouteID: UUID?
+    @ObservationIgnored private var lastGuidancePrefetchOffset = -Double.greatestFiniteMagnitude
+    @ObservationIgnored private var lastGuidancePrefetchRouteID: UUID?
 
     init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
          defaults: UserDefaults = .standard, roadProvider: (any RoadIntelligenceProvider)? = nil) {
@@ -383,21 +383,28 @@ final class NavigationSession {
     }
 
     /// Cache-first predictive tile warm-up for independent routes only. Apple route geometry is
-    /// never associated with OSM data, and route planning never reaches this method.
-    private func prefetchRoundaboutTopologyIfNeeded() {
+    /// never associated with OSM data, and route planning never reaches this method. The next two
+    /// relevant maneuvers share the existing 3 km horizon, 600 m evaluation cadence, 16-tile bound
+    /// and 20 s provider pacing.
+    private func prefetchGuidanceTopologyIfNeeded() {
         guard mode == .driving, guided, settings.road.enabled,
               activeProvider == .osrm || activeProvider == .valhalla,
-              let geometry else { return }
-        if lastRoundaboutPrefetchRouteID != routeID {
-            lastRoundaboutPrefetchRouteID = routeID
-            lastRoundaboutPrefetchOffset = -Double.greatestFiniteMagnitude
+              let geometry, let progress, progress.reliable else { return }
+        if lastGuidancePrefetchRouteID != routeID {
+            lastGuidancePrefetchRouteID = routeID
+            lastGuidancePrefetchOffset = -Double.greatestFiniteMagnitude
             road.cancelPrefetch()
         }
-        let offset = progress?.offset ?? 0
+        let offset = progress.offset
         guard offset.isFinite, offset >= 0,
-              offset - lastRoundaboutPrefetchOffset >= 600 else { return }
-        lastRoundaboutPrefetchOffset = offset
-        let upcoming = geometry.roundaboutManeuvers(aheadOf: offset, within: 3_000)
+              offset - lastGuidancePrefetchOffset >= 600 else { return }
+        lastGuidancePrefetchOffset = offset
+        let upcoming = ManeuverPreviewController.upcomingManeuvers(
+            from: geometry,
+            legIndex: progress.legIndex,
+            currentOffset: offset,
+            currentManeuverID: progress.current?.id
+        ).filter { $0.offset >= offset - 5 && $0.offset - offset <= 3_000 }
         guard !upcoming.isEmpty else { return }
         let permitted = upcoming.contains {
             JurisdictionPolicy.permitsMappedEnforcement(
@@ -419,6 +426,36 @@ final class NavigationSession {
             guard (leg.from...leg.to).contains(offset) else { return nil }
             return geometry.position(at: offset)
         }
+    }
+
+    /// Independent lane association is limited to Valhalla/OSRM routes. It uses absolute route
+    /// offsets so the resolver can inspect the approach and departure geometry around the maneuver.
+    private func independentLaneRequest() -> ManeuverLaneResolver.Request? {
+        guard mode == .driving, guided, settings.road.enabled, settings.road.showLaneGuidance,
+              activeProvider == .valhalla || activeProvider == .osrm,
+              !needsRefresh, let progress, progress.reliable, let geometry,
+              let leg = geometry.legs.first(where: { $0.route.index == progress.legIndex }) else { return nil }
+        let upcoming = ManeuverPreviewController.upcomingManeuvers(
+            from: geometry,
+            legIndex: progress.legIndex,
+            currentOffset: progress.offset,
+            currentManeuverID: progress.current?.id
+        )
+        guard !upcoming.isEmpty else { return nil }
+        let focus = upcoming.first?.location ?? frame?.position ?? leg.route.option.geometry.first
+        let drivingSide = focus.map { GlobalRegionEngine.drivingSide(at: $0) } ?? .right
+        return ManeuverLaneResolver.Request(
+            routeID: routeID,
+            provider: activeProvider,
+            offset: progress.offset,
+            speed: frame?.speed,
+            drivingSide: drivingSide,
+            maneuvers: Array(upcoming.prefix(3)),
+            positionAt: { routeOffset in
+                guard (leg.from...leg.to).contains(routeOffset) else { return nil }
+                return geometry.position(at: routeOffset)
+            }
+        )
     }
 
     func receive(_ input: NavigationFix, now: Date = Date()) {
@@ -461,7 +498,7 @@ final class NavigationSession {
                state == .navigating { voice.stop() }
             progress = updatedProgress
         }
-        prefetchRoundaboutTopologyIfNeeded()
+        prefetchGuidanceTopologyIfNeeded()
         log.note(state: state, progress: progress, accuracy: input.accuracy,
                  fixAgeSeconds: max(0, now.timeIntervalSince(input.time)))
         if state == .gpsUnavailable || state == .preparing {
@@ -509,7 +546,16 @@ final class NavigationSession {
         syncActivityState(at: now)
         if mode == .driving, active || (guided && settings.value.background) {
             let alert = road.receive(input, now: now, options: roadOptions, guided: guided,
-                                     routePosition: independentRoutePosition())
+                                     routePosition: independentRoutePosition(),
+                                     laneRequest: independentLaneRequest())
+            if let lanes = road.details?.associatedLanes,
+               let current = progress?.current,
+               lanes.maneuverID == current.id,
+               progress?.reliable == true {
+                progress?.contextualLanes = lanes
+            } else {
+                progress?.contextualLanes = nil
+            }
             if let alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
                 switch alert {
                 case .overspeed:

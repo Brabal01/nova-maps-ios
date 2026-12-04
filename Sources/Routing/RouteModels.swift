@@ -98,7 +98,9 @@ enum RoutingProviderKind: String, CaseIterable, Codable, Hashable, Sendable {
             return RoutingProviderCapabilities(
                 supportedModes: [.driving, .walking, .cycling],
                 structuredManeuvers: true,
-                laneGuidance: false,
+                // The route request supports native lanes; a deployment or an individual route may
+                // still return no lanes. The settings and diagnostics explain that distinction.
+                laneGuidance: true,
                 signposts: true,
                 roundaboutExitCounts: true,
                 alternatives: true,
@@ -299,8 +301,56 @@ enum RouteFact: Equatable, Sendable {
 }
 
 struct LaneGuidance: Equatable, Sendable {
-    enum Direction: String, Sendable {
-        case left, slightLeft, sharpLeft, straight, slightRight, right, sharpRight, uTurn, mergeLeft, mergeRight
+    enum Direction: String, CaseIterable, Equatable, Sendable {
+        case straight, slightLeft, left, sharpLeft, uTurn
+        case slightRight, right, sharpRight, mergeLeft, mergeRight
+        case unknown
+    }
+
+    /// Evidence attached to a lane or to one direction inside a lane. The order is intentional:
+    /// a higher rank is stronger evidence. `available` means the lane layout exists but no legal
+    /// movement for the current route is established. `unknown` must never be promoted to a guess.
+    enum Evidence: String, Equatable, Sendable {
+        case available, unknown, compatible, recommended, preferred, restricted
+
+        var rank: Int {
+            switch self {
+            case .restricted: 5
+            case .preferred: 4
+            case .recommended: 3
+            case .compatible: 2
+            case .available: 1
+            case .unknown: 0
+            }
+        }
+
+        var isRecommendation: Bool { self == .preferred || self == .recommended }
+    }
+
+    enum SourceKind: String, Equatable, Sendable {
+        case valhalla, osrm, openStreetMap, apple, unknown
+
+        var displayName: String {
+            switch self {
+            case .valhalla: "Valhalla"
+            case .osrm: "OSRM"
+            case .openStreetMap: "OpenStreetMap"
+            case .apple: "Apple Maps"
+            case .unknown: "Unknown"
+            }
+        }
+
+        var isNativeProvider: Bool { self == .valhalla || self == .osrm }
+    }
+
+    struct DirectionEvidence: Equatable, Sendable {
+        let direction: Direction
+        let evidence: Evidence
+
+        init(_ direction: Direction, _ evidence: Evidence) {
+            self.direction = direction
+            self.evidence = evidence
+        }
     }
 
     struct Lane: Equatable, Sendable {
@@ -308,20 +358,72 @@ struct LaneGuidance: Equatable, Sendable {
         let recommended: Bool
         var isPreferred: Bool = false
         var isRestricted: Bool = false
+        var evidenceByDirection: [DirectionEvidence] = []
+        var destinations: [String] = []
+        var destinationRefs: [String] = []
+        var restriction: String? = nil
 
-        init(allowed: [Direction], recommended: Bool, isPreferred: Bool = false, isRestricted: Bool = false) {
+        init(allowed: [Direction], recommended: Bool, isPreferred: Bool = false,
+             isRestricted: Bool = false, evidenceByDirection: [DirectionEvidence] = [],
+             destinations: [String] = [], destinationRefs: [String] = [],
+             restriction: String? = nil) {
             self.allowed = allowed
             self.recommended = recommended
             self.isPreferred = isPreferred
             self.isRestricted = isRestricted
+            self.evidenceByDirection = evidenceByDirection
+            self.destinations = destinations
+            self.destinationRefs = destinationRefs
+            self.restriction = restriction
+        }
+
+        func evidence(for direction: Direction) -> Evidence {
+            if isRestricted { return .restricted }
+            if let exact = evidenceByDirection.first(where: { $0.direction == direction }) {
+                return exact.evidence
+            }
+            if isPreferred { return .preferred }
+            if recommended { return .recommended }
+            if direction == .unknown { return .unknown }
+            return allowed.contains(direction) ? .compatible : .unknown
+        }
+
+        var evidence: Evidence {
+            if isRestricted { return .restricted }
+            if isPreferred { return .preferred }
+            if recommended { return .recommended }
+            if let best = evidenceByDirection.map(\.evidence).max(by: { $0.rank < $1.rank }) {
+                return best
+            }
+            if allowed.isEmpty || allowed.allSatisfy({ $0 == .unknown }) { return .unknown }
+            return .compatible
         }
     }
 
     let lanesInTravelOrder: [Lane]
     let approachBearingDegrees: Double?
-    let appliesBeforeMeters: Double?
+    var appliesBeforeMeters: Double?
     let source: String
-    let confidence: Double?
+    var confidence: Double?
+    var sourceKind: SourceKind = .unknown
+    var maneuverID: UUID? = nil
+    var approachWayID: Int64? = nil
+    var departureWayID: Int64? = nil
+    var approachRoadName: String? = nil
+    var departureRoadName: String? = nil
+    var unavailableReason: String? = nil
+
+    var recommendedLaneCount: Int {
+        lanesInTravelOrder.filter { $0.evidence.isRecommendation }.count
+    }
+
+    var hasRecommendation: Bool { recommendedLaneCount > 0 }
+
+    var hasKnownMovement: Bool {
+        lanesInTravelOrder.contains { lane in
+            lane.allowed.contains { $0 != .unknown }
+        }
+    }
 }
 
 enum StructuredManeuverKind: String, Codable, Hashable, Sendable {

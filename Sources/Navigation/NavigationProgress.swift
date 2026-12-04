@@ -179,10 +179,24 @@ struct NavigationProgress: Equatable, Sendable {
     var rerouteReason: String? = nil
     var rerouteSuppressedReason: String? = nil
     var matchingStrategy: String = "standard"
+    /// Maneuver-associated OSM lanes computed from the current road graph. This is never a
+    /// current-road fallback: the resolver must establish the approach/departure connection.
+    var contextualLanes: LaneGuidance? = nil
 
     var activeLanes: LaneGuidance? {
-        guard reliable, let current, let lanes = current.lanes,
-              let distance = maneuverDistance else { return nil }
+        guard reliable, let current, let distance = maneuverDistance else { return nil }
+        // Provider-native lanes are attached to the maneuver step. Independent OSM lanes must
+        // carry the exact maneuver identity before they are allowed onto the live HUD. A
+        // current-road layout has no maneuver identity and therefore cannot appear here.
+        let lanes: LaneGuidance
+        if let native = current.lanes {
+            lanes = native
+        } else if let contextual = contextualLanes, contextual.maneuverID == current.id {
+            lanes = contextual
+        } else {
+            return nil
+        }
+        guard lanes.hasKnownMovement || lanes.hasRecommendation else { return nil }
         let maxLead = lanes.appliesBeforeMeters ?? 350
         guard distance <= maxLead && distance >= 0 else { return nil }
         return lanes

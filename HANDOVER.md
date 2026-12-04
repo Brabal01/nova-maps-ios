@@ -1,5 +1,29 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.7 (`1.9.0` build `36` checkpoint / build `37` final) — Advanced Lane Guidance
+
+- **Branch:** `feature/v6-7-advanced-lane-guidance`, branched from V6.6 at
+  `08c14f38837c2ef84f44a9de0e4dad8d54c1d65f`. Tracking document:
+  [docs/V6_7_ADVANCED_LANE_GUIDANCE.md](docs/V6_7_ADVANCED_LANE_GUIDANCE.md).
+- **Grill Me:** closed. The nine approved decisions are recorded in the tracking document and must
+  not be re-opened without new evidence.
+- **Live Valhalla correction:** the configured public Valhalla `3.9.3` deployment returns a `lanes`
+  array when `turn_lanes: true` is sent at the **top level** of the route request. The V6.6
+  “no lanes” result was a request-shape problem. Native decoding now uses `directions`, optional
+  `valid` and optional `active` bitmasks. `active` = preferred, `valid` = recommended; directions
+  alone never recommend a lane.
+- **Checkpoint 1 (build 36 candidate):** canonical lane evidence model, native Valhalla decoder,
+  hardened OSRM decoder, direction-aware OSM parser, independent approach/departure resolver,
+  removal of the incorrect current-road HUD fallback, RoadLabel duplicate-reference and bare-numeric
+  exit fixes, Full Verification targeted+Release Smoke composition, and `V67LaneGuidanceTests`.
+  Version is `1.9.0` build `36`.
+- **Not yet verified:** local compilation (Windows host has no Xcode), `V67LaneGuidanceTests`, the
+  existing unit/UI suites, Release Smoke, Fast IPA build 36 and every physical iPhone 14 journey.
+- **Next step:** commit the checkpoint, push to trigger Fast IPA build 36, wait for it to finish,
+  then dispatch targeted `Full Verification` for `NovaMapsTests/V67LaneGuidanceTests`,
+  `NovaMapsTests/V66ValhallaMetadataTests`, `NovaMapsTests/V66RoadIntelligenceTests` and
+  `NovaMapsTests/RoutingArchitectureTests` with Release Smoke enabled.
+
 ## V6.6 (`1.8.0` builds `33`/`34`/`35` final) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
 
 - **Branch:** `feature/v6-6-search-valhalla-global-road-intelligence`, branched from V6.5 at

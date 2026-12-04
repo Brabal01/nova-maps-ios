@@ -113,6 +113,9 @@ final class ValhallaRoutingProvider: RoutingProvider {
                 "language": language
             ]
         ]
+        // `turn_lanes` is a top-level route option (not a directions_options member). The
+        // response is deployment-dependent; a missing lanes array is not an error.
+        if leg.mode == .driving { payload["turn_lanes"] = true }
         if leg.wantsAlternatives {
             payload["alternates"] = 2
         }
@@ -150,10 +153,15 @@ final class ValhallaRoutingProvider: RoutingProvider {
             let stepGeometry: [GeoPoint] = startIdx < endIdx
                 ? Array(points[startIdx...endIdx])
                 : [points[startIdx]]
+            let providerExitNumbers = Set((maneuver.sign?.exitNumberElements ?? [])
+                .map(\.text)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty })
             let context = RoadReferenceParser.Context(
                 maneuverType: maneuver.type,
                 isHighway: maneuver.highway == true,
-                instruction: maneuver.instruction
+                instruction: maneuver.instruction,
+                exitNumbers: providerExitNumbers
             )
             let currentRoad = RoadReferenceParser.splitStreetNames(
                 maneuver.streetNames ?? [], context: context
@@ -189,7 +197,7 @@ final class ValhallaRoutingProvider: RoutingProvider {
                 notice: nil,
                 distance: max(0, maneuver.length * 1_000),
                 geometry: stepGeometry,
-                lanes: nil,
+                lanes: parseLanes(maneuver.lanes),
                 source: .valhalla,
                 structuredKind: mapManeuverType(maneuver.type),
                 maneuverPoint: points[startIdx],
@@ -236,6 +244,72 @@ final class ValhallaRoutingProvider: RoutingProvider {
                 attribution: RoutingProviderKind.valhalla.attribution
             )
         )
+    }
+
+    /// Decodes the documented Valhalla lane bitmasks. `directions` is layout/permitted
+    /// movement, `valid` is a provider recommendation and `active` is the provider-preferred
+    /// lane. Directions alone never become a recommendation.
+    static func parseLanes(_ raw: [ValhallaLane]?) -> LaneGuidance? {
+        guard let raw, !raw.isEmpty else { return nil }
+        let parsed: [LaneGuidance.Lane] = raw.map { item in
+            var allowed = directions(from: item.directions)
+            let preferred = directions(from: item.active)
+            let valid = directions(from: item.valid)
+            if allowed.isEmpty {
+                allowed = unique(preferred + valid)
+            }
+            if allowed.isEmpty { allowed = [.unknown] }
+
+            let preferredSet = Set(preferred)
+            let validSet = Set(valid)
+            let hasPreferred = !preferred.isEmpty
+            let hasValid = !valid.isEmpty
+            let evidence = allowed.map { direction -> LaneGuidance.DirectionEvidence in
+                if direction == .unknown { return .init(direction, .unknown) }
+                if hasPreferred && preferredSet.contains(direction) {
+                    return .init(direction, .preferred)
+                }
+                if hasValid && validSet.contains(direction) {
+                    return .init(direction, .recommended)
+                }
+                return .init(direction, .compatible)
+            }
+            return LaneGuidance.Lane(
+                allowed: allowed,
+                recommended: hasPreferred || hasValid,
+                isPreferred: hasPreferred,
+                evidenceByDirection: evidence
+            )
+        }
+        guard !parsed.isEmpty else { return nil }
+        return LaneGuidance(
+            lanesInTravelOrder: parsed,
+            approachBearingDegrees: nil,
+            appliesBeforeMeters: 350,
+            source: "Valhalla",
+            confidence: 0.95,
+            sourceKind: .valhalla
+        )
+    }
+
+    private static func unique(_ values: [LaneGuidance.Direction]) -> [LaneGuidance.Direction] {
+        var result: [LaneGuidance.Direction] = []
+        for value in values where !result.contains(value) {
+            result.append(value)
+        }
+        return result
+    }
+
+    private static func directions(from mask: Int?) -> [LaneGuidance.Direction] {
+        guard let mask, mask > 0 else { return [] }
+        let mapping: [(Int, LaneGuidance.Direction)] = [
+            (2, .straight), (4, .sharpLeft), (8, .left), (16, .slightLeft),
+            (32, .slightRight), (64, .right), (128, .sharpRight), (256, .uTurn),
+            (512, .mergeLeft), (1024, .mergeRight), (1, .unknown)
+        ]
+        return mapping.compactMap { (bit, direction) in
+            mask & bit != 0 ? direction : nil
+        }
     }
 
     static func mapManeuverType(_ type: Int) -> StructuredManeuverKind {
@@ -311,14 +385,27 @@ private struct ValhallaManeuver: Decodable {
     let highway: Bool?
     let toll: Bool?
     let sign: ValhallaSign?
+    let lanes: [ValhallaLane]?
 
     private enum CodingKeys: String, CodingKey {
-        case type, instruction, time, length, sign, highway, toll
+        case type, instruction, time, length, sign, highway, toll, lanes
         case streetNames = "street_names"
         case beginStreetNames = "begin_street_names"
         case beginShapeIndex = "begin_shape_index"
         case endShapeIndex = "end_shape_index"
         case roundaboutExitCount = "roundabout_exit_count"
+    }
+}
+
+struct ValhallaLane: Decodable, Equatable {
+    let directions: Int?
+    let valid: Int?
+    let active: Int?
+
+    init(directions: Int?, valid: Int? = nil, active: Int? = nil) {
+        self.directions = directions
+        self.valid = valid
+        self.active = active
     }
 }
 

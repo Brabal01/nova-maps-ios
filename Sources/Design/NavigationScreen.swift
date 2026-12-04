@@ -408,10 +408,10 @@ struct NavigationScreen: View {
 
     private var activeNavigationLanes: LaneGuidance? {
         guard session.mode == .driving, session.roadOptions.showLaneGuidance else { return nil }
-        if let routeLanes = session.progress?.activeLanes {
-            return routeLanes
-        }
-        return session.road.details?.lanes
+        // Only maneuver-associated lanes are allowed in the live HUD. A current-road layout is not
+        // proof of which lane the upcoming turn requires, so `road.details?.lanes` is deliberately
+        // not used here.
+        return session.progress?.activeLanes
     }
 
     private var instructionPanel: some View {

@@ -310,6 +310,17 @@ struct RoadIntelligenceSettingsView: View {
             Section("Current road") {
                 Toggle("Show road name or number", isOn: $settings.road.showRoadName)
                 Toggle("Advanced lane guidance", isOn: $settings.road.showLaneGuidance)
+                if settings.road.showLaneGuidance, let layout = road.details?.lanes {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Mapped lane layout")
+                            .font(.subheadline.weight(.semibold))
+                        LaneGuidanceStripView(guidance: layout, onDarkBackground: false, compact: true)
+                        Text("Mapped from OpenStreetMap for the current road only. This is layout information, not a turn recommendation.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityIdentifier("roadMappedLaneLayout")
+                }
                 Toggle("Show traffic signals", isOn: $settings.road.showTrafficSignals)
                 Toggle("Show stop and give-way signs", isOn: $settings.road.showStopSigns)
                 Toggle("Show railway crossings", isOn: $settings.road.showRailwayCrossings)

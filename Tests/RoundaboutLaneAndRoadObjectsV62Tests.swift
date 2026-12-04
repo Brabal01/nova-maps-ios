@@ -147,7 +147,7 @@ final class RoundaboutLaneAndRoadObjectsV62Tests: XCTestCase {
 
     // MARK: - Advanced Lane Guidance Including Straight-Through (Milestone 9)
 
-    func testThreeLaneStraightThroughHighlightsBothLeftThroughAndMiddleThrough() {
+    func testThreeLaneStraightThroughMarksBothCompatibleLanesWithoutMandatoryRecommendation() {
         let tags = [
             "highway": "primary",
             "oneway": "yes",
@@ -156,10 +156,12 @@ final class RoundaboutLaneAndRoadObjectsV62Tests: XCTestCase {
         ]
         let guidance = OSMLaneParser.parse(tags: tags, direction: .forward, intendedManeuver: .straight)
         XCTAssertEqual(guidance?.lanesInTravelOrder.count, 3)
-        XCTAssertEqual(guidance?.lanesInTravelOrder.map(\.recommended), [true, true, false])
+        XCTAssertEqual(guidance?.lanesInTravelOrder.map { $0.allowed.contains(.straight) }, [true, true, false])
+        XCTAssertEqual(guidance?.lanesInTravelOrder.map(\.recommended), [false, false, false])
+        XCTAssertEqual(guidance?.lanesInTravelOrder.map(\.isPreferred), [false, false, false])
     }
 
-    func testFourLaneStraightThroughHighlightsMiddleTwoLanesAndFollowUpPreferred() {
+    func testFourLaneStraightThroughKeepsMiddleTwoCompatibleWithoutInventingPreferred() {
         let tags = [
             "highway": "primary",
             "lanes:forward": "4",
@@ -168,14 +170,12 @@ final class RoundaboutLaneAndRoadObjectsV62Tests: XCTestCase {
         let guidance = OSMLaneParser.parse(
             tags: tags,
             direction: .forward,
-            intendedManeuver: .straight,
-            followingManeuver: .right,
-            followingDistanceMeters: 150
+            intendedManeuver: .straight
         )
         XCTAssertEqual(guidance?.lanesInTravelOrder.count, 4)
-        XCTAssertEqual(guidance?.lanesInTravelOrder.map(\.recommended), [false, true, true, false])
-        // Lane index 2 (rightmost valid straight lane) should be marked preferred for the upcoming right turn!
-        XCTAssertEqual(guidance?.lanesInTravelOrder.map(\.isPreferred), [false, false, true, false])
+        XCTAssertEqual(guidance?.lanesInTravelOrder.map { $0.allowed.contains(.straight) }, [false, true, true, false])
+        XCTAssertEqual(guidance?.lanesInTravelOrder.map(\.recommended), [false, false, false, false])
+        XCTAssertEqual(guidance?.lanesInTravelOrder.map(\.isPreferred), [false, false, false, false])
     }
 
     func testMissingOrCorruptLaneTagsReturnNilWithoutFabricatingLanes() {

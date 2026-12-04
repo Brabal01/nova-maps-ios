@@ -277,3 +277,41 @@ Do not say a lane is mandatory unless the data establishes it.
 - Live Valhalla lane evidence recorded.
 - Next step: Checkpoint 1 implementation, starting with the canonical model and native Valhalla
   decoder.
+
+### 2026-12-04 — Checkpoint 1 implementation (build 36 candidate)
+
+Completed locally:
+
+- Canonical `LaneGuidance` evidence model: preferred, recommended, compatible, available,
+  restricted, unknown; per-direction evidence; source kind; maneuver and approach/departure ids;
+  destination fields; no recommendation from directions alone.
+- Valhalla `turn_lanes: true` top-level request and native `lanes` bitmask decoder (`directions`,
+  `valid`, `active`), with a live-shape deterministic fixture.
+- OSRM decoder hardening: boolean/string/absent `valid`, `none` as unknown, no route-wide decode
+  failure from one malformed lane field.
+- Direction-aware OSM parser: directional tags, one-way handling, count validation, restricted
+  lanes, destination lanes, shared-centre and conditional-access rejection, layout-only mode.
+- `ManeuverLaneResolver`: route-geometry approach/departure matching, directed graph connectivity,
+  turn restrictions, movement derivation, single-compatible-lane recommendation only after
+  association, no proximity-only matching.
+- Removed the current-road HUD fallback. `NavigationProgress.activeLanes` accepts only
+  provider-native maneuver lanes or contextual lanes carrying the exact maneuver id.
+- Road Intelligence details expose a labelled mapped current-road lane layout for Apple and other
+  providers, never as a route-specific recommendation.
+- `RoadLabel.secondaryRef` no longer duplicates the primary reference when no human name exists.
+  Bare numeric references equal to a provider exit identifier are rejected.
+- Full Verification now permits targeted Debug tests and Release Smoke in the same run.
+- V6.6 acceptance text now identifies build 35 as the final V6.6 artifact.
+- Added `V67LaneGuidanceTests` and updated the V6.2 straight-through test expectations to the new
+  evidence semantics.
+- Version moved to `1.9.0` build `36`.
+
+Not yet executed:
+
+- `V67LaneGuidanceTests` and the full existing unit/UI suite.
+- Release Smoke.
+- Fast IPA build 36.
+- Any iPhone 14 journey.
+
+Next step: commit, push the build 36 checkpoint, wait for Fast IPA, then dispatch targeted Full
+Verification for `NovaMapsTests/V67LaneGuidanceTests` plus RoadReference and V6.6 suites.

@@ -12,11 +12,11 @@ on:
         type: boolean
         default: true
       run_release_smoke:
-        description: Run Release (SideStore) simulator smoke tests
+        description: Run Release (SideStore) simulator smoke tests (independent of test_filter)
         type: boolean
         default: true
       test_filter:
-        description: Optional -only-testing filter (e.g. NovaMapsTests/V63PedestrianMapMatchingTests)
+        description: Optional -only-testing filter (e.g. NovaMapsTests/V66ValhallaMetadataTests). Does not disable Release Smoke.
         type: string
         default: ''
       verify_full:
@@ -120,7 +120,7 @@ jobs:
         run: bash scripts/test-ios.sh
 
       - name: Run Release (SideStore) smoke tests on iPhone simulator
-        if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.test_filter == '' && inputs.run_release_smoke }}
+        if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.run_release_smoke }}
         id: release_smoke
         continue-on-error: true
         timeout-minutes: 15
@@ -232,6 +232,13 @@ jobs:
               exit 1
             fi
             echo "Targeted test filter PASSED."
+            if [[ "${{ inputs.run_release_smoke }}" == "true" ]]; then
+              if [[ "${{ steps.release_smoke.outcome }}" != "success" ]]; then
+                echo "::error::Release (SideStore) simulator smoke tests failed."
+                exit 1
+              fi
+              echo "Release Smoke PASSED."
+            fi
             exit 0
           fi
           if [[ "${{ inputs.run_unit_tests }}" == "true" || "${{ inputs.run_ui_tests }}" == "true" ]]; then

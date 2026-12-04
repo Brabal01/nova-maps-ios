@@ -19,8 +19,13 @@ struct RoadDrivingInfo: Equatable {
     let camera: SpeedCameraEncounter?
     let average: AverageSpeedZoneTracker.Reading?
     let enforcementMarkers: [SpeedEnforcementMarker]
+    /// Current-road mapped lane layout only. Never a maneuver recommendation and never shown as
+    /// the live navigation lane panel.
     let lanes: LaneGuidance?
     let roadObjects: [RoadObject]
+    /// Maneuver-associated independent OSM guidance, only when the approach/departure association
+    /// and directed graph connectivity were verified.
+    var associatedLanes: LaneGuidance? = nil
 
     /// Canonical signs derived only from typed restrictions and direction-verified mapped objects.
     var signs: [RoadSign] {
@@ -85,6 +90,22 @@ final class NavigationRoadIntelligence {
         case averageSpeedCompleted
     }
 
+    struct LaneDiagnostics: Equatable {
+        var source = "none"
+        var sourceKind = LaneGuidance.SourceKind.unknown
+        var laneCount = 0
+        var recommendedCount = 0
+        var restrictedCount = 0
+        var maneuverID: UUID?
+        var approachWayID: Int64?
+        var departureWayID: Int64?
+        var windowMeters: Double?
+        var rejectionReason: String?
+        var currentRoadLayout = false
+        var nativeReturned = false
+        var requested = false
+    }
+
     struct EnforcementDiagnostics: Equatable {
         var country: String?
         var policy = "unknown"
@@ -104,6 +125,7 @@ final class NavigationRoadIntelligence {
     private(set) var cameraCountry: String?
     private(set) var details: RoadDrivingInfo?
     private(set) var objectDiagnostics = ObjectDiagnostics()
+    private(set) var laneDiagnostics = LaneDiagnostics()
     private var lastLoadedTopology: RoadGraph?
 
     var enforcementDiagnostics: EnforcementDiagnostics {
@@ -163,7 +185,8 @@ final class NavigationRoadIntelligence {
     }
 
     func receive(_ fix: NavigationFix, now: Date, options: NavigationSettings.RoadValues, guided: Bool,
-                 routePosition: ((Double) -> GeoPoint?)? = nil) -> Alert? {
+                 routePosition: ((Double) -> GeoPoint?)? = nil,
+                 laneRequest: ManeuverLaneResolver.Request? = nil) -> Alert? {
         #if DEBUG
         let allowedSource = !fix.simulated || DebugRoadFixture.enabled
         #else
@@ -235,15 +258,38 @@ final class NavigationRoadIntelligence {
         let roadRef = way.tags["ref"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
             ?? way.tags["int_ref"]?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         let drivingSide = GlobalRegionEngine.drivingSide(forCountryCode: country)
-        let osmLanes: LaneGuidance? = options.showLaneGuidance
-            ? OSMLaneParser.parse(
+        let layoutLanes: LaneGuidance? = options.showLaneGuidance
+            ? OSMLaneParser.parseLayout(
                 tags: way.tags,
                 direction: match.direction,
-                intendedManeuver: .straight,
                 approachBearingDegrees: match.edge.bearing,
                 drivingSide: drivingSide
             )
             : nil
+        let laneOutput: ManeuverLaneResolver.Output? = options.showLaneGuidance
+            ? laneRequest.map { ManeuverLaneResolver.resolve(graph: graph, request: $0) }
+            : nil
+        let associatedLanes = laneOutput?.guidance
+        var laneInfo = LaneDiagnostics()
+        laneInfo.requested = options.showLaneGuidance
+        laneInfo.source = associatedLanes?.source ?? layoutLanes?.source ?? "none"
+        laneInfo.sourceKind = associatedLanes?.sourceKind ?? layoutLanes?.sourceKind ?? .unknown
+        laneInfo.laneCount = associatedLanes?.lanesInTravelOrder.count ?? layoutLanes?.lanesInTravelOrder.count ?? 0
+        laneInfo.recommendedCount = associatedLanes?.recommendedLaneCount ?? 0
+        laneInfo.restrictedCount = associatedLanes?.lanesInTravelOrder.filter { $0.isRestricted }.count ?? 0
+        laneInfo.maneuverID = associatedLanes?.maneuverID
+        laneInfo.approachWayID = associatedLanes?.approachWayID
+        laneInfo.departureWayID = associatedLanes?.departureWayID
+        laneInfo.windowMeters = laneOutput?.windowMeters
+        laneInfo.rejectionReason = laneOutput?.rejectionReason
+        laneInfo.currentRoadLayout = layoutLanes != nil && associatedLanes == nil
+        laneInfo.nativeReturned = associatedLanes?.sourceKind.isNativeProvider == true
+        if !options.showLaneGuidance {
+            laneInfo.rejectionReason = "disabled"
+        } else if laneRequest == nil {
+            laneInfo.rejectionReason = "mappedLayoutOnly"
+        }
+        laneDiagnostics = laneInfo
         let alignedRoute = routePosition?(0).map { $0.distance(to: match.position) <= 18 } ?? false
         let roadObjects = RoadObjectsEngine.extractAhead(
             in: graph,
@@ -259,19 +305,21 @@ final class NavigationRoadIntelligence {
                                   limit: limit, upcoming: upcoming, attributes: attributes, toll: attributes.toll,
                                   overspeed: alerts.overspeed, camera: enforcementEvent.camera,
                                   average: enforcementEvent.average, enforcementMarkers: enforcementMarkers,
-                                  lanes: osmLanes, roadObjects: roadObjects)
+                                  lanes: layoutLanes, roadObjects: roadObjects,
+                                  associatedLanes: associatedLanes)
         if alert { return .overspeed }
         return enforcementEvent.alert
     }
 
-    /// Warm the provider cache for the next independent route tiles. This never replaces the
+    /// Warm the provider cache for the next independent guidance tiles. This never replaces the
     /// live GPS tile, never touches the current graph and never creates a route-planning request.
+    /// Roundabouts and lane-bearing junctions share the same bounded cache-first infrastructure.
     func prefetchTopology(for maneuvers: [NavigationManeuver], includesEnforcement: Bool = false,
                           now: Date = Date()) {
         guard !maneuvers.isEmpty else { return }
         var tiles: [RoadTile] = []
         var seen = Set<RoadTile>()
-        for maneuver in maneuvers where maneuver.kind == .roundabout {
+        for maneuver in maneuvers {
             guard let tile = RoadTile(at: maneuver.location, includesEnforcement: includesEnforcement),
                   seen.insert(tile).inserted else { continue }
             guard tile != graph?.tile else { continue }
@@ -385,6 +433,8 @@ final class NavigationRoadIntelligence {
 
     private func invalidateDetails() {
         details = nil
+        laneDiagnostics = LaneDiagnostics()
+        laneDiagnostics.rejectionReason = "topologyUnavailableOrUnmatched"
         alerts.clear()
         averageSpeed.clear()
     }
