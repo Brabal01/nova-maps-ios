@@ -1261,3 +1261,13 @@
 "Arrival vs plan" = "Příjezd proti plánu";
 "Planned visit time" = "Plánovaná doba návštěvy";
 "On plan" = "Podle plánu";
+"Saved navigation" = "Uložená navigace";
+"Saved" = "Uloženo";
+"Continuing uses a fresh reliable location and recalculates the remaining route. Completed stops are never repeated." = "Pokračování použije novou spolehlivou polohu a přepočítá zbývající trasu. Dokončené zastávky se nikdy neopakují.";
+"Continue navigation" = "Pokračovat v navigaci";
+"Discard saved trip" = "Zahodit uloženou cestu";
+"No saved navigation" = "Žádná uložená navigace";
+"There is no recoverable trip." = "Neexistuje obnovitelná cesta.";
+"Unfinished trip draft" = "Nedokončený koncept cesty";
+"Restore draft" = "Obnovit koncept";
+"Discard" = "Zahodit";

@@ -28,6 +28,7 @@ struct ExplorerView: View {
     @State private var showRoadSetup = false
     @State private var pendingRoadStart: RoadStart?
     @State private var showLayersOverlay = false
+    @State private var showRecovery = false
     @State private var bottomPanelHeight: CGFloat = 152
     /// Guards against a second "Directions" tap restarting the planner while the first is loading.
     @State private var routePlannerOpenedAt = Date.distantPast
@@ -389,6 +390,20 @@ struct ExplorerView: View {
                 )
             }
         }
+        .sheet(isPresented: $showRecovery) {
+            NavigationRecoveryView(
+                recovery: navigation.recovery,
+                onContinue: {
+                    showRecovery = false
+                    prepareNavigation()
+                    navigation.restore()
+                },
+                onDiscard: {
+                    showRecovery = false
+                    navigation.dismissRecovery()
+                }
+            )
+        }
         .alert("Location access", isPresented: $showLocationHelp) {
             if location.access == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                 Button("Open Settings") { UIApplication.shared.open(url) }
@@ -453,8 +468,7 @@ struct ExplorerView: View {
             }
             if !routes.isOpen, presentation.context == .browse, navigation.recovery != nil {
                 Button {
-                    prepareNavigation()
-                    navigation.restore()
+                    showRecovery = true
                 } label: {
                     NovaNotice(title: "Restore navigation", icon: "clock.arrow.circlepath")
                         .novaHitTarget()
@@ -951,6 +965,7 @@ struct ExplorerView: View {
         let session = routes.session
         guard case let .ready(plan) = session.state, let alternative = plan.selected else { return }
         let draft = session.draft
+        session.discardRecoverableDraft()
         NovaHaptics.impact(.medium, enabled: settings.haptics)
         let route = NavigationRoute(alternative: alternative, waypoints: plan.waypoints,
                                     mode: draft.mode, preferences: draft.preferences,

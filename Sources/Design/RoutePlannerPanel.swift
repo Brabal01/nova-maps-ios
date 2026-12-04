@@ -30,6 +30,11 @@ struct RoutePlannerPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let recoverable = session.recoverableDraft,
+               session.selected == nil, flow.target == nil,
+               session.draft.destination == nil {
+                draftRecoveryBanner(recoverable)
+            }
             if flow.loadingRecord {
                 HStack(spacing: 10) {
                     ProgressView()
@@ -86,6 +91,30 @@ struct RoutePlannerPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func draftRecoveryBanner(_ snapshot: RouteDraftSnapshot) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            NovaNotice(title: "Unfinished trip draft", icon: "square.and.pencil")
+            if let title = snapshot.destination?.title {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+            }
+            Text("\(snapshot.ordered.count) positions · separate from saved trips")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button("Restore draft") { session.restoreRecoverableDraft() }
+                    .buttonStyle(.borderedProminent)
+                Button("Discard") { session.discardRecoverableDraft() }
+                    .buttonStyle(.bordered)
+            }
+            .font(.caption.weight(.bold))
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .novaGlassCard(radius: 16)
     }
 
     private var modePicker: some View {

@@ -38,6 +38,7 @@ enum RouteOptimizationState: Equatable {
 @MainActor @Observable
 final class RoutePlanningSession {
     @ObservationIgnored private let engine: RoutePlanningEngine
+    @ObservationIgnored private let draftStore: RouteDraftRecoveryStore
     @ObservationIgnored private var calculation: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var autoRecalculate = false
@@ -56,12 +57,15 @@ final class RoutePlanningSession {
     private(set) var optimizationState: RouteOptimizationState = .idle
     private(set) var canUndo = false
     private(set) var lastAcceptedPlan: RoutePlan?
+    private(set) var recoverableDraft: RouteDraftSnapshot?
 
     private static let maximumUndoDepth = 20
 
-    init(engine: RoutePlanningEngine, library: RouteLibrary) {
+    init(engine: RoutePlanningEngine, library: RouteLibrary,
+         defaults: UserDefaults = .standard) {
         self.engine = engine
         self.library = library
+        self.draftStore = RouteDraftRecoveryStore(defaults: defaults)
     }
 
     var selected: RouteAlternative? {
@@ -113,11 +117,30 @@ final class RoutePlanningSession {
         canUndo = false
         autoRecalculate = false
         lastAcceptedPlan = nil
+        recoverableDraft = draftStore.read()
         draft = RouteDraft(start: Self.currentWaypoint(), destination: destination, preferences: library.preferences)
         resolvedWaypoints = []
         camera = nil
         fitsOverview = false
         state = .editing
+    }
+
+    func restoreRecoverableDraft() {
+        guard let snapshot = recoverableDraft else { return }
+        var restored = snapshot.draft
+        if let position = currentPosition(), restored.start?.reference == .currentLocation {
+            restored.start?.point = position
+        }
+        draft = restored
+        resolvedWaypoints = draft.ordered
+        state = .editing
+        autoRecalculate = false
+        recoverableDraft = nil
+    }
+
+    func discardRecoverableDraft() {
+        recoverableDraft = nil
+        draftStore.clear()
     }
 
     func waypoint(for target: WaypointTarget) -> RouteWaypoint? {
@@ -551,6 +574,11 @@ final class RoutePlanningSession {
 
     private func changed() {
         cancelOptimization()
+        if let snapshot = RouteDraftSnapshot(draft) {
+            draftStore.store(snapshot)
+        } else {
+            draftStore.clear()
+        }
         if autoRecalculate {
             schedule(delay: .milliseconds(450))
         } else {
