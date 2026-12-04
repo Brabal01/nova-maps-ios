@@ -571,9 +571,19 @@ at `f4ef6bb`. Artifact:
 [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783/artifacts/15842966489),
 `4,580,063` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
 
+### Build 40 Fast IPA (verified compile/package, final candidate)
+
+[run 47341079250](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250) **succeeded**
+at `e525993`. Artifact:
+[NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250/artifacts/15845261051),
+`4,665,209` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Expected IPA
+filename: `NovaMaps-v2.0.0-SideStore.ipa`. The SHA-256 digest is inside the artifact manifest; it was
+not extracted on this Windows host. Compilation is not runtime acceptance.
+
 ### Next implementation step
 
-Build 40 compile/package, targeted Full Verification and the physical iPhone 14 checklist.
+Run targeted Full Verification and the physical iPhone 14 checklist. No further feature work is
+required for the V6.8 acceptance checklist that can be completed without device evidence.
 
 ## 9. Change log
 

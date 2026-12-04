@@ -1,12 +1,16 @@
 # Known issues & verified limitations
 
-## V6.8 (`2.0.0` builds `38`/`39` planned)
+## V6.8 (`2.0.0` builds `38`/`39`/`40`)
 
-- **Checkpoint 0 is implemented locally but not compiled.** No local Xcode or Swift toolchain is
-  available on the Windows host. Fast IPA compilation, targeted Full Verification and the physical
-  iPhone 14 checklist remain mandatory.
-- **Checkpoint 1 is implemented locally but not compiled.** Canonical itinerary, scheduling and
-  optimization have deterministic tests but no executed test evidence yet.
+- **Build 38 and build 39 compiled and packaged.** Build 40 is the final compile/package candidate:
+  [run 47341079250](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250)
+  **succeeded** at `e525993`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250/artifacts/15845261051),
+  `4,665,209` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The SHA-256 is
+  inside the artifact manifest and was not extracted on this host.
+- **No automated test has been executed on this Windows host.** `V68ManeuverPreviewRecoveryTests`,
+  `V68ManeuverPreviewUITests`, `V68TripPlannerTests`, `V68InsertionPlannerTests` and the existing
+  suites require manual Full Verification.
 - **Preview latency separation is instrumented, not measured on a device.** The local snapshot
   index, target-cache hits/misses and rebuild time are exposed in the existing live diagnostics
   overlay. MapKit base-map tile loading and uncached remote imagery remain outside application

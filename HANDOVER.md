@@ -32,11 +32,20 @@
 - **Checkpoint 3/4 (implemented locally, build 40 candidate):** local parked-car record and
   walking back, trip summary with opt-in local history, Minimal/Standard/Advanced navigation
   presentation modes, offer final-arrival comparison, and UI integration for the new surfaces.
+- **Build 40 Fast IPA (verified compile/package, final candidate):** [run 47341079250](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250)
+  **succeeded** at `e525993`. Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250/artifacts/15845261051),
+  `4,665,209` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Expected IPA:
+  `NovaMaps-v2.0.0-SideStore.ipa`. Version `2.0.0` build `40`. SHA-256 is in the artifact manifest
+  and was not extracted on this host.
+- **Current branch/commit:** `feature/v6-8-smart-trip-planner-premium-driving`; implementation
+  head `e525993` plus documentation commit.
 - **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
   `V68TripPlannerTests`, `V68InsertionPlannerTests` and the `--ui-test-preview-68` fixture. None
   executed yet (no local Xcode/Swift toolchain).
-- **Next step:** compile/package build 40, run the targeted Full Verification filters and the
-  physical iPhone 14 checklist. Do not treat compilation as runtime acceptance.
+- **Next step:** run the targeted Full Verification filters and the physical iPhone 14 checklist.
+  Do not treat compilation as runtime acceptance. Recommended next milestone: V6.9 Background
+  Navigation, Battery & Stability.
 
 ## V6.7 (`1.9.0` build `36` checkpoint / build `37` final) — Advanced Lane Guidance
 

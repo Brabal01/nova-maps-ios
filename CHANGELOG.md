@@ -8,7 +8,7 @@
 - **Display modes:** Minimal, Standard and Advanced presentation ceilings. Existing individual toggles remain authoritative; safety warnings stay available in every mode.
 - **Smart alternatives:** offered route final arrival and difference are shown without inventing stop-level savings.
 - **Build 39 checkpoint:** Fast IPA [47338495783](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783) **succeeded** at `f4ef6bb`; artifact `NovaMaps-SideStore-Fast`, `4,580,063` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
-- **Verification:** build 40 is the final compile/package candidate. Targeted Full Verification and the physical iPhone 14 checklist remain mandatory.
+- **Build 40 verification:** Fast IPA [47341079250](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250) **succeeded** at `e525993`. Artifact [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250/artifacts/15845261051), `4,665,209` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. Expected IPA `NovaMaps-v2.0.0-SideStore.ipa`; SHA-256 is inside the artifact manifest. Targeted Full Verification and the physical iPhone 14 checklist remain mandatory.
 
 ## 2.0.0 build 38 - V6.8 Checkpoints 0-1: Maneuver Recovery & Smart Trip Planner
 
