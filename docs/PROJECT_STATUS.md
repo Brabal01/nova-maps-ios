@@ -24,7 +24,12 @@
   `sha256:df0a2b1d1eed2f0c07d60bce989a06d3fa3023c46febba9a17bd88da20019d4e`. It was superseded by
   build 45 so the final IPA includes the reliable-fix gate for service-area queries and preserves
   cached traffic rendering in Battery Saver.
-- **Build 45 (final):** pending push.
+- **Build 45 (final):** [run 47364402054](https://github.com/Brabal01/nova-maps-ios/actions/runs/47364402054)
+  **succeeded** at `83a87ee`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47364402054/artifacts/15854899102),
+  `5,107,627` bytes, ZIP digest
+  `sha256:8ebb2b5a5a5f80159c1e5085f00c582bc0da53637d388d97d08c80e5241c153f`, version `2.1.0` build
+  `45`, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
 - **Not verified:** XCTest, UI tests, Release Smoke, Full Verification and every physical iPhone 14
   journey. Compilation is not runtime acceptance.
 

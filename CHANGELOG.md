@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0 build 45 - V6.9 Background Navigation, Battery Intelligence & Long-Trip Stability
+
+- **Recovery v2:** canonical lifecycle (navigating, paused, arrived at stop, staying at stop, preparing, awaiting confirmation, completed) plus separate completed/skipped visit history. A restored arrived/staying stop reopens stationary, requires explicit Continue, never repeats the completed stop and never drops the next destination. Legacy V6.8 records migrate.
+- **Transactional persistence:** versioned envelope with SHA-256 integrity, primary and previous-valid slots, write validation before replacement, 24 h driving / 12 h walking retention, cycling and transit unsupported until V7. An unresolved newer stop never destroys a valid record; review-only records are restored but never auto-routed.
+- **Intermediate stops:** arrival no longer auto-advances. `continueAtStops` requires six distinct reliable fixes over ten seconds, mode-specific speed, 20 m accuracy and distance beyond the stop radius. Explicit Stay overrides the preference and movement alone cannot cancel it.
+- **Insertion:** one directed matrix rejects every position that projects a hard arrival-window or verified-opening-hours conflict before ranking. Manual insertion requires an explicit override, the final calculated schedule is validated before a user edit replaces the active route, matrix estimates are labelled separately from validated routes, and the validated alternative is reused when still fresh. Stale sheet indices are rejected.
+- **Parking:** only `maxheight` / `parking:maxheight` are vehicle clearance; generic `height` is never promoted.
+- **Background lifecycle:** essential location, progress, maneuvers, Czech voice and recovery stay session-owned. Optional traffic refresh is cancelled when the map is not visible. Free Drive remains foreground-only. No silent-audio keep-alive.
+- **Battery/thermal/memory:** one automatic resource policy with hysteresis (Balanced, Battery Saver, Maximum Accuracy), observing Low Power Mode, thermal state, memory pressure, GPS quality, speed and maneuver proximity. Accuracy is never reduced near a maneuver or while walking. Memory pressure releases only reconstructible caches.
+- **GPS/offline:** 5 s display-only dead reckoning preserved; one spoken GPS-loss notice per genuine outage after ~60 s; five-second stabilization before ordinary rerouting; offline deviation stops obsolete guidance, avoids polling and retries once through the request gate when connectivity returns.
+- **Audio:** one-second cancellable interruption replay with strict route/maneuver/cue-window/state validation; output loss cancels speech and never restarts through the speaker; music ducking and speech priorities preserved.
+- **Motorway service areas:** user-initiated, cache-first Overpass lookup for `highway=services` / `highway=rest_area` within 30 km of the user's own reliable fix, direction-aware, with mapped-facility attribution and no live-availability claim.
+- **Diagnostics:** runtime section plus privacy-safe counters for transitions, memory pressure, recovery writes, accepted/rejected fixes, audio events, thermal state, Low Power Mode and policy.
+- **Build 43:** Fast IPA [47361449170](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170) succeeded at `501bbe7`; artifact `5,039,073` bytes, ZIP SHA-256 `5d76fddfcc9c4e113d66e4ca7d5dbc79f4d394f5aa9b648df599b0c01c19f970`.
+- **Build 44 (intermediate):** [47363243398](https://github.com/Brabal01/nova-maps-ios/actions/runs/47363243398) succeeded at `79f80f7`; artifact `5,107,375` bytes, ZIP SHA-256 `df0a2b1d1eed2f0c07d60bce989a06d3fa3023c46febba9a17bd88da20019d4e`.
+- **Build 45 (final):** [47364402054](https://github.com/Brabal01/nova-maps-ios/actions/runs/47364402054) succeeded at `83a87ee`; [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47364402054/artifacts/15854899102), `5,107,627` bytes, ZIP SHA-256 `8ebb2b5a5a5f80159c1e5085f00c582bc0da53637d388d97d08c80e5241c153f`, expected IPA `NovaMaps-v2.1.0-SideStore.ipa`, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The IPA SHA-256 is inside the artifact manifest.
+- **Not verified:** XCTest, UI tests, Release Smoke, Full Verification and every physical iPhone 14 check. Live Activities are deferred to V11. Google Places and Waze remain deferred.
+
 ## 2.0.0 build 42 - V6.8 Checkpoints 2-4: Active Itinerary, Recovery, Parking & Premium Polish
 
 - **Active itinerary:** remaining-trip schedule projection with arrival, waiting, planned visit, final arrival and soft/hard conflicts; visit/constraint editing; reorder, skip and remove; completed/skipped history preserved across route replacement.
