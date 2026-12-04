@@ -90,11 +90,9 @@ struct TransitStopDetailView: View {
                     HStack {
                         Text("Departures")
                         Spacer()
-                        if let fetched = board?.fetchedAt {
-                            Text(fetched.formatted(date: .omitted, time: .shortened))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(board.fetchedAt.formatted(date: .omitted, time: .shortened))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 } footer: {
                     Text("Scheduled and predicted values are shown separately. Missing realtime data is not treated as on-time operation.")

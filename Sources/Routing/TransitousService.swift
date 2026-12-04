@@ -99,7 +99,10 @@ actor TransitousService {
             return TransitStopResult(stops: cached.1, fetchedAt: cached.0)
         }
         guard now.timeIntervalSince(lastStopRequest) >= 1.5 else {
-            throw stopCache[key].map { TransitStopResult(stops: $0.1, fetchedAt: $0.0) } ?? TransitServiceError.throttled
+            if let cached = stopCache[key] {
+                return TransitStopResult(stops: cached.1, fetchedAt: cached.0)
+            }
+            throw TransitServiceError.throttled
         }
         lastStopRequest = now
         guard var components = URLComponents(url: Self.baseURL.appendingPathComponent("map/stops"),
@@ -183,10 +186,10 @@ actor TransitousService {
                                       modes: [.other], parentID: nil)
         }
         let departures = reply.stopTimes.compactMap { item -> TransitDeparture? in
-            guard let scheduled = Self.date(item.place.scheduledDeparture ?? item.place.scheduledArrival),
-                  let expected = Self.date(item.place.departure ?? item.place.arrival) ?? scheduled else {
+            guard let scheduled = Self.date(item.place.scheduledDeparture ?? item.place.scheduledArrival) else {
                 return nil
             }
+            let expected = Self.date(item.place.departure ?? item.place.arrival) ?? scheduled
             let line = item.routeShortName ?? item.displayName ?? item.routeLongName ?? item.mode
             return TransitDeparture(
                 id: "\(item.tripId ?? "trip")|\(item.place.stopId ?? stopID)|\(scheduled.timeIntervalSince1970)",
