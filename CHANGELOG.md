@@ -3,8 +3,8 @@
 ## 1.8.0 build 35 - V6.6 Final: Directional Road-Sign Relevance
 
 - **Final relevance fix:** STOP and give-way nodes carrying an explicit travel direction are accepted even at a shared junction; undirected shared-junction nodes remain suppressed. This preserves the conservative side-road protection while honoring direction-specific mapped signs.
-- **Final artifact:** build 35 is the V6.6 V6.6 SideStore IPA. Build 34 remains a verified checkpoint artifact.
-- **Verification:** Fast IPA compile/package only; targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
+- **Final artifact:** build 35 is the final V6.6 SideStore IPA. Build 34 remains a verified checkpoint artifact.
+- **Verification:** Fast IPA [47310358810](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810) **succeeded** at `8b7e719` (3m 58s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810/artifacts/15829860619) is `4,039,124` bytes, digest `sha256:06e7b793774dbabab93551427c73f8bb3ad0cff112bf90be54ec2ed27ac2ce94`, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. Targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
 
 ## 1.8.0 build 34 - V6.6 Checkpoint 2: Global Road Intelligence 2.0 (verified)
 

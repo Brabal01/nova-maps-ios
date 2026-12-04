@@ -2,10 +2,10 @@
 
 ## V6.6 (`1.8.0` builds `33`/`34`/`35`)
 
-- **Builds 33 and 34 compiled and packaged only.** Build 35 is the final V6.6 artifact and is
-  pending compile at the time of this line. Automated XCTest and UI journeys have not been executed
-  on this Windows host. The targeted `Full Verification` workflow and physical iPhone 14 checklist
-  remain mandatory before claiming runtime acceptance.
+- **Builds 33, 34 and 35 compiled and packaged only.** Build 35 is the final V6.6 artifact.
+  Automated XCTest and UI journeys have not been executed on this Windows host. The targeted
+  `Full Verification` workflow and physical iPhone 14 checklist remain mandatory before claiming
+  runtime acceptance.
 - **Category-search fix is compile-verified, not device-verified.** The delayed SwiftUI callback
   and local-filter regressions are covered by unit tests and a deterministic UI journey, but the
   results require a Full Verification run and a real-device confirmation.

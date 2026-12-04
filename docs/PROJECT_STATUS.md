@@ -23,8 +23,12 @@
   `7d31cb8`; artifact
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734/artifacts/15828123494)
   (`4,038,953` bytes), tests `NOT RUN`.
-- **Build 35 final (pending):** direction-specific STOP/give-way relevance at shared junctions plus
-  final documentation. This is the final V6.6 artifact.
+- **Build 35 final (verified compile):** direction-specific STOP/give-way relevance at shared
+  junctions plus final documentation. Fast IPA
+  [47310358810](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810) succeeded at
+  `8b7e719`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810/artifacts/15829860619)
+  (`4,039,124` bytes), tests `NOT RUN`. This is the final V6.6 artifact.
 - **Tests:** `V66SearchRecoveryTests`, `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`,
   `V66CategorySearchUITests`. No local Xcode; manual `Full Verification` required.
 - **Provider limits:** Waze, Google Places, live Czech NDIC/ŘSD and mobile enforcement remain

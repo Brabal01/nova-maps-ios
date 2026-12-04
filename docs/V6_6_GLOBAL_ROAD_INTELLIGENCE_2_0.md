@@ -183,6 +183,17 @@ Olomouc -> Brno.
 - **Next step:** push build 35, record its artifact, then dispatch the targeted Full Verification
   runs and execute the iPhone 14 checklist.
 
+### 2026-12-04 - Build 35 final artifact
+
+- Build 35 Fast IPA [47310358810](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810)
+  **succeeded** at `8b7e719` (3m 58s). Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810/artifacts/15829860619),
+  `4,039,124` bytes, digest
+  `sha256:06e7b793774dbabab93551427c73f8bb3ad0cff112bf90be54ec2ed27ac2ce94`, tests `NOT RUN`.
+  This is the final V6.6 artifact.
+- **Next step:** dispatch the targeted Full Verification and execute the physical iPhone 14
+  checklist. No runtime acceptance is claimed from compilation.
+
 
 ## 10. Search entry-point comparison
 
@@ -385,8 +396,8 @@ Fast IPA compiles and packages only. Compilation is not runtime acceptance.
 - [x] Checkpoint 1 Fast IPA build 33 compiled/packaged.
 - [x] Checkpoint 2 road-intelligence implementation.
 - [x] Checkpoint 2 Fast IPA build 34 compiled/packaged.
-- [ ] Final Fast IPA build 35 compiled/packaged.
+- [x] Final Fast IPA build 35 compiled/packaged.
 - [ ] Targeted Full Verification executed.
 - [ ] Physical iPhone 14 checklist executed.
-- [ ] Final documentation links and artifact recorded.
+- [x] Final documentation links and artifact recorded.
 

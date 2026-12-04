@@ -33,14 +33,19 @@
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734/artifacts/15828123494),
   `4,038,953` bytes, digest
   `sha256:3630de1ec635f95735372fe0d31ab3c1d12dbc26cb0c6ca6fc361ae96f7fb4e7`, tests `NOT RUN`.
-- **Build 35 final (in progress):** includes the last direction-specific STOP/give-way relevance
-  fix at shared junctions and the final documentation. It is the final V6.6 artifact.
+- **Build 35 final (verified compile/package):** includes the direction-specific STOP/give-way
+  relevance fix at shared junctions and the final documentation. Fast IPA
+  [47310358810](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810) **succeeded** at
+  `8b7e719` (3m 58s). Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47310358810/artifacts/15829860619),
+  `4,039,124` bytes, digest
+  `sha256:06e7b793774dbabab93551427c73f8bb3ad0cff112bf90be54ec2ed27ac2ce94`, tests `NOT RUN`.
 - **Tests:** new `V66SearchRecoveryTests`, `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`
   and `V66CategorySearchUITests`; existing V6.5 suites are unchanged.
-- **Verification:** no local Xcode. Builds 33 and 34 compiled/packaged through `Fast IPA Build`;
+- **Verification:** no local Xcode. Builds 33, 34 and 35 compiled/packaged through `Fast IPA Build`;
   the targeted `Full Verification` filters and the iPhone 14 checklist remain manual.
-- **Next step:** finish build 35, record its artifact, then run the targeted Full Verification and
-  the physical iPhone 14 checklist.
+- **Next step:** run the targeted Full Verification and the physical iPhone 14 checklist. Do not
+  treat compilation as runtime acceptance.
 
 ## V6.5 (`1.7.0` build `32`) - Navigation Engine 2.0 & Radar Intelligence 2.0 (Final)
 
