@@ -7,6 +7,30 @@ enum GPSValidityState: String, Equatable, Sendable {
     case unavailable
 }
 
+/// Coarse, user-visible location quality. This is deliberately separate from route matching:
+/// a fix can be usable for guidance while the route match is ambiguous, and a poor fix must not
+/// automatically become a missed turn.
+enum NavigationGPSQuality: String, Equatable, Sendable {
+    case reliable
+    case reducedAccuracy
+    case approximate
+    case stale
+    case estimated
+    case unavailable
+
+    var isDegraded: Bool { self != .reliable }
+
+    static func evaluate(accuracy: Double?, fixAge: TimeInterval?, approximate: Bool,
+                         estimated: Bool, profile: NavigationProfile) -> NavigationGPSQuality {
+        guard let accuracy, accuracy.isFinite, accuracy >= 0 else { return .unavailable }
+        if approximate { return .approximate }
+        if estimated { return .estimated }
+        if let fixAge, !fixAge.isFinite || fixAge > profile.staleAfter { return .stale }
+        if accuracy > profile.eventAccuracy { return .reducedAccuracy }
+        return .reliable
+    }
+}
+
 enum RouteMatchState: String, Equatable, Sendable {
     case onRoute
     case withinPedestrianCorridor

@@ -199,6 +199,25 @@ struct NavigationDiagnosticsView: View {
                 }
             }
 
+            if log.rerouteSummary.attempts > 0 || log.rerouteSummary.staleResponses > 0 {
+                Section("Rerouting") {
+                    let reroute = log.rerouteSummary
+                    LabeledContent("Attempts", value: reroute.attempts.formatted())
+                    LabeledContent("Installed", value: reroute.successes.formatted())
+                    LabeledContent("Failures", value: reroute.failures.formatted())
+                    LabeledContent("Cancelled", value: reroute.cancellations.formatted())
+                    LabeledContent("Stale responses", value: reroute.staleResponses.formatted())
+                    LabeledContent("Last reason", value: reroute.lastReason)
+                    LabeledContent("Last outcome", value: reroute.lastOutcome)
+                    if let latency = reroute.lastLatencySeconds {
+                        LabeledContent("Last latency", value: latencyText(latency))
+                    }
+                    if let average = reroute.averageLatencySeconds {
+                        LabeledContent("Average latency", value: latencyText(average))
+                    }
+                }
+            }
+
             if let traffic = log.lastTraffic {
                 Section("Route traffic") {
                     LabeledContent("Active provider", value: traffic.provider)
@@ -256,6 +275,13 @@ struct NavigationDiagnosticsView: View {
             return (meters / 1_000).formatted(.number.precision(.fractionLength(0...1))) + " km"
         }
         return meters.formatted(.number.precision(.fractionLength(0))) + " m"
+    }
+
+    private func latencyText(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "—" }
+        return seconds < 10
+            ? seconds.formatted(.number.precision(.fractionLength(1))) + " s"
+            : seconds.formatted(.number.precision(.fractionLength(0))) + " s"
     }
 
     private func googleStatusLabel(_ state: GooglePlacesStatusStore.State) -> String {

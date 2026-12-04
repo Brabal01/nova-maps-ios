@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.7.0 build 29 - V6.5 Checkpoint 1: Navigation Accuracy Foundation
+
+- **GPS quality is separate from route matching.** `NavigationGPSQuality` distinguishes reliable, reduced-accuracy, approximate, stale, estimated and unavailable fixes. A poor fix no longer reads as a missed turn, and the diagnostics keep the categories distinct.
+- **Progress-jump protection.** `RouteGeometryIndex.match` now scores plausible travel from elapsed time and reported speed, adds a continuity factor to confidence, and marks an impossible forward jump unreliable. `NavigationTracker` freezes confirmed progress, maneuver advancement and arrival until a credible match returns.
+- **Short-outage continuity.** A 5-second display-only dead-reckoning estimate keeps the navigation marker moving through a tunnel/dropout. The estimate is never used for confirmed progress, maneuver/arrival events or average-speed distance.
+- **Faster, cleaner rerouting.** A confirmed deviation pre-empts an in-flight faster-route check; alternative checks no longer consume the replacement request gate. Replacement responses are validated against the current position and candidate geometry instead of rejecting a usable route because the origin moved during a slow response.
+- **Reroute diagnostics.** Attempts, installed routes, failures, cancellations, stale responses and last/average latency are exported in the navigation report.
+- **Prompt high-speed missed turns.** Driving deviations above ~79 km/h confirm after three samples and 3 seconds, while urban driving keeps the 4-second window. The deviation reason distinguishes a missed pending maneuver.
+- **Arrival at large venues.** Once the route endpoint is reached and the vehicle is stopped, a bounded venue radius handles imprecise destination pins. The strict radius remains while moving.
+- **Tests:** `V65NavigationAccuracyTests` covers GPS quality, implausible jumps, high-speed deviation, venue arrival and dead-reckoning bounds.
+- **Verification:** no local Xcode on the Windows host. Fast IPA build 29 compiles/packages only; automated tests require manual Full Verification.
+- See [V6.5 tracking](docs/V6_5_NAVIGATION_ENGINE_2_0.md), [radar](docs/RADAR_INTELLIGENCE_2_0.md), [Waze audit](docs/WAZE_INTEGRATION.md).
+
 ## 1.6.2 build 28 - V6.4.2 Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
 
 - **Map-first search:** an explicit search now presents its result layer automatically and settles into a compact summary instead of a half-height list. The complete list is one deliberate expansion away. A single unambiguous result focuses its red pin and opens the compact detail.

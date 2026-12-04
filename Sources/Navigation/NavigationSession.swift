@@ -67,6 +67,15 @@ final class NavigationSession {
     private(set) var etaSourceTime: Date?
     private(set) var needsRefresh = false
     private(set) var voicePaused = false
+    private(set) var gpsQuality: NavigationGPSQuality = .unavailable
+    private(set) var rerouteAttempts = 0
+    private(set) var rerouteSuccesses = 0
+    private(set) var rerouteFailures = 0
+    private(set) var staleRouteResponses = 0
+    private(set) var lastRerouteLatency: TimeInterval?
+    private(set) var averageRerouteLatency: TimeInterval?
+    private(set) var lastRerouteReason = "none"
+    private(set) var lastRerouteOutcome = "none"
 
     @ObservationIgnored var offline: () -> Bool = { false }
     @ObservationIgnored private let location: any NavigationLocationSource
@@ -79,6 +88,9 @@ final class NavigationSession {
     @ObservationIgnored private var cues = NavigationCuePolicy()
     @ObservationIgnored private var gate = NavigationRequestGate()
     @ObservationIgnored private var routeTask: Task<Void, Never>?
+    @ObservationIgnored private var activeRequestPurpose: Purpose?
+    @ObservationIgnored private var rerouteStartedAt: Date?
+    @ObservationIgnored private var rerouteLatencies: [TimeInterval] = []
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     @ObservationIgnored private var parkingTask: Task<Void, Never>?
     @ObservationIgnored private var recoveryTask: Task<Void, Never>?
@@ -417,6 +429,13 @@ final class NavigationSession {
 
         guard let update = tracker.receive(input, now: now, allowArrival: !needsRefresh && state != .recalculating) else {
             let profile = NavigationProfile(mode: mode)
+            gpsQuality = NavigationGPSQuality.evaluate(
+                accuracy: input.accuracy,
+                fixAge: max(0, now.timeIntervalSince(input.time)),
+                approximate: location.approximate,
+                estimated: false,
+                profile: profile
+            )
             // Separate GPS validity from route matching: a slightly inaccurate or jittery fix
             // does NOT mean GPS signal is lost. Only mark gpsUnavailable when GPS accuracy is
             // truly unusable (negative or far above maxAccuracy) or when no fixes arrive (handled in tick()).
@@ -432,6 +451,7 @@ final class NavigationSession {
         }
         frame = update
         lastFixTime = input.time
+        gpsQuality = location.approximate ? .approximate : update.gpsQuality
         if var updatedProgress = update.progress {
             updatedProgress.current = updatedProgress.current.map(presentedManeuver)
             updatedProgress.following = updatedProgress.following.map(presentedManeuver)
@@ -522,6 +542,26 @@ final class NavigationSession {
             }
             voice.stop()
         }
+        // Short tunnel/dropout continuity: move only the displayed marker from the last reliable
+        // fix. Progress, maneuvers, arrival and average-speed distance stay frozen.
+        if state == .gpsUnavailable, !simulated, let last = tracker.lastFix,
+           let estimate = tracker.estimatedDisplayPosition(at: now) {
+            frame = NavigationUpdate(
+                position: estimate.point,
+                raw: last.raw.point,
+                filtered: estimate.point,
+                heading: estimate.heading ?? frame?.heading ?? 0,
+                speed: last.speed,
+                progress: nil,
+                deviation: nil,
+                arrival: nil,
+                isEstimated: true,
+                compass: last.raw.compass,
+                horizontalAccuracy: last.raw.accuracy,
+                gpsQuality: .estimated
+            )
+        }
+        refreshGPSQuality(now: now)
         if mode == .transit, var tTracker = transitTracker {
             transitProgress = tTracker.evaluate(at: now, location: frame?.position, accuracy: nil)
             transitTracker = tTracker
@@ -557,6 +597,18 @@ final class NavigationSession {
         consecutiveReroutes = 0
         recentAutomatic = []
         voicePaused = false
+        gpsQuality = .unavailable
+        rerouteAttempts = 0
+        rerouteSuccesses = 0
+        rerouteFailures = 0
+        staleRouteResponses = 0
+        lastRerouteLatency = nil
+        averageRerouteLatency = nil
+        lastRerouteReason = "none"
+        lastRerouteOutcome = "none"
+        activeRequestPurpose = nil
+        rerouteStartedAt = nil
+        rerouteLatencies = []
         startupFilter = NavigationLocationFilter()
         tracker = NavigationTracker(mode: mode, simulated: simulated)
         gate = NavigationRequestGate()
@@ -632,7 +684,16 @@ final class NavigationSession {
             progress = update.progress
             frame = update
         }
-        if let seed { lastFixTime = seed.time }
+        if let seed {
+            lastFixTime = seed.time
+            gpsQuality = NavigationGPSQuality.evaluate(
+                accuracy: seed.accuracy,
+                fixAge: max(0, Date().timeIntervalSince(seed.time)),
+                approximate: location.approximate,
+                estimated: false,
+                profile: NavigationProfile(mode: mode)
+            )
+        }
         syncActivityState(at: Date())
         persist(force: true)
     }
@@ -666,10 +727,30 @@ final class NavigationSession {
             road.stop()
             state = .gpsUnavailable
             message = .permission
+            gpsQuality = .unavailable
         } else if location.approximate {
             road.stop()
             message = .approximate
+            gpsQuality = .approximate
         }
+    }
+
+    private func refreshGPSQuality(now: Date) {
+        guard visible else { gpsQuality = .unavailable; return }
+        if simulated { gpsQuality = .reliable; return }
+        if location.denied { gpsQuality = .unavailable; return }
+        if location.approximate { gpsQuality = .approximate; return }
+        if let frame, frame.isEstimated { gpsQuality = .estimated; return }
+        let profile = NavigationProfile(mode: mode)
+        if let lastFixTime, now.timeIntervalSince(lastFixTime) > profile.staleAfter {
+            gpsQuality = .stale
+            return
+        }
+        if let frame {
+            gpsQuality = frame.gpsQuality
+            return
+        }
+        gpsQuality = .unavailable
     }
 
     private func latestReliable(now: Date = Date()) -> FilteredNavigationFix? {
@@ -731,9 +812,24 @@ final class NavigationSession {
     }
 
     private func cancelRouteTask() {
+        if let activeRequestPurpose, activeRequestPurpose.isReroute {
+            lastRerouteOutcome = "cancelled"
+            log.recordRerouteCancellation()
+        }
         generation = UUID()
         routeTask?.cancel()
         routeTask = nil
+        activeRequestPurpose = nil
+        rerouteStartedAt = nil
+    }
+
+    private func recordRerouteOutcome(_ outcome: String, latency: TimeInterval?) {
+        lastRerouteOutcome = outcome
+        guard let latency, latency.isFinite, latency >= 0 else { return }
+        lastRerouteLatency = latency
+        rerouteLatencies.append(latency)
+        if rerouteLatencies.count > 20 { rerouteLatencies.removeFirst(rerouteLatencies.count - 20) }
+        averageRerouteLatency = rerouteLatencies.reduce(0, +) / Double(rerouteLatencies.count)
     }
 
     private func stopServices() {
@@ -768,6 +864,11 @@ private extension NavigationSession {
             return false
         }
 
+        var isReroute: Bool {
+            if case .replace = self { return true }
+            return false
+        }
+
         var retainsCurrentRouteOnFailure: Bool {
             switch self {
             case .edit, .park, .alternative: true
@@ -793,24 +894,41 @@ private extension NavigationSession {
             if geometry == nil { state = .startMismatch }
             return
         }
-        guard let origin = latestReliable(now: now)?.raw.point else {
+        guard let reliableFix = latestReliable(now: now) else {
             if manual { message = .stale }
             return
         }
-        if routeTask != nil {
-            if !manual { return }
-            if now < gate.earliest { message = .throttled; return }
-            cancelRouteTask()
-        }
-        guard gate.begin(at: now) else {
-            if manual { message = .throttled }
-            return
-        }
-        if !manual && !purpose.isAlternative { recentAutomatic.append(now) }
+        let origin = reliableFix.raw.point
 
+        if routeTask != nil {
+            if purpose.isAlternative { return }
+            // A confirmed deviation must pre-empt an in-flight alternative check. Waiting for an
+            // optional faster-route comparison is never allowed to delay a replacement route.
+            if activeRequestPurpose?.isAlternative == true {
+                cancelRouteTask()
+            } else if !manual {
+                return
+            } else if now < gate.earliest {
+                message = .throttled
+                return
+            } else {
+                cancelRouteTask()
+            }
+        }
         if purpose.isAlternative {
             nextAlternative = now.addingTimeInterval(max(90, settings.value.alternativeInterval))
         } else {
+            guard gate.begin(at: now) else {
+                if manual { message = .throttled }
+                return
+            }
+            if purpose.isReroute {
+                rerouteAttempts += 1
+                rerouteStartedAt = now
+                lastRerouteReason = purpose.diagnosticReason
+                lastRerouteOutcome = "pending"
+                log.recordRerouteAttempt(reason: purpose.diagnosticReason)
+            }
             voice.stop()
             state = .recalculating
             log.note(state: state, progress: progress, event: purpose.diagnosticReason)
@@ -821,6 +939,7 @@ private extension NavigationSession {
                 consecutiveReroutes += 1
             }
         }
+        if !manual && !purpose.isAlternative { recentAutomatic.append(now) }
 
         guard let final = newTargets.last else { return }
         let draft = RouteDraft(start: .coordinate(origin), destination: final,
@@ -829,28 +948,55 @@ private extension NavigationSession {
         let previousIdentity = targetIdentity(remainingTargets)
         let activeGeometry = geometry
         let activeOffset = geometryOffset
-        let currentHeading = latestReliable(now: now)?.course
-        let currentSpeed = latestReliable(now: now)?.speed ?? 0
+        let currentHeading = reliableFix.course
+        activeRequestPurpose = purpose
         routeTask = Task { [weak self] in
             guard let self else { return }
             do {
                 let plan = try await self.router.calculate(draft, now: now, heading: currentHeading)
-                guard self.generation == token, !Task.isCancelled,
-                      self.targetIdentity(self.remainingTargets) == previousIdentity else { return }
-                self.routeTask = nil
-                self.gate.completed(at: Date(), failure: false)
-                let maxDrift = purpose.isAlternative ? 140.0 : max(250.0, currentSpeed * 12.0)
-                guard let fix = self.latestReliable()?.raw,
-                      fix.point.distance(to: origin) <= maxDrift else {
-                    if !purpose.isAlternative { self.routeFailed(.stale, purpose: purpose) }
+                guard self.generation == token, !Task.isCancelled else {
+                    if self.generation != token {
+                        self.staleRouteResponses += 1
+                        self.log.recordStaleRouteResponse()
+                    }
                     return
                 }
+                guard self.targetIdentity(self.remainingTargets) == previousIdentity else {
+                    self.staleRouteResponses += 1
+                    self.log.recordStaleRouteResponse()
+                    return
+                }
+                self.routeTask = nil
+                self.activeRequestPurpose = nil
+                if !purpose.isAlternative {
+                    self.gate.completed(at: Date(), failure: false)
+                }
+                let latency = self.rerouteStartedAt.map { Date().timeIntervalSince($0) }
+                self.rerouteStartedAt = nil
+                let currentFix = self.latestReliable()?.raw
+
                 if purpose.isAlternative, let activeGeometry {
+                    guard let currentFix, currentFix.point.distance(to: origin) <= 140 else { return }
                     self.offer = NavigationAlternativeComparator.offer(
                         plan.alternatives, activeGeometry: activeGeometry, offset: activeOffset, targets: newTargets,
                         origin: origin, at: Date(), minimumSeconds: self.settings.value.fasterMinutes * 60
                     )
                 } else if let selected = plan.selected {
+                    // A replacement may start slightly behind us after a slow network response,
+                    // but it must still pass close to the confirmed current position. This is the
+                    // real connectivity test; elapsed-time drift alone rejects usable routes.
+                    let connects = currentFix.flatMap { RouteSpatial.nearest(to: $0.point, on: selected)?.distance }
+                    let corridor = max(90, (currentFix?.accuracy ?? 0) * 2.2)
+                    let originDrift = currentFix.map { $0.point.distance(to: origin) } ?? .infinity
+                    guard let connects, connects <= corridor, originDrift <= 1_500 else {
+                        if purpose.isReroute {
+                            self.rerouteFailures += 1
+                            self.recordRerouteOutcome("staleReplacement", latency: latency)
+                            self.log.recordRerouteFailure(outcome: "staleReplacement", latency: latency)
+                        }
+                        self.routeFailed(.stale, purpose: purpose)
+                        return
+                    }
                     if case let .park(original) = purpose {
                         self.originalDestination = original
                         self.parkingResults = []
@@ -858,13 +1004,35 @@ private extension NavigationSession {
                     }
                     self.consecutiveReroutes = 0
                     self.automaticBlocked = false
-                    self.install(selected, targets: newTargets, with: fix)
+                    if purpose.isReroute {
+                        self.rerouteSuccesses += 1
+                        self.recordRerouteOutcome("installed", latency: latency)
+                        self.log.recordRerouteSuccess(latency: latency)
+                    }
+                    self.install(selected, targets: newTargets, with: currentFix)
                 }
             } catch {
-                guard self.generation == token, !Task.isCancelled else { return }
+                guard self.generation == token, !Task.isCancelled else {
+                    if self.generation != token {
+                        self.staleRouteResponses += 1
+                        self.log.recordStaleRouteResponse()
+                    }
+                    return
+                }
                 self.routeTask = nil
+                self.activeRequestPurpose = nil
                 let issue = (error as? RoutingIssue) ?? (error as? RouteFailure)?.issue
-                self.gate.completed(at: Date(), failure: true, throttled: issue == .throttled)
+                if !purpose.isAlternative {
+                    self.gate.completed(at: Date(), failure: true, throttled: issue == .throttled)
+                }
+                let latency = self.rerouteStartedAt.map { Date().timeIntervalSince($0) }
+                self.rerouteStartedAt = nil
+                if purpose.isReroute {
+                    self.rerouteFailures += 1
+                    let outcome = issue == .throttled ? "throttled" : "failed"
+                    self.recordRerouteOutcome(outcome, latency: latency)
+                    self.log.recordRerouteFailure(outcome: outcome, latency: latency)
+                }
                 if self.consecutiveReroutes >= 3 && !purpose.retainsCurrentRouteOnFailure {
                     self.automaticBlocked = true
                     self.blockOrigin = origin

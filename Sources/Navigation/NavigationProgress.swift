@@ -22,7 +22,9 @@ struct DeviationDetector {
     private(set) var lastSuppressedReason: String?
 
     mutating func update(_ fix: FilteredNavigationFix, match: NavigationMatch?,
-                         profile: NavigationProfile) -> NavigationDeviation? {
+                         profile: NavigationProfile,
+                         upcoming: NavigationManeuver? = nil,
+                         upcomingDistance: Double? = nil) -> NavigationDeviation? {
         lastRerouteReason = nil
         lastSuppressedReason = nil
         let trustworthy = fix.raw.accuracy <= profile.eventAccuracy
@@ -105,12 +107,24 @@ struct DeviationDetector {
             state = .uncertain
         }
 
-        let requiredDuration: TimeInterval = profile.walking ? 4.5 : profile.cycling ? 4.5 : 4.0
+        // Faster roads need a shorter confirmation window: at 130 km/h four seconds is already
+        // ~145 m past the turn. The three-sample requirement still prevents a single bad fix from
+        // triggering a reroute. Slow urban traffic keeps the conservative window.
+        let movingSpeed = fix.speed ?? 0
+        let requiredDuration: TimeInterval = profile.walking ? 4.5
+            : profile.cycling ? 4.5
+            : (movingSpeed >= 22 ? 3.0 : 4.0)
         let fastDivergence = increasingCount >= 2 && distance > threshold * 1.45
         if let offSince, offCount >= 3, (time.timeIntervalSince(offSince) >= requiredDuration || fastDivergence) {
             state = .confirmedOffRoute
             wasOffRoute = true
-            lastRerouteReason = fastDivergence ? "fastDivergence" : "lateralOffRoute"
+            let passedManeuver = upcoming.flatMap { maneuver in
+                match.map { $0.offset > maneuver.offset + 8 }
+            } ?? false
+            let likelyMissedTurn = passedManeuver || (upcomingDistance ?? .infinity) < 12
+            lastRerouteReason = fastDivergence ? "fastDivergence"
+                : likelyMissedTurn ? "missedTurn"
+                : "lateralOffRoute"
             return .offRoute
         }
 
@@ -160,6 +174,7 @@ struct NavigationProgress: Equatable, Sendable {
     var currentSegment: Int? = nil
     var maneuverChangeReason: String? = nil
     var gpsValidity: GPSValidityState = .valid
+    var gpsQuality: NavigationGPSQuality = .reliable
     var routeMatchState: RouteMatchState = .onRoute
     var rerouteReason: String? = nil
     var rerouteSuppressedReason: String? = nil
@@ -186,6 +201,7 @@ struct NavigationUpdate: Equatable, Sendable {
     var isEstimated: Bool = false
     var compass: Double? = nil
     var horizontalAccuracy: Double? = nil
+    var gpsQuality: NavigationGPSQuality = .reliable
 
     enum Arrival: Equatable, Sendable {
         case stop(Int), destination
@@ -230,29 +246,54 @@ struct NavigationTracker {
     mutating func receive(_ input: NavigationFix, now: Date, allowArrival: Bool = true) -> NavigationUpdate? {
         guard let fix = filter.accept(input, now: now, profile: profile, simulation: simulated) else { return nil }
         guard let index, index.legs.indices.contains(leg), targets.indices.contains(leg) else {
+            let quality = NavigationGPSQuality.evaluate(
+                accuracy: input.accuracy, fixAge: max(0, now.timeIntervalSince(input.time)),
+                approximate: false, estimated: false, profile: profile
+            )
             return NavigationUpdate(position: fix.point, raw: input.point, filtered: fix.point,
                                     heading: heading.resolve(fix, matchedBearing: nil, profile: profile), speed: fix.speed,
-                                    progress: nil, deviation: nil, arrival: nil, compass: input.compass)
+                                    progress: nil, deviation: nil, arrival: nil, compass: input.compass,
+                                    gpsQuality: quality)
         }
 
         let currentLeg = index.legs[leg]
         let elapsed = lastMatchTime.map { input.time.timeIntervalSince($0) } ?? 0
+        let upcomingManeuver = currentLeg.maneuvers.dropFirst(maneuverIndex).first
+        let upcomingDistance = upcomingManeuver.map { max(0, $0.offset - lastOffset) }
         let match = index.match(fix, leg: leg, previous: lastMatch, elapsed: elapsed, profile: profile)
-        let deviation = detector.update(fix, match: match, profile: profile)
+        let deviation = detector.update(fix, match: match, profile: profile,
+                                        upcoming: upcomingManeuver, upcomingDistance: upcomingDistance)
         let reliable = match?.reliable == true
+        let plausible = match?.plausibleTravel ?? true
         let travelCourse = profile.walking ? (fix.movementCourse ?? fix.course) : fix.course
         let opposed = match.flatMap { match in
             travelCourse.map { abs(NavigationMath.delta(match.bearing, $0)) >= 120 }
         } == true && (fix.speed ?? 0) >= profile.courseSpeed
-        let gpsValidity: GPSValidityState = input.accuracy <= profile.eventAccuracy ? .valid : .reducedAccuracy
-        let guidanceQuality = reliable && deviation == nil && !opposed && input.accuracy <= profile.eventAccuracy
+        let gpsQuality = NavigationGPSQuality.evaluate(
+            accuracy: input.accuracy,
+            fixAge: max(0, now.timeIntervalSince(input.time)),
+            approximate: false,
+            estimated: false,
+            profile: profile
+        )
+        let gpsValidity: GPSValidityState
+        switch gpsQuality {
+        case .reliable: gpsValidity = .valid
+        case .reducedAccuracy, .approximate, .estimated: gpsValidity = .reducedAccuracy
+        case .stale: gpsValidity = .stale
+        case .unavailable: gpsValidity = .unavailable
+        }
+        let guidanceQuality = reliable && plausible && deviation == nil && !opposed && input.accuracy <= profile.eventAccuracy
 
-        if let match, reliable, input.accuracy <= profile.eventAccuracy {
+        if let match, reliable, plausible, input.accuracy <= profile.eventAccuracy {
             lastMatch = match
             lastMatchTime = input.time
         }
 
         lastChangeReason = nil
+        if reliable && !plausible {
+            lastChangeReason = "implausibleProgressJump"
+        }
         if let match, guidanceQuality {
             let moving = !hasGuidanceFix || !fix.isStationary || (fix.speed ?? 0) > 0.38
             if moving {
@@ -282,6 +323,8 @@ struct NavigationTracker {
             routeMatchState = .confirmedOffRoute
         } else if detector.state == .likelyOffRoute {
             routeMatchState = .temporaryDeviation
+        } else if !plausible {
+            routeMatchState = .matchingUncertain
         } else if match?.withinPedestrianCorridor == true && guidanceQuality {
             routeMatchState = .withinPedestrianCorridor
         } else if guidanceQuality {
@@ -290,7 +333,8 @@ struct NavigationTracker {
             routeMatchState = .matchingUncertain
         }
         let progress = makeProgress(currentLeg, now: input.time, reliable: guidanceQuality, match: match,
-                                    gpsValidity: gpsValidity, routeMatchState: routeMatchState)
+                                    gpsValidity: gpsValidity, gpsQuality: gpsQuality,
+                                    routeMatchState: routeMatchState)
         // Protect true user position while walking: show true filtered GPS position on the sidewalk
         // rather than forcibly snapping the pedestrian marker onto the vehicle road centerline.
         let presentedPosition: GeoPoint = profile.walking
@@ -307,8 +351,17 @@ struct NavigationTracker {
             arrival: arrival,
             isEstimated: false,
             compass: input.compass,
-            horizontalAccuracy: input.accuracy
+            horizontalAccuracy: input.accuracy,
+            gpsQuality: gpsQuality
         )
+    }
+
+    /// Display-only dead reckoning for a short GPS outage. The returned point must never be used
+    /// to advance confirmed progress, trigger maneuvers, complete a waypoint or finish a section.
+    func estimatedDisplayPosition(at time: Date) -> (point: GeoPoint, heading: Double?)? {
+        guard let last = filter.last,
+              let point = filter.estimatedPosition(at: time, profile: profile) else { return nil }
+        return (point, heading.value ?? last.course)
     }
 
     mutating func advance() -> Bool {
@@ -332,6 +385,7 @@ struct NavigationTracker {
 
     private mutating func makeProgress(_ active: RouteGeometryIndex.Leg, now: Date, reliable: Bool,
                                        match: NavigationMatch?, gpsValidity: GPSValidityState,
+                                       gpsQuality: NavigationGPSQuality,
                                        routeMatchState: RouteMatchState) -> NavigationProgress {
         let later = index.map { Array($0.legs.dropFirst(leg + 1)) } ?? []
         let length = max(1, active.to - active.from)
@@ -389,6 +443,7 @@ struct NavigationTracker {
             currentSegment: match?.segment,
             maneuverChangeReason: lastChangeReason,
             gpsValidity: gpsValidity,
+            gpsQuality: gpsQuality,
             routeMatchState: routeMatchState,
             rerouteReason: detector.lastRerouteReason,
             rerouteSuppressedReason: detector.lastSuppressedReason,
@@ -434,9 +489,16 @@ struct NavigationTracker {
         let unpassedTurns = currentLeg.maneuvers.dropFirst(maneuverIndex).filter {
             $0.kind != .destination && $0.kind != .waypoint && ($0.offset - match.offset) > 20
         }
-        guard unpassedTurns.isEmpty,
-              let target = targets[leg].point ?? currentLeg.route.option.geometry.last,
-              fix.raw.point.distance(to: target) <= profile.arrivalRadius + min(9, fix.raw.accuracy * 0.45) else {
+        let target = targets[leg].point ?? currentLeg.route.option.geometry.last
+        let strictRadius = profile.arrivalRadius + min(9, fix.raw.accuracy * 0.45)
+        // Large venues, parks and imprecise destination coordinates can leave the route endpoint
+        // tens of metres from the pin. Once the route endpoint is reached and the vehicle has
+        // actually stopped, accept a bounded venue radius. Never do this while still moving.
+        let stopped = fix.isStationary || (fix.speed ?? 0) < 1.5
+        let venueRadius = max(strictRadius, min(70, profile.arrivalRadius + fix.raw.accuracy * 1.6))
+        let acceptedRadius = stopped ? venueRadius : strictRadius
+        guard unpassedTurns.isEmpty, let target,
+              fix.raw.point.distance(to: target) <= acceptedRadius else {
             arrivalSince = nil
             arrivalCount = 0
             return nil

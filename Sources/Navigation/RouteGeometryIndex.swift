@@ -11,6 +11,10 @@ struct NavigationMatch: Equatable, Sendable {
     var headingDelta: Double? = nil
     var isContested: Bool = false
     var withinPedestrianCorridor: Bool = false
+    /// False when the candidate would require more travel than the elapsed time and reported
+    /// speed can explain. A GPS jump must never advance confirmed route progress.
+    var plausibleTravel: Bool = true
+    var continuityFactor: Double = 1.0
 }
 
 /// Adaptive lateral tolerance model for pedestrian navigation (sidewalks, opposite side of wide roads, plazas)
@@ -224,6 +228,7 @@ struct RouteGeometryIndex {
 
             // Continuity & forward-progression hysteresis to handle self-crossing & out-and-back routes.
             let continuityPenalty: Double
+            let plausibleTravel: Bool
             if let previous {
                 let deltaOffset = offset - previous.offset
                 if deltaOffset < -12 {
@@ -233,12 +238,28 @@ struct RouteGeometryIndex {
                     let gap = max(0, deltaOffset - continuity)
                     continuityPenalty = gap * 1.1
                 }
+                let expected = max(0, elapsed) * max(fix.speed ?? 0, profile.walking ? 1.5 : profile.cycling ? 5 : 10)
+                let maximum = expected + max(55, fix.raw.accuracy * 2.5)
+                plausibleTravel = deltaOffset <= maximum
             } else {
                 let gap = max(0, abs(offset - legs[leg].from) - continuity)
                 continuityPenalty = gap * 0.14
+                plausibleTravel = true
             }
 
-            let score = projection.distance + directionalPenalty + continuityPenalty
+            // A geographically near future segment must not win merely because the route crosses
+            // itself or runs on a parallel carriageway. The penalty keeps a plausible candidate
+            // ahead of an implausible one, while the final reliability check still rejects it.
+            let plausibilityPenalty: Double
+            if let previous, !plausibleTravel {
+                let expected = max(0, elapsed) * max(fix.speed ?? 0, profile.walking ? 1.5 : profile.cycling ? 5 : 10)
+                let maximum = expected + max(55, fix.raw.accuracy * 2.5)
+                plausibilityPenalty = 120 + max(0, offset - previous.offset - maximum) * 0.8
+            } else {
+                plausibilityPenalty = 0
+            }
+
+            let score = projection.distance + directionalPenalty + continuityPenalty + plausibilityPenalty
             let match = NavigationMatch(
                 point: NavigationMath.interpolate(segment.a, segment.b, projection.fraction),
                 offset: offset,
@@ -248,7 +269,8 @@ struct RouteGeometryIndex {
                 reliable: false,
                 confidence: 0,
                 headingDelta: headingDelta,
-                isContested: false
+                isContested: false,
+                plausibleTravel: plausibleTravel
             )
             ranked.append((match, score))
         }
@@ -274,14 +296,16 @@ struct RouteGeometryIndex {
         let grounded = match.distance <= corridorLimit
         let continuous = previous.map { abs(match.offset - $0.offset) <= continuity + 42 } ?? true
         let headingAcceptable = match.headingDelta.map { $0 < 105 } ?? true
-        let isReliable = grounded && continuous && !contested && headingAcceptable
+        let isReliable = grounded && continuous && !contested && headingAcceptable && match.plausibleTravel
         let withinPedestrianCorridor = profile.walking && isReliable && match.distance > 4.5
 
-        // Compute normalized confidence score in 0...1.
+        // Compute normalized confidence score in 0...1. Continuity is part of confidence so a
+        // weak but geometrically close match cannot masquerade as a trustworthy route position.
         let distFactor = max(0, min(1, 1 - match.distance / max(1, corridorLimit * 1.5)))
         let headingFactor = match.headingDelta.map { max(0, min(1, 1 - $0 / 135)) } ?? 0.85
         let contestFactor = contested ? 0.45 : 1.0
-        let confidence = max(0, min(1, distFactor * headingFactor * contestFactor))
+        let continuityFactor = match.plausibleTravel ? 1.0 : 0.2
+        let confidence = max(0, min(1, distFactor * headingFactor * contestFactor * continuityFactor))
 
         return NavigationMatch(
             point: match.point,
@@ -293,7 +317,9 @@ struct RouteGeometryIndex {
             confidence: confidence,
             headingDelta: match.headingDelta,
             isContested: contested,
-            withinPedestrianCorridor: withinPedestrianCorridor
+            withinPedestrianCorridor: withinPedestrianCorridor,
+            plausibleTravel: match.plausibleTravel,
+            continuityFactor: continuityFactor
         )
     }
 

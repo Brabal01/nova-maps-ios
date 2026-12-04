@@ -1,5 +1,14 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.5 (`1.7.0` build `29`) - Navigation Engine 2.0 & Radar Intelligence 2.0 (Checkpoint 1)
+
+- **Branch:** `feature/v6-5-navigation-radar-waze-intelligence`, branched from V6.4.2 at `0072e1b`. Tracking docs: [navigation](docs/V6_5_NAVIGATION_ENGINE_2_0.md), [radar](docs/RADAR_INTELLIGENCE_2_0.md), [Waze audit](docs/WAZE_INTEGRATION.md). Grill Me Round 1 is closed; do not re-open it without new evidence.
+- **Waze:** no authorised keyless source. Vela `main` has no Waze provider; PR #861 is closed and non-functional. Kite uses an undocumented GeoRSS/RT path with anonymous account registration and device impersonation; it was audited only, not copied. A plain probe returned HTTP 403. V6.5 ships no Waze data and reports the provider gap honestly.
+- **Checkpoint 1:** GPS quality is now a separate `NavigationGPSQuality` model. Route matching rejects implausible forward jumps without advancing progress. High-speed deviations confirm in 3 s after three samples. Short GPS outages use 5-second display-only dead reckoning; confirmed progress and average-speed distance stay frozen. Replacement routing pre-empts in-flight alternative checks and no longer consumes their gate. Replacement responses are validated against the current position. Reroute latency/stale/cancel counters are exported. Large-venue arrival uses a bounded stopped-vehicle radius.
+- **Radar direction:** the guided camera guard will be removed in Checkpoint 3. Current behaviour is unchanged in this build. The multi-way average-speed model and adaptive warning distance are documented and scheduled for build 31.
+- **Verification:** no local Xcode on this Windows host. Fast IPA compiles/packages only. `V65NavigationAccuracyTests` and all existing suites require the manual `Full Verification` workflow.
+- **Next step:** verify Fast IPA build 29, then implement Checkpoint 2/3 and produce build 31.
+
 ## V6.4.2 (`1.6.2` build `28`) - Map Search Experience 4.0, Roundabout Intelligence 3.0 & Navigation Polish
 
 - **Branch:** `feature/v6-4-2-map-search-navigation-intelligence`, branched from `feature/v6-4-1-crash-google-places-completion` at `3bd213d`. Tracking doc: [docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md](docs/V6_4_2_MAP_SEARCH_NAVIGATION_INTELLIGENCE.md). Decisions are closed; do not re-open them without new evidence.

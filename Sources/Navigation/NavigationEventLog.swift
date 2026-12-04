@@ -112,6 +112,18 @@ final class NavigationEventLog {
         }
     }
 
+    struct RerouteSummary: Equatable, Encodable {
+        var attempts = 0
+        var successes = 0
+        var failures = 0
+        var cancellations = 0
+        var staleResponses = 0
+        var lastLatencySeconds: Double? = nil
+        var averageLatencySeconds: Double? = nil
+        var lastReason = "none"
+        var lastOutcome = "none"
+    }
+
     struct RuntimeStateTransition: Equatable, Encodable, Sendable {
         let timestamp: TimeInterval
         let screen: String
@@ -138,7 +150,9 @@ final class NavigationEventLog {
     private(set) var lastRoundabout: RoundaboutObservation?
     private(set) var roundaboutSummary = RoundaboutSummary()
     private(set) var lastTraffic: TrafficObservation?
+    private(set) var rerouteSummary = RerouteSummary()
     private(set) var runtimeHealth = RuntimeHealthSnapshot()
+    private var rerouteLatencies: [TimeInterval] = []
 
     func recordScreenTransition(screen: String, subsystem: String, event: String) {
         runtimeHealth.currentScreen = screen
@@ -177,6 +191,42 @@ final class NavigationEventLog {
         guard let snapshot else { return }
         let observation = TrafficObservation(snapshot: snapshot, showsAppleFallback: showsAppleFallback)
         if lastTraffic != observation { lastTraffic = observation }
+    }
+
+    func recordRerouteAttempt(reason: String) {
+        rerouteSummary.attempts += 1
+        rerouteSummary.lastReason = reason
+        rerouteSummary.lastOutcome = "pending"
+    }
+
+    func recordRerouteSuccess(latency: TimeInterval?) {
+        rerouteSummary.successes += 1
+        rerouteSummary.lastOutcome = "installed"
+        recordRerouteLatency(latency)
+    }
+
+    func recordRerouteFailure(outcome: String, latency: TimeInterval?) {
+        rerouteSummary.failures += 1
+        rerouteSummary.lastOutcome = outcome
+        recordRerouteLatency(latency)
+    }
+
+    private func recordRerouteLatency(_ value: TimeInterval?) {
+        guard let value, value.isFinite, value >= 0 else { return }
+        rerouteSummary.lastLatencySeconds = value
+        rerouteLatencies.append(value)
+        if rerouteLatencies.count > 20 { rerouteLatencies.removeFirst(rerouteLatencies.count - 20) }
+        rerouteSummary.averageLatencySeconds = rerouteLatencies.reduce(0, +) / Double(rerouteLatencies.count)
+    }
+
+    func recordRerouteCancellation() {
+        rerouteSummary.cancellations += 1
+        rerouteSummary.lastOutcome = "cancelled"
+    }
+
+    func recordStaleRouteResponse() {
+        rerouteSummary.staleResponses += 1
+        rerouteSummary.lastOutcome = "staleResponse"
     }
 
     var enabled = false {
@@ -245,6 +295,8 @@ final class NavigationEventLog {
         entries.removeAll()
         lastRoundabout = nil
         roundaboutSummary = RoundaboutSummary()
+        rerouteSummary = RerouteSummary()
+        rerouteLatencies.removeAll()
     }
 
     func export(
@@ -260,6 +312,7 @@ final class NavigationEventLog {
             let roadObjects: NavigationRoadIntelligence.ObjectDiagnostics?
             let roundabout: RoundaboutObservation?
             let roundaboutSummary: RoundaboutSummary
+            let reroute: RerouteSummary
             let traffic: TrafficObservation?
             let search: SearchDiagnosticsSnapshot?
             let events: [Entry]
@@ -272,6 +325,7 @@ final class NavigationEventLog {
                                          runtimeHealth: runtimeHealth,
                                          routeRendering: renderDiagnostics, roadObjects: roadObjects,
                                          roundabout: lastRoundabout, roundaboutSummary: roundaboutSummary,
+                                         reroute: rerouteSummary,
                                          traffic: lastTraffic, search: searchDiagnostics, events: entries))
     }
 }
