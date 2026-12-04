@@ -1,6 +1,6 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.8 (`2.0.0` build `41`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
+## V6.8 (`2.0.0` build `42`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 
 - **Branch:** `feature/v6-8-smart-trip-planner-premium-driving`, branched from V6.7 at
   `8496eae72362dad940e157da852413824bfe200d`. Tracking document:
@@ -26,13 +26,13 @@
   **succeeded** at `f4ef6bb`. Artifact:
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783/artifacts/15842966489),
   `4,580,063` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. Version `2.0.0` build `39`.
-- **Checkpoint 2 (compiled in build 41):** active map-place selection through
+- **Checkpoint 2 (compiled in build 42):** active map-place selection through
   `MKMapFeatureAnnotation`/`MKMapItemRequest`, dropped-pin fallback, quick next-stop and
   best-position insertion with confirmation, destination replacement, remaining-itinerary
   schedule projection (arrival, waiting, visit, final arrival, conflicts), reorder/skip/remove,
   completed/skipped history that survives route replacement, explicit stay/continue, and bounded
   remaining-trip optimization with one matrix request plus one validated route.
-- **Checkpoint 3/4 (compiled in build 41):** Apple+Photon parking suggestions with exact-identity
+- **Checkpoint 3/4 (compiled in build 42):** Apple+Photon parking suggestions with exact-identity
   OSM fee/height/capacity/access/opening details, approximate walking distance and confirmation,
   parked-car marker and walking return, trip summary with planned visit and arrival comparison,
   Minimal/Standard/Advanced density, advanced motorway context with on-demand services, Free Drive
@@ -42,18 +42,17 @@
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250/artifacts/15845261051),
   `4,665,209` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Version `2.0.0`
   build `40`.
-- **Build 41 Fast IPA (verified compile/package, current):** [run 47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743)
-  **succeeded** at `cce3afe`. Artifact:
-  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023),
-  `4,844,075` bytes, ZIP digest
-  `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`,
+- **Build 42 Fast IPA (verified compile/package, current):** [run 47350757509](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509)
+  **succeeded** at `2872a1a`. Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509/artifacts/15849478290),
+  `4,906,149` bytes, ZIP digest
+  `sha256:1298b71dfe9e29b211cb1a23d14a6ebb4879f8f1122e257d59ebec2b607eb846`,
   `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Expected IPA:
   `NovaMaps-v2.0.0-SideStore.ipa`. The IPA SHA-256 is in the artifact manifest and the run summary;
   it was not extracted on this Windows host.
 - **Current branch/commit:** `feature/v6-8-smart-trip-planner-premium-driving`; implementation
-  head `9c0c951` plus documentation commit. Build 41 was compiled at `cce3afe`; `9c0c951` adds the
-  recovery review, unfinished-draft recovery and parked-car walking handoff and is awaiting its
-  own Fast IPA.
+  head `2872a1a`. Build 42 was compiled from `2872a1a`. The subsequent documentation commit only
+  updates handoff and tracking text.
 - **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
   `V68TripPlannerTests`, `V68InsertionPlannerTests`, `V68ActiveItineraryTests` and the
   `--ui-test-preview-68` fixture. None executed yet (no local Xcode/Swift toolchain).

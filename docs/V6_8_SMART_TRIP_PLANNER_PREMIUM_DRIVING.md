@@ -1,6 +1,6 @@
 # V6.8 - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 
-Status: **Checkpoints 0-4 implemented. Build 41 compiled/packaged as `UNVERIFIED - DEVICE TEST BUILD`. Automated XCTest/UI tests and physical iPhone 14 acceptance remain unexecuted.**
+Status: **Checkpoints 0-4 implemented. Build 42 compiled/packaged as `UNVERIFIED - DEVICE TEST BUILD`. Automated XCTest/UI tests and physical iPhone 14 acceptance remain unexecuted.**
 
 ## 1. Verified baseline
 
@@ -585,7 +585,7 @@ not extracted on this Windows host. Compilation is not runtime acceptance.
 Run targeted Full Verification and the physical iPhone 14 checklist. No further feature work is
 required for the V6.8 acceptance checklist that can be completed without device evidence.
 
-## 8d. Checkpoints 2-4 continuation (build 41)
+## 8d. Checkpoints 2-4 continuation (build 42)
 
 Status: **implemented and compiled/packaged; runtime acceptance not executed.**
 
@@ -659,11 +659,11 @@ Status: **implemented and compiled/packaged; runtime acceptance not executed.**
 
 ### Verification
 
-- Build 41 Fast IPA: [run 47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743)
-  **succeeded** at `cce3afe` (compiled/packaged only).
-- Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023),
-  `4,844,075` bytes, ZIP digest
-  `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`.
+- Build 42 Fast IPA: [run 47350757509](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509)
+  **succeeded** at `2872a1a` (compiled/packaged only).
+- Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509/artifacts/15849478290),
+  `4,906,149` bytes, ZIP digest
+  `sha256:1298b71dfe9e29b211cb1a23d14a6ebb4879f8f1122e257d59ebec2b607eb846`.
 - Expected IPA: `NovaMaps-v2.0.0-SideStore.ipa`; the IPA SHA-256 is recorded in the artifact
   manifest and run summary.
 - Automated tests, Release Smoke, Full Verification and physical iPhone 14 acceptance remain
@@ -684,6 +684,26 @@ Status: **implemented and compiled/packaged; runtime acceptance not executed.**
 Run the targeted Full Verification filters and the physical iPhone 14 checklist. Do not mark any
 item passed without evidence. Recommended next milestone: V6.9 Background Navigation, Battery &
 Stability.
+
+## 8e. Final verification inputs
+
+- Workflow: [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/workflows/full-verification.yml)
+  (`workflow_dispatch` only).
+- Branch: `feature/v6-8-smart-trip-planner-premium-driving`.
+- Implementation commit built by Fast IPA: `2872a1a` (`2.0.0` build `42`).
+- Full run inputs: `run_unit_tests=true`, `run_ui_tests=true`, `run_release_smoke=true`,
+  `test_filter` empty, `verify_full=false`, `guidance_smoke_only=false`, `smoke_apple=false`,
+  `smoke_osm=false`.
+- Targeted unit filters (run individually if desired):
+  `NovaMapsTests/V68ManeuverPreviewRecoveryTests`, `NovaMapsTests/V68TripPlannerTests`,
+  `NovaMapsTests/V68InsertionPlannerTests`, `NovaMapsTests/V68ActiveItineraryTests`.
+- Targeted UI filter: `NovaMapsUITests/V68ManeuverPreviewUITests`.
+- Release Smoke is independent of `test_filter` and must remain enabled for a Verified artifact.
+- The workflow uploads `NovaMaps-SideStore-Verified` only when the Debug unit/UI suite, Release
+  Smoke and flaky-retry gate all pass. Otherwise it uploads
+  `NovaMaps-SideStore-Diagnostic-UNVERIFIED`.
+- No PAT is required or requested. If workflow-dispatch permission is unavailable, the owner must
+  dispatch the run manually from the Actions UI with the inputs above.
 
 ## 9. Change log
 

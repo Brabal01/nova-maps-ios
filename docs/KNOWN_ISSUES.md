@@ -1,13 +1,13 @@
 # Known issues & verified limitations
 
-## V6.8 (`2.0.0` build `41`)
+## V6.8 (`2.0.0` build `42`)
 
-- **Build 41 is the current compile/package candidate:**
-  [run 47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743)
-  **succeeded** at `cce3afe`; artifact
-  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023),
-  `4,844,075` bytes, ZIP digest
-  `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`,
+- **Build 42 is the current compile/package candidate:**
+  [run 47350757509](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509)
+  **succeeded** at `2872a1a`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509/artifacts/15849478290),
+  `4,906,149` bytes, ZIP digest
+  `sha256:1298b71dfe9e29b211cb1a23d14a6ebb4879f8f1122e257d59ebec2b607eb846`,
   `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The IPA SHA-256 is inside the
   artifact manifest; it was not extracted on this host.
 - **No automated test has been executed on this Windows host.** `V68ManeuverPreviewRecoveryTests`,
@@ -48,7 +48,7 @@
   continuous location trace.
 - **Advanced display mode reuses existing verified contextual surfaces.** No new verified
   motorway-service-area dataset, prices, opening hours or live charging availability was added.
-- **No local Xcode; build 41 is a compile/package candidate only.** XCTest, Release Smoke and the
+- **No local Xcode; build 42 is a compile/package candidate only.** XCTest, Release Smoke and the
   physical iPhone 14 checklist remain mandatory.
 
 ## V6.7 (`1.9.0` builds `36`/`37`)

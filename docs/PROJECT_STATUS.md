@@ -1,6 +1,6 @@
 # Project status
 
-## V6.8 (`2.0.0` build `41`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
+## V6.8 (`2.0.0` build `42`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 
 - Branch `feature/v6-8-smart-trip-planner-premium-driving` from V6.7 at `8496eae`. Tracking:
   [V6.8](V6_8_SMART_TRIP_PLANNER_PREMIUM_DRIVING.md), Grill Me Round 1 and Round 2 closed.
@@ -13,22 +13,22 @@
   reorder, locks, visit durations, soft/hard time windows, arrive-by and DST math, verified hours
   snapshots, Valhalla/OSRM directed matrices, exact/constraint-aware optimization, Apple consent,
   full-route validation, comparison sheet, favorites/notes/duplicate and privacy-explicit sharing.
-- **Checkpoint 2 (compiled in build 41):** active MapKit place selection and dropped pins, quick
+- **Checkpoint 2 (compiled in build 42):** active MapKit place selection and dropped pins, quick
   next/best insertion, destination replacement, remaining-itinerary schedule projection, reorder,
   skip/remove, stay/continue, completed/skipped history preservation, directed matrix insertion
   with a route-position fallback, and bounded remaining-trip optimization.
-- **Checkpoint 3/4 (compiled in build 41):** parking suggestions with exact-identity OSM details,
+- **Checkpoint 3/4 (compiled in build 42):** parking suggestions with exact-identity OSM details,
   parked-car marker and walking return, trip summary with planned visit and arrival comparison,
-  Minimal/Standard/Advanced density, advanced motorway context, Free Drive → navigation transition,
+  Minimal/Standard/Advanced density, advanced motorway context, Free Drive to navigation transition,
   recovery review, and separate unfinished-draft recovery.
 - **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
   `V68TripPlannerTests`, `V68InsertionPlannerTests`, `V68ActiveItineraryTests` and the
   `--ui-test-preview-68` debug fixture. None executed yet.
-- **Build 41 Fast IPA:** [run 47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743)
-  **succeeded** at `cce3afe`. Artifact
-  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023),
-  `4,844,075` bytes, ZIP digest
-  `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`,
+- **Build 42 Fast IPA:** [run 47350757509](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509)
+  **succeeded** at `2872a1a`. Artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509/artifacts/15849478290),
+  `4,906,149` bytes, ZIP digest
+  `sha256:1298b71dfe9e29b211cb1a23d14a6ebb4879f8f1122e257d59ebec2b607eb846`,
   `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. IPA filename
   `NovaMaps-v2.0.0-SideStore.ipa`; the IPA SHA-256 is recorded in the artifact manifest.
 - **Not verified:** XCTest, UI tests, Release Smoke, Full Verification and every physical iPhone 14

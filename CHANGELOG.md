@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 build 41 - V6.8 Checkpoints 2-4: Active Itinerary, Recovery, Parking & Premium Polish
+## 2.0.0 build 42 - V6.8 Checkpoints 2-4: Active Itinerary, Recovery, Parking & Premium Polish
 
 - **Active itinerary:** remaining-trip schedule projection with arrival, waiting, planned visit, final arrival and soft/hard conflicts; visit/constraint editing; reorder, skip and remove; completed/skipped history preserved across route replacement.
 - **Insertion:** directed matrix best-position insertion with one matrix request, plus a route-position fallback validated by one real Apple route when matrix consent is absent. Confirmation is required before replacing the active route; failures preserve the original itinerary.
@@ -10,7 +10,7 @@
 - **Parking:** Apple+Photon suggestions with exact-identity OSM fee, height, capacity, access, type and opening details where mapped; approximate walking distance, confirmation, original-destination preservation and walking continuation. Parked-car marker and walking return added.
 - **Premium driving:** Free Drive → navigation transition; advanced motorway assistant using verified limits, tolls, restrictions and exits with user-initiated service search; trip summary planned-visit and arrival comparison.
 - **Display modes:** Minimal hides the secondary maneuver and rich contextual strips; Standard remains the default; Advanced adds itinerary progress, final arrival and motorway context. Existing toggles remain authoritative.
-- **Build 41 verification:** Fast IPA [47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743) **succeeded** at `cce3afe`. Artifact [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023), `4,844,075` bytes, ZIP digest `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. Expected IPA `NovaMaps-v2.0.0-SideStore.ipa`; targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
+- **Build 42 verification:** Fast IPA [47350757509](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509) **succeeded** at `2872a1a`. Artifact [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47350757509/artifacts/15849478290), `4,906,149` bytes, ZIP digest `sha256:1298b71dfe9e29b211cb1a23d14a6ebb4879f8f1122e257d59ebec2b607eb846`, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. Expected IPA `NovaMaps-v2.0.0-SideStore.ipa`; targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
 
 ## 2.0.0 build 40 - V6.8 Candidate: Active Navigation, Parked Car, Trip Summary & Display Modes
 
