@@ -254,8 +254,9 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         let fill = try XCTUnwrap(renderers.first { $0.lineWidth == RouteStyleSpec.translucentCorridorFillWidth })
         XCTAssertEqual(casing.strokeColor, RouteStyleSpec.drivingCasingBlue)
         XCTAssertEqual(fill.strokeColor, RouteStyleSpec.drivingTranslucentFallbackBlue)
-        XCTAssertGreaterThan(fill.strokeColor.cgColor.alpha, 0.5)
-        XCTAssertLessThan(fill.strokeColor.cgColor.alpha, 1.0)
+        let fillColor = try XCTUnwrap(fill.strokeColor)
+        XCTAssertGreaterThan(fillColor.cgColor.alpha, 0.5)
+        XCTAssertLessThan(fillColor.cgColor.alpha, 1.0)
     }
 
     // MARK: - Full-Width Traffic, Solid Walking Route, F-014, F-015, F-016
