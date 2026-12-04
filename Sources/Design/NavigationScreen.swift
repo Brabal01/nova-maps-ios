@@ -1,6 +1,7 @@
 import MapKit
 import SwiftUI
 import UIKit
+import Combine
 
 @MainActor
 struct NavigationScreen: View {
@@ -236,6 +237,10 @@ struct NavigationScreen: View {
                 trafficRefreshTask?.cancel()
                 trafficRefreshTask = nil
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            previewIndex.reset()
+            redraw(force: true)
         }
         .onDisappear {
             recentre?.cancel()
@@ -1442,6 +1447,10 @@ struct NavigationScreen: View {
     private func startTrafficLoop() {
         trafficRefreshTask?.cancel()
         trafficRefreshTask = nil
+        guard session.allowsOptionalTrafficRefresh else {
+            activeTraffic = nil
+            return
+        }
         guard session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute,
               let route = session.activeRoute else {
             activeTraffic = nil
@@ -1462,7 +1471,7 @@ struct NavigationScreen: View {
     }
 
     private func fetchActiveTraffic() async {
-        guard scenePhase == .active else { return }
+        guard scenePhase == .active, session.allowsOptionalTrafficRefresh else { return }
         guard session.guided, session.mode == .driving, let route = session.activeRoute else {
             if activeTraffic != nil {
                 activeTraffic = nil

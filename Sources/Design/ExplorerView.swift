@@ -1,6 +1,7 @@
 import MapKit
 import SwiftUI
 import UIKit
+import Combine
 
 @MainActor
 struct ExplorerView: View {
@@ -116,6 +117,12 @@ struct ExplorerView: View {
         .onChange(of: scenePhase) { _, value in
             navigation.setForeground(value != .background)
             location.setHeadingActive(!navigation.visible && value == .active)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            navigation.handleMemoryPressure()
+        }
+        .onChange(of: connectivity.isOffline) { _, offline in
+            if !offline { navigation.connectivityChanged() }
         }
         .onChange(of: navigation.visible, initial: true) { _, active in
             location.setHeadingActive(!active && scenePhase == .active)
@@ -372,7 +379,8 @@ struct ExplorerView: View {
             switch sheet {
             case .settings:
                 SettingsView(settings: settings, library: library, routes: routes.session.library,
-                             navigation: navigation.settings, road: navigation.road, log: navigation.log,
+                             navigation: navigation.settings, road: navigation.road,
+                             session: navigation, log: navigation.log,
                              search: search, onSimulation: prepareSimulation)
             case .layers:
                 LayersView(settings: settings, navigation: navigation.settings)

@@ -74,6 +74,21 @@ struct NavigationRecoveryWaypoint: Codable, Equatable, Sendable {
             ?? (reference == nil)
     }
 
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(reference, forKey: .reference)
+        try container.encodeIfPresent(publicTitle, forKey: .publicTitle)
+        try container.encodeIfPresent(customName, forKey: .customName)
+        try container.encodeIfPresent(plannedVisitSeconds, forKey: .plannedVisitSeconds)
+        try container.encodeIfPresent(timeWindow, forKey: .timeWindow)
+        try container.encodeIfPresent(isLocked, forKey: .isLocked)
+        try container.encodeIfPresent(notes, forKey: .notes)
+        try container.encodeIfPresent(openingHoursRequirement, forKey: .openingHoursRequirement)
+        try container.encodeIfPresent(verifiedOpeningHours, forKey: .verifiedOpeningHours)
+        try container.encode(needsVerification, forKey: .needsVerification)
+    }
+
     init(waypoint: RouteWaypoint) {
         id = waypoint.id
         reference = waypoint.reference
@@ -219,6 +234,22 @@ struct NavigationRecovery: Codable, Equatable, Sendable {
         if lifecycle == .arrivedAtStop || lifecycle == .stayingAtStop, arrivedWaypoint == nil {
             arrivedWaypoint = completedWaypoints?.last
         }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(waypoints, forKey: .waypoints)
+        try container.encodeIfPresent(arrivedWaypoint, forKey: .arrivedWaypoint)
+        try container.encodeIfPresent(originalDestination, forKey: .originalDestination)
+        try container.encodeIfPresent(completedWaypoints, forKey: .completedWaypoints)
+        try container.encodeIfPresent(skippedWaypoints, forKey: .skippedWaypoints)
+        try container.encode(mode, forKey: .mode)
+        try container.encode(preferences, forKey: .preferences)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encode(lifecycle, forKey: .lifecycle)
+        try container.encodeIfPresent(tripStartedAt, forKey: .tripStartedAt)
+        try container.encodeIfPresent(observedDistance, forKey: .observedDistance)
     }
 
     /// Structural validation protects the previous record from a corrupt or incoherent newer write.

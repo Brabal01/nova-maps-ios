@@ -7,11 +7,21 @@ protocol NavigationLocationSource: AnyObject {
     var onAccessChanged: (() -> Void)? { get set }
     var denied: Bool { get }
     var approximate: Bool { get }
+    var isUpdating: Bool { get }
 
     func start(mode: RouteMode, background: Bool)
     func setForeground(_ active: Bool)
     func updateBackground(_ background: Bool)
+    func applyResourcePolicy(accuracy: CLLocationAccuracy, distanceFilter: CLLocationDistance,
+                             headingActive: Bool)
     func stop()
+}
+
+extension NavigationLocationSource {
+    var isUpdating: Bool { false }
+    /// Test doubles and alternative sources that do not implement adaptive tuning remain valid.
+    func applyResourcePolicy(accuracy: CLLocationAccuracy, distanceFilter: CLLocationDistance,
+                             headingActive: Bool) {}
 }
 
 @MainActor
@@ -22,6 +32,11 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, Nav
     private var compass: Double?
     private var mode: RouteMode?
     private var wantsBackground = false
+    private var accuracyOverride: CLLocationAccuracy?
+    private var filterOverride: CLLocationDistance?
+    private var headingOverride: Bool?
+
+    var isUpdating: Bool { running }
 
     var onFix: ((NavigationFix) -> Void)?
     var onAccessChanged: (() -> Void)?
@@ -61,9 +76,22 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, Nav
         configure()
     }
 
+    func applyResourcePolicy(accuracy: CLLocationAccuracy, distanceFilter: CLLocationDistance,
+                             headingActive: Bool) {
+        guard accuracyOverride != accuracy || filterOverride != distanceFilter ||
+                headingOverride != headingActive else { return }
+        accuracyOverride = accuracy
+        filterOverride = distanceFilter
+        headingOverride = headingActive
+        configure()
+    }
+
     func stop() {
         mode = nil
         compass = nil
+        accuracyOverride = nil
+        filterOverride = nil
+        headingOverride = nil
         stopUpdates()
     }
 
@@ -83,9 +111,12 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, Nav
         }
         let fitness = mode == .walking || mode == .cycling
         manager.activityType = fitness ? .fitness : (mode == .transit ? .otherNavigation : .automotiveNavigation)
-        manager.desiredAccuracy = fitness || mode == .transit || !active ? kCLLocationAccuracyBest : kCLLocationAccuracyBestForNavigation
-        // The watchdog and arrival confirmation need fresh readings while stationary.
-        manager.distanceFilter = kCLDistanceFilterNone
+        let defaultAccuracy: CLLocationAccuracy = fitness || mode == .transit || !active
+            ? kCLLocationAccuracyBest : kCLLocationAccuracyBestForNavigation
+        manager.desiredAccuracy = accuracyOverride ?? defaultAccuracy
+        // The watchdog and arrival confirmation need fresh readings while stationary. The policy can
+        // request a small distance filter in battery saver, but never in background guidance.
+        manager.distanceFilter = filterOverride ?? kCLDistanceFilterNone
         manager.pausesLocationUpdatesAutomatically = false
         if let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String],
            modes.contains("location") {
@@ -96,7 +127,7 @@ final class NavigationLocationProvider: NSObject, CLLocationManagerDelegate, Nav
             manager.startUpdatingLocation()
             running = true
         }
-        if active, CLLocationManager.headingAvailable() {
+        if active, headingOverride ?? true, CLLocationManager.headingAvailable() {
             manager.startUpdatingHeading()
         } else {
             manager.stopUpdatingHeading()

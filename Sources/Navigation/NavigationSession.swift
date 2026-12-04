@@ -160,6 +160,8 @@ final class NavigationSession {
     private(set) var averageRerouteLatency: TimeInterval?
     private(set) var lastRerouteReason = "none"
     private(set) var lastRerouteOutcome = "none"
+    private(set) var resourceProfile: NavigationResourceProfile = .balanced
+    private(set) var memoryPressureActive = false
 
     @ObservationIgnored var offline: () -> Bool = { false }
     @ObservationIgnored private let location: any NavigationLocationSource
@@ -211,6 +213,13 @@ final class NavigationSession {
     @ObservationIgnored private var departureLastFix: Date?
     @ObservationIgnored private var departureLastPoint: GeoPoint?
     @ObservationIgnored private var currentInsertionOffer: NavigationInsertionOffer?
+    @ObservationIgnored private var resourcePolicy = NavigationResourcePolicy()
+    @ObservationIgnored private var resourceDecision: NavigationResourceDecision?
+    @ObservationIgnored private var powerObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var memoryPressureUntil: Date?
+    /// Last maneuver-associated cue, kept for the strict interruption replay validation.
+    @ObservationIgnored private var lastManeuverCue: (text: String, routeID: UUID, maneuverID: UUID,
+                                                     distance: Double, at: Date)?
 
     init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
          defaults: UserDefaults = .standard, roadProvider: (any RoadIntelligenceProvider)? = nil) {
@@ -223,6 +232,26 @@ final class NavigationSession {
         recoveryNote = store.note()
         self.location.onFix = { [weak self] in self?.receive($0) }
         self.location.onAccessChanged = { [weak self] in self?.accessChanged() }
+        let center = NotificationCenter.default
+        powerObservers.append(center.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshResourcePolicy() }
+        })
+        powerObservers.append(center.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshResourcePolicy() }
+        })
+        voice.onInterruptionReplay = { [weak self] text, priority in
+            self?.replayInterruptedCue(text, priority: priority)
+        }
+    }
+
+    deinit {
+        for observer in powerObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     var roadOptions: NavigationSettings.RoadValues {
@@ -326,6 +355,7 @@ final class NavigationSession {
         }
         location.start(mode: mode, background: settings.value.background)
         accessChanged()
+        refreshResourcePolicy()
     }
 
     func stepTransitLeg(forward: Bool) {
@@ -348,6 +378,7 @@ final class NavigationSession {
         prepare(mode: .driving, guided: false, simulated: false)
         location.start(mode: mode, background: false)
         accessChanged()
+        refreshResourcePolicy()
     }
 
     func restore() {
@@ -390,6 +421,7 @@ final class NavigationSession {
             location.start(mode: mode, background: settings.value.background)
         }
         accessChanged()
+        refreshResourcePolicy()
         recoveryTask = Task { [weak self] in
             var recovered: [RouteWaypoint] = []
             var unresolved = false
@@ -443,12 +475,80 @@ final class NavigationSession {
             road.stop()
         }
         location.setForeground(active)
+        refreshResourcePolicy()
         if active && visible { tick() }
     }
 
     func settingsChanged() {
         if !simulated { location.updateBackground(guided && settings.value.background) }
         if settings.value.voice == .muted { voice.stop() }
+        refreshResourcePolicy()
+    }
+
+    /// Called from the app's memory-warning observer. Reconstructible presentation caches are
+    /// released; route, itinerary, maneuver and recovery state are never touched.
+    func handleMemoryPressure() {
+        memoryPressureUntil = Date().addingTimeInterval(120)
+        memoryPressureActive = true
+        road.releaseDisposableCaches()
+        log.note(state: state, progress: progress, event: "memoryPressure")
+        refreshResourcePolicy()
+    }
+
+    var allowsOptionalTrafficRefresh: Bool {
+        resourceDecision?.allowsTrafficRefresh ?? true
+    }
+
+    /// Called when connectivity returns. At most one gated reroute is attempted and only when the
+    /// accepted route is no longer usable. There is no polling loop while offline.
+    func connectivityChanged() {
+        guard guided, !simulated, !offline(), state != .arrived, state != .ended else { return }
+        let offRoute = progress?.routeMatchState == .confirmedOffRoute
+        guard state == .startMismatch || offRoute else { return }
+        replanFromHere()
+    }
+
+    var locationStatusText: String {
+        if location.denied { return String(localized: "Denied") }
+        if location.approximate { return String(localized: "When In Use, approximate") }
+        return String(localized: "When In Use")
+    }
+
+    var locationUpdatesActive: Bool { location.isUpdating }
+
+    var lastFixAgeText: String? {
+        guard let lastFixTime else { return nil }
+        let age = max(0, Date().timeIntervalSince(lastFixTime))
+        return age < 2 ? String(localized: "Now") : "\(Int(age)) s"
+    }
+
+    private func refreshResourcePolicy(now: Date = Date()) {
+        if let until = memoryPressureUntil, now >= until {
+            memoryPressureUntil = nil
+            memoryPressureActive = false
+        }
+        let input = NavigationResourceInput(
+            mode: mode,
+            guided: guided,
+            foreground: active,
+            backgroundPreference: settings.value.background,
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermalRawValue: ProcessInfo.processInfo.thermalState.rawValue,
+            memoryPressure: memoryPressureActive,
+            gpsQuality: gpsQuality,
+            speed: frame?.speed,
+            maneuverDistance: progress?.maneuverDistance
+        )
+        let decision = resourcePolicy.update(input, now: now)
+        resourceDecision = decision
+        if resourceProfile != decision.profile { resourceProfile = decision.profile }
+        // A stationary hold or a pause intentionally stopped location; never restart it merely to
+        // apply a policy.
+        guard state != .idle, state != .ended, state != .paused,
+              state != .stoppedAtWaypoint, state != .arrived else { return }
+        location.applyResourcePolicy(accuracy: decision.desiredAccuracy,
+                                     distanceFilter: decision.distanceFilter,
+                                     headingActive: decision.headingActive)
     }
 
     func roadSettingsChanged() {
@@ -499,11 +599,14 @@ final class NavigationSession {
             recoveryWarning = nil
         }
         state = .ended
+        resourcePolicy.reset()
+        refreshResourcePolicy()
         targets = []
         stayedAtWaypoint = false
         staysOverrideAuto = false
         recoveredStop = nil
         resetDepartureMonitor()
+        lastManeuverCue = nil
         completedTargets = []
         skippedTargets = []
         remainingOptimization = .idle
@@ -786,7 +889,7 @@ final class NavigationSession {
     /// validations (the recommended position and the "next stop" position) then confirm the visible
     /// savings; matrix-only numbers are never labelled as validated full-route savings.
     func bestInsertionOffer(for waypoint: RouteWaypoint) async -> NavigationInsertionOffer? {
-        guard canQuickEdit, waypoint.point != nil,
+        guard canQuickEdit, let candidate = waypoint.point,
               let origin = latestReliable()?.raw.point ?? frame?.position else { return nil }
         let remaining = remainingTargets
         guard !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else { return nil }
@@ -828,7 +931,7 @@ final class NavigationSession {
         if let index = assessment?.recommendation?.index {
             indices.insert(index)
         } else if assessment == nil, let geometry {
-            indices.insert(NavigationInsertionPlanner.bestIndex(for: waypoint, remaining: remaining,
+            indices.insert(NavigationInsertionPlanner.bestIndex(for: candidate, remaining: remaining,
                                                                geometry: geometry))
         }
         for index in indices.sorted() {
@@ -867,7 +970,7 @@ final class NavigationSession {
                 }
             }
         } else if assessment == nil, let geometry {
-            let index = NavigationInsertionPlanner.bestIndex(for: waypoint, remaining: remaining,
+            let index = NavigationInsertionPlanner.bestIndex(for: candidate, remaining: remaining,
                                                              geometry: geometry)
             if let validation = validations[index], validation.hardConflicts.isEmpty {
                 recommendation = NavigationInsertionRecommendation(
@@ -1205,7 +1308,8 @@ final class NavigationSession {
     /// relevant maneuvers share the existing 3 km horizon, 600 m evaluation cadence, 16-tile bound
     /// and 20 s provider pacing.
     private func prefetchGuidanceTopologyIfNeeded() {
-        guard mode == .driving, guided, settings.road.enabled,
+        guard resourceDecision?.allowsTopologyPrefetch ?? true,
+              mode == .driving, guided, settings.road.enabled,
               activeProvider == .osrm || activeProvider == .valhalla,
               let geometry, let progress, progress.reliable else { return }
         if lastGuidancePrefetchRouteID != routeID {
@@ -1312,6 +1416,7 @@ final class NavigationSession {
         frame = update
         lastFixTime = input.time
         gpsQuality = location.approximate ? .approximate : update.gpsQuality
+        refreshResourcePolicy(now: now)
         if var updatedProgress = update.progress {
             updatedProgress.current = updatedProgress.current.map(presentedManeuver)
             updatedProgress.following = updatedProgress.following.map(presentedManeuver)
@@ -1341,6 +1446,8 @@ final class NavigationSession {
             log.note(state: state, progress: progress, event: update.deviation == .oppositeDirection ? "opposedCourse" : "offRoute")
             if simulated {
                 message = .deviation
+            } else if offline() {
+                message = .offline
             } else if routeTask == nil, !automaticBlocked {
                 message = .deviation
                 requestRoute(to: remainingTargets, purpose: .replace, manual: false)
@@ -1411,10 +1518,11 @@ final class NavigationSession {
                                              distance: progress.activeLaneDistance,
                                              speed: update.speed, mode: settings.value.voice,
                                              road: roadOptions, locale: Locale.current) {
-                speak(lanePrompt)
+                speak(lanePrompt, replayable: false)
             }
             checkParking(progress)
             if mode == .driving, settings.value.fasterRoutes, offer == nil,
+               resourceDecision?.allowsAlternativeChecks ?? true,
                now >= nextAlternative, progress.remainingTime >= 420, routeTask == nil {
                 requestRoute(to: remainingTargets, purpose: .alternative, manual: false)
             }
@@ -1435,6 +1543,7 @@ final class NavigationSession {
     func tick(now: Date = Date()) {
         guard visible, state != .paused, state != .arrived, state != .stoppedAtWaypoint,
               !holdsForWaypoint else { return }
+        refreshResourcePolicy(now: now)
         road.expire(now: now)
         let profile = NavigationProfile(mode: mode)
         let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
@@ -1690,7 +1799,7 @@ final class NavigationSession {
             currentTripSummary = makeTripSummary(now: Date(), arrived: true)
             store.clear()
             recovery = nil
-            speak(String(localized: "You have arrived."))
+            speak(String(localized: "You have arrived."), replayable: false)
         case let .stop(index):
             if targets.indices.contains(index) { recordCompletion(targets[index]) }
             holdsForWaypoint = true
@@ -1698,7 +1807,7 @@ final class NavigationSession {
             waypointReached = targets.indices.contains(index) ? targets[index].title : nil
             cancelRouteTask()
             persist(force: true)
-            speak(String(localized: "You reached a stop."))
+            speak(String(localized: "You reached a stop."), replayable: false)
             // Never advance instantly. When continueAtStops is on, continuation requires genuine
             // sustained departure evidence; an explicit Stay overrides it for this visit.
             departureStopPoint = targets.indices.contains(index) ? targets[index].point : nil
@@ -1801,8 +1910,29 @@ final class NavigationSession {
         }
     }
 
-    private func speak(_ text: String) {
-        if !simulated { voice.speak(text, settings: settings.value, paused: voicePaused) }
+    private func speak(_ text: String, replayable: Bool = true) {
+        if replayable, let current = progress?.current, let distance = progress?.maneuverDistance,
+           state == .navigating || state == .simulation {
+            lastManeuverCue = (text, routeID, current.id, distance, Date())
+        }
+        if !simulated {
+            voice.speak(text, settings: settings.value, paused: voicePaused,
+                        replayable: replayable)
+        }
+    }
+
+    /// Q9 validation: only the interrupted maneuver cue, only for the same route and maneuver, only
+    /// inside its cue window, only while guidance is running and voice is permitted.
+    private func replayInterruptedCue(_ text: String, priority: NavigationVoice.SpeechPriority) {
+        guard !simulated, !voicePaused, settings.value.voice != .muted,
+              state == .navigating || state == .simulation,
+              let cue = lastManeuverCue, cue.text == text, cue.routeID == routeID,
+              Date().timeIntervalSince(cue.at) <= 30,
+              let current = progress?.current, current.id == cue.maneuverID,
+              let distance = progress?.maneuverDistance, distance >= 2,
+              distance <= max(650, cue.distance + 150) else { return }
+        voice.speak(text, settings: settings.value, paused: false, priority: priority,
+                    replayable: true)
     }
 
     private func targetIdentity(_ targets: [RouteWaypoint]) -> [UUID] {
@@ -1995,7 +2125,7 @@ private extension NavigationSession {
             message = nil
             if !purpose.retainsCurrentRouteOnFailure {
                 needsRefresh = true
-                speak(String(localized: "Recalculating route."))
+                speak(String(localized: "Recalculating route."), replayable: false)
                 consecutiveReroutes += 1
             }
         }
@@ -2143,7 +2273,8 @@ private extension NavigationSession {
     }
 
     func checkParking(_ progress: NavigationProgress) {
-        guard mode == .driving, active, settings.value.parking, !parkingRequested,
+        guard resourceDecision?.allowsParkingDiscovery ?? true,
+              mode == .driving, active, settings.value.parking, !parkingRequested,
               progress.remainingStops == 0, progress.remainingDistance <= 2_000, !offline(),
               let destination = targets.last, !destination.isParking, let point = destination.point
         else { return }

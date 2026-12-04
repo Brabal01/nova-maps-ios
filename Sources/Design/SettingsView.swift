@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Bindable var routes: RouteLibrary
     let navigation: NavigationSettings
     let road: NavigationRoadIntelligence
+    let session: NavigationSession
     let log: NavigationEventLog
     let search: SearchEngine
     let onSimulation: (RouteMode) -> Void
@@ -172,6 +173,7 @@ struct SettingsView: View {
                     sectionGroup("Advanced") {
                         NavigationLink {
                             NavigationDiagnosticsView(log: log, settings: settings, navigation: navigation, road: road,
+                                                      session: session,
                                                       search: search, onSimulation: onSimulation)
                         } label: {
                             dashboardRow("Diagnostics", icon: "testtube.2", tint: .secondary, value: nil)

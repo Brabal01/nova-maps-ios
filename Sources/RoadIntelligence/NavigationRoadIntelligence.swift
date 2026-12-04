@@ -536,6 +536,15 @@ final class NavigationRoadIntelligence {
         invalidateDetails()
     }
 
+    /// Releases only reconstructible caches. The active tile, graph, enforcement data, current
+    /// details and any verified average-speed section state are preserved.
+    func releaseDisposableCaches() {
+        straightLaneCache.removeAll(keepingCapacity: false)
+        prefetchedTiles.removeAll(keepingCapacity: false)
+        prefetchTask?.cancel()
+        prefetchTask = nil
+    }
+
     func stop() {
         invalidateFix()
         generation = UUID()

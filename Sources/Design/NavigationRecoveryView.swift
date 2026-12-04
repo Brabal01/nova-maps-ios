@@ -117,13 +117,13 @@ struct NavigationRecoveryView: View {
 
     private func lifecycleTitle(_ lifecycle: NavigationRecoveryLifecycle) -> String {
         switch lifecycle {
-        case .navigating: String(localized: "Navigating")
-        case .paused: String(localized: "Paused")
-        case .arrivedAtStop: String(localized: "Arrived at stop")
-        case .stayingAtStop: String(localized: "Staying at stop")
-        case .preparing: String(localized: "Preparing")
-        case .awaitingConfirmation: String(localized: "Awaiting confirmation")
-        case .completed: String(localized: "Completed")
+        case .navigating: return String(localized: "Navigating")
+        case .paused: return String(localized: "Paused")
+        case .arrivedAtStop: return String(localized: "Arrived at stop")
+        case .stayingAtStop: return String(localized: "Staying at stop")
+        case .preparing: return String(localized: "Preparing")
+        case .awaitingConfirmation: return String(localized: "Awaiting confirmation")
+        case .completed: return String(localized: "Completed")
         }
     }
 

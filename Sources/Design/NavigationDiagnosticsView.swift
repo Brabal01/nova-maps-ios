@@ -7,11 +7,28 @@ struct NavigationDiagnosticsView: View {
     var settings: MapSettings? = nil
     let navigation: NavigationSettings
     let road: NavigationRoadIntelligence
+    let session: NavigationSession
     let search: SearchEngine
     let onSimulation: (RouteMode) -> Void
     @State private var document: Report?
     @State private var exporting = false
     @State private var exportFailed = false
+
+    private var thermalText: String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return String(localized: "Nominal")
+        case .fair: return String(localized: "Fair")
+        case .serious: return String(localized: "Serious")
+        case .critical: return String(localized: "Critical")
+        @unknown default: return String(localized: "Unknown")
+        }
+    }
+
+    private var backgroundServiceText: String {
+        guard session.guided else { return String(localized: "Not required") }
+        guard navigation.value.background else { return String(localized: "Disabled") }
+        return session.locationUpdatesActive ? String(localized: "Active") : String(localized: "Waiting")
+    }
 
     var body: some View {
         Form {
@@ -28,6 +45,31 @@ struct NavigationDiagnosticsView: View {
                 }
             }
             #endif
+
+            Section("Runtime") {
+                LabeledContent("Execution", value: session.state.rawValue)
+                LabeledContent("Guidance", value: session.guided
+                               ? String(localized: "Active") : String(localized: "Inactive"))
+                LabeledContent("Background preference", value: navigation.value.background
+                               ? String(localized: "On") : String(localized: "Off"))
+                LabeledContent("Background service", value: backgroundServiceText)
+                LabeledContent("Location", value: session.locationStatusText)
+                if let age = session.lastFixAgeText {
+                    LabeledContent("Last accepted fix", value: age)
+                }
+                LabeledContent("Routing provider", value: session.activeProvider.shortName)
+                LabeledContent("Resource policy", value: session.resourceProfile.title)
+                LabeledContent("Thermal state", value: thermalText)
+                LabeledContent("Low Power Mode", value: ProcessInfo.processInfo.isLowPowerModeEnabled
+                               ? String(localized: "On") : String(localized: "Off"))
+                LabeledContent("Memory pressure", value: session.memoryPressureActive
+                               ? String(localized: "Observed") : String(localized: "None"))
+                LabeledContent("Recovery read", value: session.store.lastReadOutcome.rawValue)
+                LabeledContent("Live Activities", value: String(localized: "Deferred to V11"))
+                Text("Capabilities are reported as available, active or deferred. A preference being on does not by itself prove that iOS keeps the process alive.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
             Section("Navigation diagnostics") {
                 Toggle("Record guidance diagnostics", isOn: $log.enabled)
