@@ -106,11 +106,13 @@ jobs:
         continue-on-error: true
         timeout-minutes: 20
         shell: bash
+        env:
+          NOVAMAPS_TEST_FILTER: ${{ inputs.test_filter }}
         run: |
-          sim_id="$(python3 scripts/select-simulator.py)"
+          sim_id="$(xcrun simctl list devices available -j | python3 scripts/select-simulator.py)"
           xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
             -destination "id=${sim_id}" -derivedDataPath build/sim \
-            -only-testing:"${{ inputs.test_filter }}" \
+            -only-testing:"$NOVAMAPS_TEST_FILTER" \
             test 2>&1 | tee build/logs/targeted-tests.log
 
       - name: Run Debug unit and UI tests on iPhone simulator
@@ -160,11 +162,66 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Enforce Full Verification Quality Gate
+        if: ${{ !cancelled() && !inputs.guidance_smoke_only }}
+        id: quality_gate
+        shell: bash
+        env:
+          NOVAMAPS_TEST_FILTER: ${{ inputs.test_filter }}
+          NOVAMAPS_DEBUG_REQUIRED: ${{ inputs.run_unit_tests || inputs.run_ui_tests }}
+          NOVAMAPS_RELEASE_REQUIRED: ${{ inputs.run_release_smoke }}
+          NOVAMAPS_FULL_SUITE_REQUIRED: ${{ inputs.run_unit_tests && inputs.run_ui_tests && inputs.run_release_smoke }}
+          NOVAMAPS_TARGETED_OUTCOME: ${{ steps.targeted_tests.outcome }}
+          NOVAMAPS_DEBUG_OUTCOME: ${{ steps.simulator_tests.outcome }}
+          NOVAMAPS_RELEASE_OUTCOME: ${{ steps.release_smoke.outcome }}
+          NOVAMAPS_ANALYSIS_OUTCOME: ${{ steps.test_analysis.outcome }}
+          NOVAMAPS_HAS_FLAKY: ${{ steps.test_analysis.outputs.has_flaky }}
+          NOVAMAPS_FAILED_COUNT: ${{ steps.test_analysis.outputs.failed_count }}
+          NOVAMAPS_DEBUG_PASSED: ${{ steps.test_analysis.outputs.debug_passed }}
+          NOVAMAPS_RELEASE_PASSED: ${{ steps.test_analysis.outputs.release_passed }}
+        run: |
+          if [[ -n "$NOVAMAPS_TEST_FILTER" ]]; then
+            if [[ "$NOVAMAPS_TARGETED_OUTCOME" != "success" ]]; then
+              echo "::error::Targeted test filter failed."
+              exit 1
+            fi
+          elif [[ "$NOVAMAPS_DEBUG_REQUIRED" == "true" && "$NOVAMAPS_DEBUG_OUTCOME" != "success" ]]; then
+            echo "::error::Debug simulator unit/UI tests failed. Verified IPA was withheld."
+            exit 1
+          fi
+          if [[ "$NOVAMAPS_RELEASE_REQUIRED" == "true" && "$NOVAMAPS_RELEASE_OUTCOME" != "success" ]]; then
+            echo "::error::Release (SideStore) simulator smoke tests failed. Verified IPA was withheld."
+            exit 1
+          fi
+          if [[ -n "$NOVAMAPS_TEST_FILTER" ]]; then
+            echo "Targeted verification passed."
+            exit 0
+          fi
+          if [[ "$NOVAMAPS_DEBUG_REQUIRED" == "true" || "$NOVAMAPS_RELEASE_REQUIRED" == "true" ]]; then
+            if [[ "$NOVAMAPS_ANALYSIS_OUTCOME" != "success" || "$NOVAMAPS_FAILED_COUNT" != "0" || "$NOVAMAPS_HAS_FLAKY" != "false" ]]; then
+              echo "::error::Test analysis did not confirm results free of failures and flaky retries. Verified IPA was withheld."
+              exit 1
+            fi
+          fi
+          if [[ "$NOVAMAPS_DEBUG_REQUIRED" == "true" && ! "$NOVAMAPS_DEBUG_PASSED" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Test analysis found no passing Debug results. Verified IPA was withheld."
+            exit 1
+          fi
+          if [[ "$NOVAMAPS_RELEASE_REQUIRED" == "true" && ! "$NOVAMAPS_RELEASE_PASSED" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Test analysis found no passing Release Smoke results. Verified IPA was withheld."
+            exit 1
+          fi
+          if [[ "$NOVAMAPS_FULL_SUITE_REQUIRED" == "true" ]]; then
+            echo "verified=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Requested verification checks passed."
+
       - name: Generate Release Manifest
         if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}
         id: release_manifest
         shell: bash
         run: |
+          # The manifest's flaky-free gate requires confirmed full-suite evidence.
           python3 scripts/write-release-manifest.py \
             --mode full \
             --ipa-validation build/logs/ipa-validation.json \
@@ -172,11 +229,11 @@ jobs:
             --build-outcome "${{ steps.sidestore.outcome }}" \
             --debug-outcome "${{ steps.simulator_tests.outcome || 'NOT RUN' }}" \
             --release-smoke-outcome "${{ steps.release_smoke.outcome || 'NOT RUN' }}" \
-            --has-flaky "${{ steps.test_analysis.outputs.has_flaky || 'false' }}" \
+            --has-flaky "${{ steps.quality_gate.outcome != 'success' || steps.quality_gate.outputs.verified != 'true' }}" \
             --output build/artifacts/release-manifest.json
 
       - name: Upload VERIFIED SideStore IPA
-        if: ${{ !cancelled() && inputs.test_filter == '' && inputs.run_unit_tests && inputs.run_ui_tests && inputs.run_release_smoke && steps.sidestore.outcome == 'success' && steps.simulator_tests.outcome == 'success' && steps.release_smoke.outcome == 'success' && steps.test_analysis.outputs.has_flaky != 'true' }}
+        if: ${{ !cancelled() && steps.release_manifest.outcome == 'success' && steps.quality_gate.outcome == 'success' && steps.quality_gate.outputs.verified == 'true' }}
         uses: actions/upload-artifact@v6
         with:
           name: NovaMaps-SideStore-Verified
@@ -188,7 +245,7 @@ jobs:
           retention-days: 14
 
       - name: Upload UNVERIFIED Diagnostic SideStore IPA
-        if: ${{ !cancelled() && steps.sidestore.outcome == 'success' && (inputs.test_filter != '' || !inputs.run_unit_tests || !inputs.run_ui_tests || !inputs.run_release_smoke || steps.simulator_tests.outcome != 'success' || steps.release_smoke.outcome != 'success' || steps.test_analysis.outputs.has_flaky == 'true') }}
+        if: ${{ !cancelled() && steps.release_manifest.outcome == 'success' && (steps.quality_gate.outcome != 'success' || steps.quality_gate.outputs.verified != 'true') }}
         uses: actions/upload-artifact@v6
         with:
           name: NovaMaps-SideStore-Diagnostic-UNVERIFIED
@@ -223,40 +280,3 @@ jobs:
             build/*.xcresult
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Enforce Full Verification Quality Gate
-        if: ${{ !cancelled() && !inputs.guidance_smoke_only }}
-        shell: bash
-        run: |
-          if [[ -n "${{ inputs.test_filter }}" ]]; then
-            if [[ "${{ steps.targeted_tests.outcome }}" != "success" ]]; then
-              echo "::error::Targeted test filter failed."
-              exit 1
-            fi
-            echo "Targeted test filter PASSED."
-            if [[ "${{ inputs.run_release_smoke }}" == "true" ]]; then
-              if [[ "${{ steps.release_smoke.outcome }}" != "success" ]]; then
-                echo "::error::Release (SideStore) simulator smoke tests failed."
-                exit 1
-              fi
-              echo "Release Smoke PASSED."
-            fi
-            exit 0
-          fi
-          if [[ "${{ inputs.run_unit_tests }}" == "true" || "${{ inputs.run_ui_tests }}" == "true" ]]; then
-            if [[ "${{ steps.simulator_tests.outcome }}" != "success" ]]; then
-              echo "::error::Debug simulator unit/UI tests failed. Verified IPA was withheld."
-              exit 1
-            fi
-          fi
-          if [[ "${{ inputs.run_release_smoke }}" == "true" ]]; then
-            if [[ "${{ steps.release_smoke.outcome }}" != "success" ]]; then
-              echo "::error::Release (SideStore) simulator smoke tests failed. Verified IPA was withheld."
-              exit 1
-            fi
-          fi
-          if [[ "${{ steps.test_analysis.outputs.has_flaky }}" == "true" ]]; then
-            echo "::error::Flaky test retry detected (${{ steps.test_analysis.outputs.flaky_count }}). Verified IPA was withheld."
-            exit 1
-          fi
-          echo "All Full Verification Quality Gates PASSED."
