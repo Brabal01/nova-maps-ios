@@ -1055,3 +1055,52 @@
 "Too many optimization requests. Try again later." = "Příliš mnoho žádostí o optimalizaci. Zkuste to později.";
 "Cross-provider travel-time estimates require explicit consent." = "Odhad cestovní doby od jiného poskytovatele vyžaduje výslovný souhlas.";
 "The itinerary exceeds the supported matrix size." = "Itinerář překračuje podporovanou velikost matice.";
+
+
+/* V6.8 Active Navigation Experience */
+"Selected place" = "Vybrané místo";
+"Loading place details" = "Načítání podrobností místa";
+"Calculating added time" = "Výpočet přidaného času";
+"Added time unavailable" = "Přidaný čas není dostupný";
+"Add as next stop" = "Přidat jako další zastávku";
+"Insert at best position" = "Vložit na nejvýhodnější místo";
+"Set as new destination" = "Nastavit jako nový cíl";
+"Keep remaining stops" = "Ponechat zbývající zastávky";
+"Set a new destination?" = "Nastavit nový cíl?";
+"Remaining required stops will be preserved where a valid route exists." = "Zbývající povinné zastávky zůstanou zachovány, pokud existuje platná trasa.";
+"Your current route and live guidance stay active while you decide." = "Současná trasa a živé navigování zůstávají aktivní, dokud se nerozhodnete.";
+"Stop editing is unavailable until the current route is active." = "Úprava zastávek není dostupná, dokud není aktivní současná trasa.";
+"Remaining itinerary" = "Zbývající itinerář";
+"Completed" = "Dokončeno";
+"Skipped" = "Přeskočeno";
+"Skip stop" = "Přeskočit zastávku";
+"Stop or pause to reorder, skip or replace remaining stops." = "Zastavte nebo pozastavte navigaci pro změnu pořadí, přeskočení nebo nahrazení zbývajících zastávek.";
+"Continue driving" = "Pokračovat v jízdě";
+"Stay at stop" = "Zůstat na zastávce";
+"Edit remaining stops" = "Upravit zbývající zastávky";
+"Restaurant" = "Restaurace";
+"Café" = "Kavárna";
+"Fuel station" = "Čerpací stanice";
+"EV charging" = "Nabíjení elektromobilu";
+"Parking" = "Parkování";
+"Supermarket" = "Supermarket";
+"Pharmacy" = "Lékárna";
+"Hotel" = "Hotel";
+"Restroom" = "Toalety";
+"Park" = "Park";
+"Hospital" = "Nemocnice";
+"Place" = "Místo";
+"Arrived at" = "Příjezd do";
+"Planned visit" = "Plánovaná návštěva";
+"Next" = "Další";
+"Next leg" = "Další úsek";
+
+
+"Arrived at %@" = "Příjezd do %@";
+"Planned visit %@" = "Plánovaná návštěva %@";
+"Next: %@" = "Další: %@";
+"Next leg %@" = "Další úsek %@";
+"About +%@" = "Přibližně +%@";
+
+
+"Stops & itinerary" = "Zastávky a itinerář";

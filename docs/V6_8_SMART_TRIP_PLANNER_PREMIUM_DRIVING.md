@@ -370,6 +370,13 @@ installable V6.8 Fast IPA remains build 38.
 Status: implemented locally; compile and runtime verification pending. Version is `2.0.0` build
 `38` candidate.
 
+**Build 38 Fast IPA (verified compile/package):** [run 47336300516](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516)
+**succeeded** at `4d06fa2` (1m 36s). Artifact:
+[NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516/artifacts/15841004096),
+`4,489,754` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The artifact is
+expected to contain `NovaMaps-v2.0.0-SideStore.ipa` and its manifest. Compilation is not runtime
+acceptance.
+
 ### Canonical itinerary
 
 - `RouteDraft` now supports 10 positions (origin + up to eight intermediate stops + destination),
@@ -458,6 +465,60 @@ Status: implemented locally; compile and runtime verification pending. Version i
 Checkpoint 2: remaining-itinerary overview during navigation, direct map-place selection, add as
 next stop, best-position insertion, destination replacement, route-context search, detour ranking,
 intermediate arrival/stay/continue, and draft recovery.
+
+## 8b. Checkpoint 2 implementation notes
+
+Status: implemented locally; build 39 compile verification pending.
+
+### Remaining itinerary management
+
+- `NavigationSession.completedTargets` and `skippedTargets` preserve completed and skipped history
+  in memory. `remainingTargets` continues to be the authoritative future sequence.
+- Remaining intermediate stops can be moved earlier/later, skipped or removed when the conservative
+  `canModify` state is available. The reliable physical location remains the routing origin.
+- The stop editor now shows completed, skipped and remaining stops with planned visit durations,
+  and exposes reorder/skip actions. It can be opened while driving for inspection; detailed editing
+  remains gated by the stopped/paused state.
+- The drawer tile is now `Stops & itinerary` and opens the overview even while moving.
+
+### Intermediate arrival and stay
+
+- `stayAtWaypoint()` pauses location/voice/road services while preserving the itinerary and the
+  arrived context. `continueAfterStay()` resumes and advances to the next leg without a manual
+  replan. `continueFromWaypoint()` remains the immediate continuation path.
+- The arrival card shows the arrived stop, planned visit, next destination, next-leg estimate and
+  explicit `Continue driving`, `Stay at stop` and `Edit remaining stops` actions.
+- Skipped stops are recorded separately from completed visits.
+
+### Map place selection and quick insertion
+
+- Tapping a native MapKit basemap POI during navigation now resolves `MKMapFeatureAnnotation`
+  through `MKMapItemRequest`. A placeholder is shown immediately; richer metadata fills in without
+  interrupting guidance.
+- The compact action sheet offers `Add as next stop`, `Insert at best position`, `Set as new
+  destination` and cancel. Destination replacement requires explicit confirmation and preserves
+  remaining required stops where a valid route exists.
+- Best insertion is direction-aware: the tapped place is located against the current route
+  geometry and inserted before the next remaining stop. It is not ranked by straight-line distance
+  to stops alone.
+- Additional remaining driving time is estimated with the selected routing provider and all
+  remaining stops; the sheet shows `Added time unavailable` rather than inventing a value.
+- Quick insertion uses a separate `canQuickEdit` capability and does not globally remove
+  `NavigationSession.canModify`. The active route remains visible and live guidance continues until
+  the replacement route is validated.
+
+### Tests and verification
+
+- Added `V68InsertionPlannerTests` for direction-aware best insertion. Completed/skipped history
+  and stay/continue state are implemented in the session; runtime verification is pending.
+- Build 39 Fast IPA is the compile/package verification candidate. No XCTest or physical journey
+  has been executed on this Windows host.
+
+### Next implementation step
+
+Checkpoint 3: parking assistant refinements, parked-car location, Free Drive 3.0, motorway
+assistant, Smart Alternatives 2.0, trip preview and trip summary. Then Checkpoint 4 display modes,
+UI polish, final build and documentation.
 
 ## 9. Change log
 

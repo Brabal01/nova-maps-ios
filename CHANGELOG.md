@@ -11,7 +11,7 @@
 - **Scheduling:** forward and arrive-by schedules include visits, waiting, overnight opening hours, whole-visit checks, local time zones and DST. Verified exact-identity OSM hours are captured into saved trips; unknown hours never imply open or closed.
 - **Optimization:** directed Valhalla matrix and OSRM table providers; Held-Karp exact search for ordinary static trips; constraint-aware exhaustive or bounded heuristic search for hard constraints and unlocked endpoints; explicit Apple cross-provider consent; final full-route validation with the selected provider; comparison sheet with matrix-vs-validated honesty.
 - **Saved trips and sharing:** favorites, private notes, duplicate with distinct identity, share preview with default exclusion of private labels, notes, precise coordinates, route geometry and restricted provider data.
-- **Verification:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`, `V68TripPlannerTests` and the `--ui-test-preview-68` fixture added. Not compiled or executed yet; Fast IPA and manual Full Verification remain mandatory.
+- **Verification:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`, `V68TripPlannerTests` and the `--ui-test-preview-68` fixture added. Fast IPA [47336300516](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516) **succeeded** at `4d06fa2` (1m 36s). Artifact [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516/artifacts/15841004096), `4,489,754` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
 
 ## 1.9.0 build 37 - V6.7 Complete: Straight-Through, Signboards & Lane Voice
 

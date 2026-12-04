@@ -4,9 +4,18 @@ import UIKit
 
 @MainActor
 struct NavigationScreen: View {
-    private enum Sheet: String, Identifiable {
+    private enum Sheet: Identifiable {
         case configuration, waypoints, layers
-        var id: String { rawValue }
+        case mapPlace(NavigationPlaceCandidate)
+
+        var id: String {
+            switch self {
+            case .configuration: "configuration"
+            case .waypoints: "waypoints"
+            case .layers: "layers"
+            case let .mapPlace(candidate): "mapPlace-\(candidate.id.uuidString)"
+            }
+        }
     }
 
     let session: NavigationSession
@@ -47,6 +56,7 @@ struct NavigationScreen: View {
     @State private var trafficRefreshTask: Task<Void, Never>?
     @State private var topHudHeight: CGFloat = 110
     @State private var bottomBarHeight: CGFloat = 96
+    @State private var mapFeatureTask: Task<Void, Never>?
     #if DEBUG
     @State private var simulator = NavigationSimulation()
     #endif
@@ -73,7 +83,8 @@ struct NavigationScreen: View {
                 MapCanvas(engine: map, settings: mapSettings, showLocation: false,
                           planningRoute: false, selectingRoutePoint: false,
                           routeContent: drawingWithRoadMarker, routeCamera: fit,
-                          awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in }, onFeature: { _ in },
+                          awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in },
+                          onFeature: selectMapFeature,
                           onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
                           navigationActive: true, forceTraffic: session.guided,
                           navigationFrame: cameraFrame, onNavigationGesture: gesture,
@@ -211,6 +222,8 @@ struct NavigationScreen: View {
             recentre?.cancel()
             trafficRefreshTask?.cancel()
             trafficRefreshTask = nil
+            mapFeatureTask?.cancel()
+            mapFeatureTask = nil
             previewIndex.reset()
             #if DEBUG
             simulator.stop()
@@ -230,6 +243,9 @@ struct NavigationScreen: View {
                     NavigationStopEditor(session: session, region: map.region, favorites: favorites)
                         .toolbar { dismissToolbar }
                 }
+            case let .mapPlace(candidate):
+                NavigationPlaceActionSheet(candidate: candidate, session: session,
+                                           units: mapSettings.units, locale: locale)
             }
         }
         #if DEBUG
@@ -1051,8 +1067,8 @@ struct NavigationScreen: View {
         VStack(spacing: 10) {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 if session.guided && session.state != .arrived && !session.simulated {
-                    drawerTile("Add stop", icon: "plus.circle.fill", tint: NovaPalette.accent,
-                               disabled: !session.canModify || session.geometry == nil) {
+                    drawerTile("Stops & itinerary", icon: "list.number", tint: NovaPalette.accent,
+                               disabled: session.geometry == nil) {
                         sheet = .waypoints
                     }
                     drawerTile("Repeat instruction", icon: "arrow.counterclockwise", tint: .indigo,
@@ -1149,11 +1165,50 @@ struct NavigationScreen: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(session.simulated)
         }
-        if session.state == .stoppedAtWaypoint {
-            Button("Continue to next stop", action: session.continueFromWaypoint)
-                .buttonStyle(.borderedProminent)
+        if let arrived = session.arrivedTarget {
+            VStack(alignment: .leading, spacing: 8) {
+                Label {
+                    Text("Arrived at \(arrived.title)")
+                        .font(.subheadline.weight(.bold))
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(NovaPalette.positive)
+                }
+                if let visit = arrived.plannedVisitSeconds, visit > 0 {
+                    Text("Planned visit \(RouteText.duration(visit, locale: locale))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let next = session.targetAfterArrival {
+                    Text("Next: \(next.title)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if let duration = session.nextLegDuration {
+                    Text("Next leg \(RouteText.duration(duration, locale: locale))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                HStack(spacing: 8) {
+                    if session.stayedAtWaypoint {
+                        Button("Continue driving") { session.continueAfterStay() }
+                            .buttonStyle(.borderedProminent)
+                    } else {
+                        Button("Continue driving") { session.continueFromWaypoint() }
+                            .buttonStyle(.borderedProminent)
+                        Button("Stay at stop") { session.stayAtWaypoint() }
+                            .buttonStyle(.bordered)
+                    }
+                    Button("Edit remaining stops") { sheet = .waypoints }
+                        .buttonStyle(.bordered)
+                }
+                .font(.caption.weight(.bold))
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .novaGlassCard(radius: 16, highlighted: true)
         }
-        if session.state == .paused {
+        if session.state == .paused && !session.stayedAtWaypoint {
             Button("Resume navigation", action: session.resume)
                 .buttonStyle(.borderedProminent)
         }
@@ -1530,6 +1585,49 @@ struct NavigationScreen: View {
         if camera == .following { return }
         recenterNonce = UUID()
         camera = .recentering
+    }
+
+    private var mapPlaceCandidate: NavigationPlaceCandidate? {
+        if case let .mapPlace(candidate) = sheet { return candidate }
+        return nil
+    }
+
+    private func selectMapFeature(_ feature: MKMapFeatureAnnotation) {
+        guard let point = GeoPoint(coordinate: feature.coordinate) else { return }
+        let placeholder = NavigationPlaceCandidate(
+            waypoint: RouteWaypoint.coordinate(point,
+                                                title: feature.title ?? String(localized: "Selected place")),
+            subtitle: nil,
+            category: feature.pointOfInterestCategory
+        )
+        sheet = .mapPlace(placeholder)
+        mapFeatureTask?.cancel()
+        mapFeatureTask = Task { @MainActor in
+            let request = MKMapItemRequest(mapFeatureAnnotation: feature)
+            do {
+                let item = try await withTaskCancellationHandler {
+                    try await request.mapItem
+                } onCancel: {
+                    Task { @MainActor in request.cancel() }
+                }
+                guard !Task.isCancelled, let current = mapPlaceCandidate,
+                      current.id == placeholder.id else { return }
+                var waypoint = current.waypoint
+                waypoint.title = item.name ?? waypoint.title
+                waypoint.reference = item.identifier.map { .applePlace($0.rawValue) }
+                    ?? waypoint.reference
+                waypoint.isParking = item.pointOfInterestCategory == .parking
+                sheet = .mapPlace(NavigationPlaceCandidate(
+                    id: current.id,
+                    waypoint: waypoint,
+                    subtitle: item.placemark.title,
+                    category: item.pointOfInterestCategory,
+                    isResolved: true
+                ))
+            } catch {
+                // The placeholder remains usable even when richer MapKit metadata is unavailable.
+            }
+        }
     }
 
     private func gesture(_ active: Bool) {

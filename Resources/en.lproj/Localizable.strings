@@ -1054,3 +1054,50 @@
 "Too many optimization requests. Try again later." = "Too many optimization requests. Try again later.";
 "Cross-provider travel-time estimates require explicit consent." = "Cross-provider travel-time estimates require explicit consent.";
 "The itinerary exceeds the supported matrix size." = "The itinerary exceeds the supported matrix size.";
+
+/* V6.8 Active Navigation Experience */
+"Selected place" = "Selected place";
+"Loading place details" = "Loading place details";
+"Calculating added time" = "Calculating added time";
+"Added time unavailable" = "Added time unavailable";
+"Add as next stop" = "Add as next stop";
+"Insert at best position" = "Insert at best position";
+"Set as new destination" = "Set as new destination";
+"Keep remaining stops" = "Keep remaining stops";
+"Set a new destination?" = "Set a new destination?";
+"Remaining required stops will be preserved where a valid route exists." = "Remaining required stops will be preserved where a valid route exists.";
+"Your current route and live guidance stay active while you decide." = "Your current route and live guidance stay active while you decide.";
+"Stop editing is unavailable until the current route is active." = "Stop editing is unavailable until the current route is active.";
+"Remaining itinerary" = "Remaining itinerary";
+"Completed" = "Completed";
+"Skipped" = "Skipped";
+"Skip stop" = "Skip stop";
+"Stop or pause to reorder, skip or replace remaining stops." = "Stop or pause to reorder, skip or replace remaining stops.";
+"Continue driving" = "Continue driving";
+"Stay at stop" = "Stay at stop";
+"Edit remaining stops" = "Edit remaining stops";
+"Restaurant" = "Restaurant";
+"Café" = "Café";
+"Fuel station" = "Fuel station";
+"EV charging" = "EV charging";
+"Parking" = "Parking";
+"Supermarket" = "Supermarket";
+"Pharmacy" = "Pharmacy";
+"Hotel" = "Hotel";
+"Restroom" = "Restroom";
+"Park" = "Park";
+"Hospital" = "Hospital";
+"Place" = "Place";
+"Arrived at" = "Arrived at";
+"Planned visit" = "Planned visit";
+"Next" = "Next";
+"Next leg" = "Next leg";
+
+
+
+"Arrived at %@" = "Arrived at %@";
+"Planned visit %@" = "Planned visit %@";
+"Next: %@" = "Next: %@";
+"Next leg %@" = "Next leg %@";
+"About +%@" = "About +%@";
+"Stops & itinerary" = "Stops & itinerary";

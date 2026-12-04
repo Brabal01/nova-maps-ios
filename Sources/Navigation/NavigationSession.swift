@@ -63,6 +63,8 @@ final class NavigationSession {
     private(set) var originalDestination: RouteWaypoint?
     private(set) var recovery: NavigationRecovery?
     private(set) var waypointReached: String?
+    private(set) var stayedAtWaypoint = false
+    private(set) var skippedTargets: [RouteWaypoint] = []
     private(set) var lastFixTime: Date?
     private(set) var etaSourceTime: Date?
     private(set) var needsRefresh = false
@@ -165,6 +167,8 @@ final class NavigationSession {
     func begin(_ route: NavigationRoute) {
         guard route.waypoints.count >= 2 else { return }
         prepare(mode: route.mode, guided: true, simulated: false)
+        stayedAtWaypoint = false
+        skippedTargets = []
         pendingRoute = route
         targets = Array(route.waypoints.dropFirst())
         preferences = route.preferences
@@ -266,6 +270,10 @@ final class NavigationSession {
 
     func resume() {
         guard state == .paused else { return }
+        if stayedAtWaypoint {
+            continueAfterStay()
+            return
+        }
         if simulated { state = .simulation; return }
         state = geometry == nil && guided ? .preparing : .gpsUnavailable
         location.start(mode: mode, background: guided && settings.value.background)
@@ -280,6 +288,8 @@ final class NavigationSession {
         }
         state = .ended
         targets = []
+        stayedAtWaypoint = false
+        skippedTargets = []
         geometry = nil
         progress = nil
         transitProgress = nil
@@ -304,12 +314,55 @@ final class NavigationSession {
     func skipWaypoint() {
         let remaining = remainingTargets
         guard guided, !simulated, remaining.count > 1 else { return }
+        skippedTargets.append(remaining[0])
         requestRoute(to: Array(remaining.dropFirst()), purpose: .edit, manual: true)
     }
 
     func continueFromWaypoint() {
         guard state == .stoppedAtWaypoint else { return }
+        stayedAtWaypoint = false
         stepToNextLeg()
+    }
+
+    /// Explicitly stay at an intermediate stop. The itinerary and completed history are preserved,
+    /// navigation services pause, and continuation does not require a manual replan.
+    func stayAtWaypoint() {
+        guard state == .stoppedAtWaypoint else { return }
+        stayedAtWaypoint = true
+        cancelRouteTask()
+        voice.stop()
+        road.stop()
+        location.stop()
+        state = .paused
+        persist(force: true)
+    }
+
+    func continueAfterStay() {
+        guard stayedAtWaypoint, state == .paused else { return }
+        stayedAtWaypoint = false
+        state = .stoppedAtWaypoint
+        location.start(mode: mode, background: guided && settings.value.background)
+        stepToNextLeg()
+    }
+
+    var arrivedTarget: RouteWaypoint? {
+        guard (state == .stoppedAtWaypoint || stayedAtWaypoint),
+              tracker.activeLeg >= 0, tracker.activeLeg < targets.count else { return nil }
+        return targets[tracker.activeLeg]
+    }
+
+    var targetAfterArrival: RouteWaypoint? {
+        guard let arrived = arrivedTarget,
+              let index = targets.firstIndex(where: { $0.id == arrived.id }),
+              index + 1 < targets.count else { return nil }
+        return targets[index + 1]
+    }
+
+    var nextLegDuration: TimeInterval? {
+        guard let arrived = arrivedTarget,
+              let index = targets.firstIndex(where: { $0.id == arrived.id }),
+              let geometry, index < geometry.legs.count else { return nil }
+        return geometry.legs[index].totalTime
     }
 
     func addStop(_ waypoint: RouteWaypoint, before index: Int) {
@@ -322,6 +375,104 @@ final class NavigationSession {
         modified.insert(waypoint, at: max(0, min(index, modified.count - 1)))
         requestRoute(to: modified, purpose: .edit, manual: true)
     }
+
+    /// Compact quick-action capability available while the vehicle is moving. It never enables the
+    /// detailed drag/scheduling editor, which remains gated by `canModify`.
+    var canQuickEdit: Bool {
+        guided && !simulated && visible && state != .arrived && !remainingTargets.isEmpty
+    }
+
+    var completedTargets: [RouteWaypoint] {
+        guard guided, !targets.isEmpty else { return [] }
+        let count = min(targets.count, tracker.activeLeg + (holdsForWaypoint ? 1 : 0))
+        return Array(targets.prefix(count))
+    }
+
+    @discardableResult
+    func addStopQuick(_ waypoint: RouteWaypoint, before index: Int) -> Bool {
+        guard canQuickEdit else {
+            message = .limits
+            return false
+        }
+        var remaining = remainingTargets
+        guard !remaining.isEmpty else { return false }
+        remaining.insert(waypoint, at: max(0, min(index, remaining.count - 1)))
+        requestRoute(to: remaining, purpose: .edit, manual: true)
+        return true
+    }
+
+    @discardableResult
+    func setDestinationQuick(_ waypoint: RouteWaypoint) -> Bool {
+        guard canQuickEdit else {
+            message = .limits
+            return false
+        }
+        var remaining = remainingTargets
+        guard !remaining.isEmpty else { return false }
+        remaining[remaining.count - 1] = waypoint
+        requestRoute(to: remaining, purpose: .edit, manual: true)
+        return true
+    }
+
+    func moveRemainingStop(from: Int, to: Int) {
+        var remaining = remainingTargets
+        guard canModify, remaining.count > 2,
+              remaining.indices.contains(from), remaining.indices.contains(to),
+              from != to, from < remaining.count - 1, to < remaining.count - 1 else { return }
+        remaining.insert(remaining.remove(at: from), at: to)
+        requestRoute(to: remaining, purpose: .edit, manual: true)
+    }
+
+    func removeRemainingStop(_ id: UUID) {
+        var remaining = remainingTargets
+        guard canModify, remaining.count > 1, remaining.last?.id != id,
+              let index = remaining.firstIndex(where: { $0.id == id }) else { return }
+        remaining.remove(at: index)
+        requestRoute(to: remaining, purpose: .edit, manual: true)
+    }
+
+    func skipRemainingStop(_ id: UUID) {
+        guard canModify, let stop = remainingTargets.first(where: { $0.id == id }),
+              remainingTargets.last?.id != id else { return }
+        skippedTargets.append(stop)
+        removeRemainingStop(id)
+    }
+
+    func replaceDestination(_ waypoint: RouteWaypoint) {
+        var remaining = remainingTargets
+        guard canModify, !remaining.isEmpty else { return }
+        remaining[remaining.count - 1] = waypoint
+        requestRoute(to: remaining, purpose: .edit, manual: true)
+    }
+
+    /// Direction-aware best insertion: locate the tapped place against the current route geometry
+    /// and insert before the next remaining stop. It never ranks by straight-line distance alone.
+    func bestInsertionIndex(for point: GeoPoint) -> Int {
+        let remaining = remainingTargets
+        guard remaining.count > 1 else { return 0 }
+        guard let geometry else { return max(0, remaining.count - 1) }
+        return NavigationInsertionPlanner.bestIndex(for: point, remaining: remaining,
+                                                     geometry: geometry)
+    }
+
+    /// Estimates the additional remaining driving time using the selected routing provider and all
+    /// remaining stops. Returns nil rather than a fabricated estimate when the route is unavailable.
+    func estimateInsertionDelay(for waypoint: RouteWaypoint, before index: Int) async -> TimeInterval? {
+        guard canQuickEdit,
+              let origin = latestReliable()?.raw.point ?? frame?.position else { return nil }
+        var remaining = remainingTargets
+        guard !remaining.isEmpty else { return nil }
+        remaining.insert(waypoint, at: max(0, min(index, remaining.count - 1)))
+        guard let final = remaining.last else { return nil }
+        let draft = RouteDraft(start: .coordinate(origin), destination: final,
+                               stops: Array(remaining.dropLast()), mode: mode,
+                               preferences: preferences)
+        guard let plan = try? await router.calculate(draft),
+              let duration = plan.selected?.duration else { return nil }
+        let current = progress?.remainingTime ?? 0
+        return max(0, duration - current)
+    }
+
 
     func chooseParking(_ place: PlaceResult, finishThere: Bool) {
         guard canModify, let destination, !remainingTargets.isEmpty else { return }
@@ -869,6 +1020,7 @@ final class NavigationSession {
     private func stepToNextLeg(automatic: Bool = false) {
         guard tracker.advance() else { return }
         holdsForWaypoint = false
+        stayedAtWaypoint = false
         progress = nil
         offer = nil
         state = simulated ? .simulation : .navigating

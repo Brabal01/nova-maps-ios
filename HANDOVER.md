@@ -16,12 +16,17 @@
   `.maneuverPreview`; `lastPreviewManeuverID` had been cleared by
   `interruptForManualGesture()`, so the next frame re-applied automatic framing; and preview
   geometry/presented maneuvers were recomputed several times per body evaluation.
+- **Build 38 Fast IPA (verified compile/package):** [run 47336300516](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516)
+  **succeeded** at `4d06fa2` (1m 36s). Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516/artifacts/15841004096),
+  `4,489,754` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Version `2.0.0`
+  build `38`. Compilation is not runtime acceptance.
 - **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
   `V68TripPlannerTests` and the `--ui-test-preview-68` debug fixture. None executed yet (no local
   Xcode/Swift toolchain).
-- **Next step:** request the build 38 Fast IPA to compile Checkpoints 0-1, then run the targeted
-  Full Verification filters and the physical iPhone 14 checklist. Do not treat compilation as
-  runtime acceptance.
+- **Next step:** run the targeted Full Verification filters and the physical iPhone 14 checklist,
+  then continue Checkpoint 2 (active-navigation stop insertion and remaining-itinerary management).
+  Do not treat compilation as runtime acceptance.
 
 ## V6.7 (`1.9.0` build `36` checkpoint / build `37` final) — Advanced Lane Guidance
 

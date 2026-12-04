@@ -17,6 +17,9 @@ struct NavigationStopEditor: View {
         @Bindable var search = session.search
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if session.guided {
+                    remainingSection
+                }
                 if session.canModify {
                     if let selected {
                         insertionSection(selected)
@@ -33,7 +36,7 @@ struct NavigationStopEditor: View {
             .padding(NovaLayout.gutter)
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle("Add stop")
+        .navigationTitle("Stops & itinerary")
         .onDisappear {
             lookup?.cancel()
             session.search.clear()
@@ -74,6 +77,92 @@ struct NavigationStopEditor: View {
             }
             .padding(14)
             .novaGlassCard(radius: 20)
+        }
+    }
+
+    private var remainingSection: some View {
+        let completed = session.completedTargets
+        let skipped = session.skippedTargets
+        let remaining = session.remainingTargets
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("Remaining itinerary")
+            VStack(spacing: 0) {
+                ForEach(completed) { stop in
+                    HStack(spacing: 10) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(NovaPalette.positive)
+                        Text(stop.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        Spacer()
+                        Text("Completed").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    Divider().padding(.leading, 44)
+                }
+                ForEach(skipped) { stop in
+                    HStack(spacing: 10) {
+                        Image(systemName: "forward.end.circle")
+                            .foregroundStyle(.secondary)
+                        Text(stop.title).font(.subheadline).lineLimit(1)
+                        Spacer()
+                        Text("Skipped").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    Divider().padding(.leading, 44)
+                }
+                ForEach(Array(remaining.enumerated()), id: \.element.id) { index, stop in
+                    HStack(spacing: 10) {
+                        Image(systemName: index == remaining.count - 1
+                              ? "flag.checkered" : "\(index + 1).circle.fill")
+                            .foregroundStyle(index == remaining.count - 1
+                                             ? NovaPalette.critical : .orange)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(stop.title)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            if stop.plannedVisit > 0 {
+                                Text("Planned visit \(RouteText.duration(stop.plannedVisit, locale: locale))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if session.canModify, index < remaining.count - 1 {
+                            Menu {
+                                if index > 0 {
+                                    Button("Move earlier", systemImage: "arrow.up") {
+                                        session.moveRemainingStop(from: index, to: index - 1)
+                                    }
+                                }
+                                if index < remaining.count - 2 {
+                                    Button("Move later", systemImage: "arrow.down") {
+                                        session.moveRemainingStop(from: index, to: index + 1)
+                                    }
+                                }
+                                Button("Skip stop", systemImage: "forward.end") {
+                                    session.skipRemainingStop(stop.id)
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 36, height: 44)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 48)
+                    if stop.id != remaining.last?.id { Divider().padding(.leading, 44) }
+                }
+            }
+            .novaGlassCard(radius: 18)
+
+            if !session.canModify {
+                Text("Stop or pause to reorder, skip or replace remaining stops.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
