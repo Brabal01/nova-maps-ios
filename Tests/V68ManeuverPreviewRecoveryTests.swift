@@ -57,10 +57,10 @@ final class V68ManeuverPreviewRecoveryTests: XCTestCase {
         XCTAssertEqual(controller.metrics.maneuverPreviewTransitions, transitions)
 
         // GPS/other unrelated frames keep ownership too.
-        var gps = manual
-        gps.point = GeoPoint(latitude: 49.5940, longitude: 17.2512)!
-        gps.heading = 50
-        gps.maneuverDistance = 180
+        var gps = baseFrame(point: GeoPoint(latitude: 49.5940, longitude: 17.2512)!)
+        gps.cameraState = .maneuverPreviewManual
+        gps.maneuverPreview = manual.maneuverPreview
+        gps.maneuverPreviewGeneration = manual.maneuverPreviewGeneration
         controller.update(on: map, frame: gps)
         XCTAssertEqual(controller.state, .maneuverPreviewManual)
         XCTAssertEqual(controller.metrics.maneuverPreviewTransitions, transitions)

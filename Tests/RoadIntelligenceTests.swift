@@ -207,7 +207,7 @@ final class RoadIntelligenceTests: XCTestCase {
 
     func testLiveQueryIsBoundedAndIncludesTopology() {
         let query = OverpassClient.query(RoadTile(at: point(0))!)
-        XCTAssertTrue(query.contains("[timeout:12][maxsize:33554432]"))
+        XCTAssertTrue(query.contains("[timeout:20][maxsize:33554432]"))
         XCTAssertTrue(query.contains(".roads out body geom"))
         XCTAssertTrue(query.contains("rel(bw.roads)[type=restriction]"))
         XCTAssertLessThan(query.utf8.count, 1_000)

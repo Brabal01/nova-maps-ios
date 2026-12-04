@@ -29,7 +29,7 @@ final class V66SearchRecoveryTests: XCTestCase {
         XCTAssertEqual(provider.suggestCount, 1, "A programmatic category title must not start autocomplete")
 
         let distant = suggestion(title: "Restaurace 29", subtitle: "Boskovice")
-        provider.suggestCallbacks.last?(distant)
+        provider.suggestCallbacks.last?([distant])
 
         XCTAssertEqual(engine.places.map(\.title), [local.title],
                        "A late autocomplete callback must never replace a committed category batch")

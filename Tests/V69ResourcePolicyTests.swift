@@ -63,7 +63,7 @@ final class V69ResourcePolicyTests: XCTestCase {
 
     func testBackgroundBatterySaverKeepsUnfilteredUpdatesForArrivalEvidence() {
         var policy = NavigationResourcePolicy()
-        let decision = policy.update(input(lowPower: true, foreground: false), now: start)
+        let decision = policy.update(input(foreground: false, lowPower: true), now: start)
         XCTAssertEqual(decision.profile, .batterySaver)
         XCTAssertEqual(decision.distanceFilter, kCLDistanceFilterNone)
     }

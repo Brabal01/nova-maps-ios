@@ -16,6 +16,7 @@ final class V7TransitFoundationTests: XCTestCase {
         XCTAssertEqual(TransitVehicleKind(motis: "UNKNOWN_MODE"), .other)
     }
 
+    @MainActor
     func testFavoriteStopsPersistLocally() throws {
         let suite = "V7TransitFavorites-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -24,13 +25,17 @@ final class V7TransitFoundationTests: XCTestCase {
         let stop = TransitStopSummary(id: "stop-1", name: "Olomouc hlavní nádraží",
                                       point: try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.278)),
                                       modes: [.rail, .tram], parentID: nil)
-        XCTAssertFalse(store.contains(stop.id))
+        let initiallyContains = store.contains(stop.id)
+        XCTAssertFalse(initiallyContains)
         store.toggle(stop)
-        XCTAssertTrue(store.contains(stop.id))
+        let containsAfterToggle = store.contains(stop.id)
+        XCTAssertTrue(containsAfterToggle)
         let reloaded = FavoriteTransitStopStore(defaults: defaults)
-        XCTAssertEqual(reloaded.stops.first?.id, "stop-1")
+        let reloadedStops = reloaded.stops
+        XCTAssertEqual(reloadedStops.first?.id, "stop-1")
         reloaded.toggle(stop)
-        XCTAssertFalse(reloaded.contains(stop.id))
+        let containsAfterRemoval = reloaded.contains(stop.id)
+        XCTAssertFalse(containsAfterRemoval)
     }
 
     func testStopsAndDeparturesDecodeScheduledAndRealtimeSeparately() async throws {

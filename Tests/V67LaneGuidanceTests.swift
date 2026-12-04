@@ -609,7 +609,8 @@ final class V67LaneGuidanceTests: XCTestCase {
           ]
         }
         """
-        let tile = try XCTUnwrap(RoadTile(at: GeoPoint(latitude: 49.0, longitude: 17.0010)))
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0010))
+        let tile = try XCTUnwrap(RoadTile(at: point))
         return try RoadGraph(data: Data(json.utf8), tile: tile, fetchedAt: Date())
     }
 
@@ -649,7 +650,8 @@ final class V67LaneGuidanceTests: XCTestCase {
           ]
         }
         """
-        let tile = try XCTUnwrap(RoadTile(at: GeoPoint(latitude: 49.0, longitude: 17.0010)))
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0010))
+        let tile = try XCTUnwrap(RoadTile(at: point))
         return try RoadGraph(data: Data(json.utf8), tile: tile, fetchedAt: Date())
     }
 
