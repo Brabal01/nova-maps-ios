@@ -78,7 +78,7 @@ actor ServiceAreaProvider {
         inFlight[key] = task
         defer { inFlight[key] = nil }
         let areas = try await task.value
-        cache[key] = (areas, now)
+        cache[key] = (areas: areas, fetchedAt: now)
         if cache.count > Self.maximumCacheEntries,
            let oldest = cache.min(by: { $0.value.fetchedAt < $1.value.fetchedAt }) {
             cache.removeValue(forKey: oldest.key)

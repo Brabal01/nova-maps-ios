@@ -212,6 +212,12 @@ Not verified yet: XCTest, UI tests, Release Smoke, Full Verification, physical d
 - Runtime diagnostics section and privacy-safe counters for transitions, memory pressure, recovery
   writes, accepted/rejected fixes, audio events, thermal state, Low Power Mode and policy.
 - Tests added: `V69ResourcePolicyTests`, `V69LongSessionTests`. Build 43 tests remain unexecuted.
+- **Build 44 (intermediate packaging build):** [run 47363243398](https://github.com/Brabal01/nova-maps-ios/actions/runs/47363243398)
+  **succeeded** at `79f80f7`; artifact `5,107,375` bytes, ZIP digest
+  `sha256:df0a2b1d1eed2f0c07d60bce989a06d3fa3023c46febba9a17bd88da20019d4e`. Superseded by build 45
+  to include the reliable-fix gate for service-area queries and preserve cached traffic rendering
+  in Battery Saver.
+- **Build 45 (final):** pending push; version `2.1.0` build `45`.
 
 ## 9. Next implementation step
 
@@ -238,4 +244,65 @@ targeted filter and Release Smoke together when both are selected; they are not 
 
 Only the established gates may produce `NovaMaps-SideStore-Verified`. A Fast IPA remains
 `UNVERIFIED - DEVICE TEST BUILD`.
+
+## 11. Physical iPhone 14 acceptance checklist
+
+Run the same checks once with the SideStore IPA and once with the LiveContainer-hosted app. Record
+the installation method, iOS version, settings and any difference. A check is only `passed` with
+evidence.
+
+1. Start ordinary driving guidance; confirm route, lane strip and Czech voice.
+2. Lock the screen for at least 10 minutes; confirm spoken turns continue where iOS allows and
+   record whether the process stayed active.
+3. Unlock; confirm route progress, camera, lane strip and signboards restore without restarting the
+   session.
+4. Switch to another app and back; confirm guidance, not a new route request.
+5. Play music; confirm ducking/restoration and audible navigation speech.
+6. Connect and disconnect Bluetooth audio mid-prompt; confirm speech stops on disconnect and never
+   restarts through the speaker.
+7. Take or simulate a call during a maneuver prompt; confirm one validated replay or silence, never
+   an obsolete instruction.
+8. Enter a tunnel/urban canyon; confirm 5 s display-only dead reckoning, then an honest stale state,
+   one GPS-loss notice after ~60 s, and no invented speed/arrival.
+9. Restore reliable GPS; confirm no immediate false reroute and correct progress within ~5 s.
+10. Disable connectivity while on route; confirm route/maneuvers remain, no request storm.
+11. Leave the route offline; confirm obsolete turn voice stops and the offline state is explicit.
+12. Restore connectivity; confirm at most one gated reroute and no duplicate requests.
+13. Approach an intermediate stop; confirm the arrival panel appears and does not auto-advance.
+14. Stay at the stop; confirm navigation is paused and movement alone does not resume it.
+15. Terminate and reopen; confirm the staying/arrived stop is restored, Continue is required, the
+    completed stop is not repeated and the next destination is not skipped.
+16. Continue; confirm a fresh reliable fix and a recalculated remaining route.
+17. Enable Low Power Mode and heat the device; confirm essential guidance remains accurate and
+    optional traffic/alternatives/prefetch reduce.
+18. Run a long multi-hour route; confirm bounded memory, no repeated voice objects, no unbounded
+    overlays and no duplicate matrices.
+19. Confirm radar, average-speed section continuity, lane guidance and signboards.
+20. Confirm manual maneuver-preview zoom survives a gesture, swipes stay fast and recenter works.
+21. Insert a stop while moving; confirm the matrix estimate is labelled as an estimate, the final
+    route is validated, and a hard-conflict candidate requires an override.
+22. Confirm saved trips, saved places and settings remain intact.
+23. End guidance; confirm location, audio, clock, traffic and prefetch stop.
+24. Check the diagnostics screen and export; confirm no coordinates, titles, queries or device names
+    are present.
+25. Live Activities/Dynamic Island: confirm the feature is reported as deferred, not faked.
+
+For any battery comparison record device, installation method, journey duration, screen-on time,
+starting/ending charge, settings, background behavior and environment. No percentage improvement is
+claimed without those measurements.
+
+## 12. Remaining limitations
+
+- Background execution remains an iOS decision. A preference, `UIBackgroundModes` and When In Use
+  authorization do not guarantee an indefinitely running process.
+- Force-quit ends navigation; reopening offers recovery, never silent continuation.
+- Live Activities require a widget extension and are deferred; LiveContainer cannot register a
+  guest widget extension. No stable-IPA packaging change was made.
+- Cycling and transit recovery are unsupported in V6.9 (transit leg state belongs to V7).
+- Offline map imagery and offline route calculation remain V9.
+- Service-area facilities come from mapped OSM tags only; live availability and accessibility are
+  never inferred.
+- No battery, thermal or process-lifetime measurement exists yet; accelerated simulation is not a
+  substitute.
+
 

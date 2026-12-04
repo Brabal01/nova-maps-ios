@@ -806,10 +806,10 @@ struct NavigationScreen: View {
 
     private func liveDiagnosticsBar(_ progress: NavigationProgress) -> some View {
         let conf = Int((progress.matchConfidence * 100).rounded())
-        let dist = progress.distanceFromRoute.isFinite ? "\(Int(progress.distanceFromRoute.rounded()))m" : "–"
+        let dist = progress.distanceFromRoute.isFinite ? "\(Int(progress.distanceFromRoute.rounded()))m" : "â€“"
         let preview = previewIndex.metrics
         let previewText = "pv \(preview.rebuilds)r/\(preview.targetHits)h/\(preview.targetMisses)m/\(String(format: "%.1f", preview.lastRebuildMilliseconds))ms"
-        return Text("\(session.activeProvider.shortName) · \(progress.offRouteState.rawValue) · conf \(conf)% · d=\(dist) · off=\(Int(progress.offset))m · \(previewText)")
+        return Text("\(session.activeProvider.shortName) Â· \(progress.offRouteState.rawValue) Â· conf \(conf)% Â· d=\(dist) Â· off=\(Int(progress.offset))m Â· \(previewText)")
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
@@ -946,7 +946,7 @@ struct NavigationScreen: View {
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(overspeed ? Color.white.opacity(0.9) : Color.secondary)
             } else {
-                Text("–").font(.title3.weight(.bold)).foregroundStyle(.secondary)
+                Text("â€“").font(.title3.weight(.bold)).foregroundStyle(.secondary)
             }
         }
         .foregroundStyle(overspeed ? Color.white : Color.primary)
@@ -1102,14 +1102,14 @@ struct NavigationScreen: View {
             }
             #endif
             if presentationMode == .advanced, progress.remainingStops > 0 {
-                Text("Next stop \(progress.waypoint.title) · \(RouteText.duration(progress.waypointTime, locale: locale))")
+                Text("Next stop \(progress.waypoint.title) Â· \(RouteText.duration(progress.waypointTime, locale: locale))")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             if presentationMode == .advanced, let schedule = session.remainingSchedule,
                schedule.stops.count > 1 {
-                Text("Final arrival \(RouteText.clock(schedule.finalArrival, locale: locale)) · \(schedule.stops.count) remaining")
+                Text("Final arrival \(RouteText.clock(schedule.finalArrival, locale: locale)) Â· \(schedule.stops.count) remaining")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -1423,7 +1423,7 @@ struct NavigationScreen: View {
             }
             Menu("Simulation speed") {
                 ForEach([0.5, 1, 2, 4], id: \.self) { rate in
-                    Button("\(rate.formatted())×") { simulator.playbackRate = rate }
+                    Button("\(rate.formatted())Ă—") { simulator.playbackRate = rate }
                 }
             }
         } label: {
@@ -1452,10 +1452,7 @@ struct NavigationScreen: View {
     private func startTrafficLoop() {
         trafficRefreshTask?.cancel()
         trafficRefreshTask = nil
-        guard session.allowsOptionalTrafficRefresh else {
-            activeTraffic = nil
-            return
-        }
+        guard session.allowsOptionalTrafficRefresh else { return }
         guard session.guided, session.mode == .driving, mapSettings.integrateTrafficIntoRoute,
               let route = session.activeRoute else {
             activeTraffic = nil

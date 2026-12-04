@@ -118,6 +118,7 @@ struct ServiceAreaListView: View {
             return
         }
         guard !session.simulated,
+              session.gpsQuality == .reliable,
               let point = session.frame?.raw else {
             loading = false
             error = String(localized: "A reliable current location is required.")

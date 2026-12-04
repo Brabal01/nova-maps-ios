@@ -1,6 +1,6 @@
 # Project status
 
-## V6.9 (`2.1.0` build `43`/`44`) - Background Navigation, Battery Intelligence, Long-Trip Stability
+## V6.9 (`2.1.0` build `43`/`44`/`45`) - Background Navigation, Battery Intelligence, Long-Trip Stability
 
 - Branch `feature/v6-9-background-navigation-battery-stability` from V6.8 at `188b9c2`. Tracking:
   [V6.9](V6_9_BACKGROUND_NAVIGATION_BATTERY_STABILITY.md), Grill Me Round 1 and Round 2 closed.
@@ -19,9 +19,12 @@
   `5,039,073` bytes, ZIP digest
   `sha256:5d76fddfcc9c4e113d66e4ca7d5dbc79f4d394f5aa9b648df599b0c01c19f970`,
   `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
-- **Build 44 (final):** implementation in progress; adaptive resource policy, thermal/Low Power/
-  memory pressure, audio interruption and route-change recovery, GPS outage notice, offline
-  deviation policy, mapped motorway service areas and runtime diagnostics.
+- **Build 44 (intermediate packaging build):** [run 47363243398](https://github.com/Brabal01/nova-maps-ios/actions/runs/47363243398)
+  **succeeded** at `79f80f7`, artifact `5,107,375` bytes, ZIP digest
+  `sha256:df0a2b1d1eed2f0c07d60bce989a06d3fa3023c46febba9a17bd88da20019d4e`. It was superseded by
+  build 45 so the final IPA includes the reliable-fix gate for service-area queries and preserves
+  cached traffic rendering in Battery Saver.
+- **Build 45 (final):** pending push.
 - **Not verified:** XCTest, UI tests, Release Smoke, Full Verification and every physical iPhone 14
   journey. Compilation is not runtime acceptance.
 

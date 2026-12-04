@@ -1,6 +1,6 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.9 (`2.1.0` build `43`) - Background Navigation, Battery Intelligence, Long-Trip Stability
+## V6.9 (`2.1.0` build `45`) - Background Navigation, Battery Intelligence, Long-Trip Stability
 
 - **Branch:** `feature/v6-9-background-navigation-battery-stability`, branched from V6.8 at
   `188b9c2269d5a68b63c8ebbad9f99b8bdea00e25`. Tracking document:
@@ -21,9 +21,14 @@
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170/artifacts/15854647318),
   `5,039,073` bytes, ZIP digest `sha256:5d76fddfcc9c4e113d66e4ca7d5dbc79f4d394f5aa9b648df599b0c01c19f970`,
   `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
-- **Build 44 (final):** implementation in progress; includes adaptive resource policy, thermal/Low
-  Power/memory-pressure handling, audio interruption and route-change recovery, GPS outage notice,
-  offline deviation policy, mapped motorway service areas and runtime diagnostics.
+- **Build 44 (intermediate packaging build):** implementation complete; includes adaptive resource
+  policy, thermal/Low Power/memory-pressure handling, audio interruption and route-change recovery,
+  GPS outage notice, offline deviation policy, mapped motorway service areas and runtime
+  diagnostics. [run 47363243398](https://github.com/Brabal01/nova-maps-ios/actions/runs/47363243398)
+  **succeeded** at `79f80f7`; artifact `5,107,375` bytes, ZIP digest
+  `sha256:df0a2b1d1eed2f0c07d60bce989a06d3fa3023c46febba9a17bd88da20019d4e`.
+- **Build 45 (final):** supersedes build 44 with the reliable-fix service-area gate and cached
+  traffic retention in Battery Saver. Version `2.1.0` build `45`.
 - **Not verified:** XCTest, UI tests, Release Smoke and every physical iPhone 14 journey. Compilation
   is not runtime acceptance.
 
