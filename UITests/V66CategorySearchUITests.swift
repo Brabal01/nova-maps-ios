@@ -23,10 +23,11 @@ final class V66CategorySearchUITests: XCTestCase {
         XCTAssertTrue(compact.exists, "Committed category results must survive the delayed SwiftUI callback")
 
         app.buttons["expandSearchResults"].tap()
-        XCTAssertTrue(app.buttons["searchResultRow"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(app.buttons["searchResultRow"].count, 3)
+        let rows = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(rows.count, 3)
         XCTAssertTrue(app.buttons["showSearchResultsOnMap"].exists)
-        capture("V66-main-panel-restaurants")
+        capture("55-v66-main-panel-restaurants")
     }
 
     @MainActor
@@ -40,6 +41,6 @@ final class V66CategorySearchUITests: XCTestCase {
         XCTAssertTrue(compact.waitForExistence(timeout: 10))
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
         XCTAssertTrue(compact.exists)
-        capture("V66-upper-strip-restaurants")
+        capture("56-v66-upper-strip-restaurants")
     }
 }

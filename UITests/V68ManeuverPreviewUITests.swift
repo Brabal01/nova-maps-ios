@@ -59,7 +59,7 @@ final class V68ManeuverPreviewUITests: XCTestCase {
         XCTAssertTrue(banner.exists)
         XCTAssertEqual(instruction.label, originalInstruction,
                        "Recenter must not exit maneuver preview or change the selected maneuver")
-        capture("v68-preview-recenter")
+        capture("57-v68-preview-recenter")
 
         // A new selection ends manual ownership and applies the new target immediately.
         let previousCount = banner.label
@@ -70,7 +70,7 @@ final class V68ManeuverPreviewUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 2.0), .completed,
                        "The instruction header must update without waiting for external data")
         waitForValuePrefix("auto", banner: banner)
-        capture("v68-preview-next-step")
+        capture("58-v68-preview-next-step")
 
         endActiveNavigation(in: app)
     }
