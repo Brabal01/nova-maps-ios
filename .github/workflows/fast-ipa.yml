@@ -69,6 +69,9 @@ jobs:
             grep -E "error:|BUILD FAILED|The following build commands failed" build/logs/device-build.log 2>/dev/null | head -40 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "error:" build/logs/device-build.log 2>/dev/null | head -25 | while IFS= read -r line; do
+            echo "::error::$line"
+          done || true
 
       - name: Generate Fast Release Manifest
         if: ${{ !cancelled() && steps.sidestore.outcome == 'success' }}

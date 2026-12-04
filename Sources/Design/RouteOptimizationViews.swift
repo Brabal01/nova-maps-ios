@@ -189,8 +189,8 @@ struct OptimizationComparisonView: View {
                 .foregroundStyle(NovaPalette.accent)
                 .textCase(.uppercase)
             Text(preview.result.isMeaningful
-                 ? "A more efficient stop order was found."
-                 : "The current order is already efficient within the evaluated alternatives.")
+                 ? LocalizedStringKey("A more efficient stop order was found.")
+                 : LocalizedStringKey("The current order is already efficient within the evaluated alternatives."))
                 .font(.title3.weight(.bold))
             HStack(spacing: 16) {
                 metric("Driving", formattedDuration(preview.candidatePlan.duration))

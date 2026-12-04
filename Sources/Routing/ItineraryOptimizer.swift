@@ -102,8 +102,8 @@ enum ItineraryOptimizer {
             ($0.timeWindow?.isHard == true) || $0.openingHoursRequirement == .requireOpen
         }
         let fixedEndpoints = draft.fixOrigin && draft.fixDestination
-        let freePositions = freePositions(in: waypoints, draft: draft)
-        guard !freePositions.isEmpty else {
+        let movablePositions = freePositions(in: waypoints, draft: draft)
+        guard !movablePositions.isEmpty else {
             return ItineraryOptimizationResult(
                 order: waypoints.map(\.id), method: .exact,
                 matrixDuration: originalDuration, originalMatrixDuration: originalDuration,
@@ -112,11 +112,11 @@ enum ItineraryOptimizer {
         }
 
         let candidate: (indices: [Int], method: OptimizationMethod)
-        if hasHardConstraints || !fixedEndpoints || freePositions.count > maximumExactFreeStops {
+        if hasHardConstraints || !fixedEndpoints || movablePositions.count > maximumExactFreeStops {
             candidate = try constraintAwareCandidate(
-                waypoints: waypoints, original: originalOrder, freePositions: freePositions,
+                waypoints: waypoints, original: originalOrder, freePositions: movablePositions,
                 matrix: matrix, draft: draft, now: now,
-                useExhaustive: hasHardConstraints && fixedEndpoints && freePositions.count <= maximumExactFreeStops
+                useExhaustive: hasHardConstraints && fixedEndpoints && movablePositions.count <= maximumExactFreeStops
             )
         } else {
             candidate = (indices: try exactCandidate(waypoints: waypoints, matrix: matrix, draft: draft),

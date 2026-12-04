@@ -217,9 +217,8 @@ final class RoutePlanningSession {
     }
 
     func updateWaypoint(_ waypoint: RouteWaypoint) {
-        guard draft.ordered.contains(where: { $0.id == waypoint.id }), draft.ordered.first(where: { $0.id == waypoint.id }) != waypoint else {
-            return
-        }
+        guard let existing = draft.ordered.first(where: { $0.id == waypoint.id }),
+              existing != waypoint else { return }
         pushUndo(draft)
         draft.updateWaypoint(waypoint)
         changed()

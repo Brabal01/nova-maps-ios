@@ -281,7 +281,9 @@ struct RoutePlannerPanel: View {
     private func waypointRow(_ waypoint: RouteWaypoint, index: Int, count: Int) -> some View {
         let isOrigin = waypoint.id == session.draft.start?.id
         let isDestination = waypoint.id == session.draft.destination?.id
-        let name: LocalizedStringKey = isOrigin ? "Start" : (isDestination ? "Destination" : "Stop \(index)")
+        let name = isOrigin
+            ? LocalizedStringKey("Start")
+            : (isDestination ? LocalizedStringKey("Destination") : LocalizedStringKey("Stop \(index)"))
         let icon = isOrigin ? "location.fill" : (isDestination ? "mappin" : "\(index).circle.fill")
         let color = isOrigin ? NovaPalette.accent : (isDestination ? NovaPalette.critical : .orange)
         let stop = session.itinerarySchedule?.stops.first { $0.waypointID == waypoint.id }
