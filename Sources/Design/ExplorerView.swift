@@ -103,17 +103,17 @@ struct ExplorerView: View {
             Text("Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.")
         }
         .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
-        .onChange(of: navigation.road) { _, value in
+        .onChange(of: navigation.settings.road) { _, value in
             radar.configure(options: value, hasConsent: value.enabled)
             if !navigation.visible, let viewport = radarViewport() { radar.update(viewport) }
         }
         .onChange(of: navigation.visible) { _, active in
             guard !active, let viewport = radarViewport() else { return }
-            radar.configure(options: navigation.road, hasConsent: navigation.road.enabled)
+            radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.enabled)
             radar.update(viewport)
         }
         .task {
-            radar.configure(options: navigation.road, hasConsent: navigation.road.enabled)
+            radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.enabled)
             if let viewport = radarViewport() { radar.update(viewport) }
             await radar.loadCacheBytes()
         }
@@ -160,7 +160,7 @@ struct ExplorerView: View {
 
     private var mapContentWithRadar: RouteMapContent {
         var content = routes.mapContent(settings: settings)
-        guard navigation.road.radarMapEnabled else { return content }
+        guard navigation.settings.road.radarMapEnabled else { return content }
         let existing = Set(content.markers.compactMap { marker -> String? in
             if case let .radar(radar) = marker.kind { return radar.id }
             return nil
@@ -243,7 +243,7 @@ struct ExplorerView: View {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             statusBanners
-                            if navigation.road.radarMapEnabled {
+                            if navigation.settings.road.radarMapEnabled {
                                 RadarLayerStatusPill(store: radar) { showRadarSettings = true }
                             }
                             if let availability = routes.trafficAvailability(settings: settings) {
@@ -1440,3 +1440,4 @@ struct ExplorerView: View {
         }
     }
 }
+
