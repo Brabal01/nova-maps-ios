@@ -1,6 +1,16 @@
 # Changelog
 
-## 2.0.0 build 38 - V6.8 Checkpoints 0-1: Maneuver Recovery & Smart Trip Planner (candidate, no artifact yet)
+## 2.0.0 build 40 - V6.8 Final Candidate: Active Navigation, Parked Car, Trip Summary & Display Modes
+
+- **Active navigation:** native MapKit place selection through `MKMapFeatureAnnotation`, quick add-next/best-position insertion, explicit destination replacement, direction-aware insertion planning, remaining-itinerary reorder/skip, completed/skipped history, and stay/continue at intermediate stops.
+- **Parked car:** local-only save/update/remove with optional notes and floor/section, plus walking navigation back to the car. No background detection or tracking.
+- **Trip summary:** observed route distance from reliable progress, completed/skipped stops, planned vs observed arrival/distance, and optional local-only history (off by default, deletable).
+- **Display modes:** Minimal, Standard and Advanced presentation ceilings. Existing individual toggles remain authoritative; safety warnings stay available in every mode.
+- **Smart alternatives:** offered route final arrival and difference are shown without inventing stop-level savings.
+- **Build 39 checkpoint:** Fast IPA [47338495783](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783) **succeeded** at `f4ef6bb`; artifact `NovaMaps-SideStore-Fast`, `4,580,063` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
+- **Verification:** build 40 is the final compile/package candidate. Targeted Full Verification and the physical iPhone 14 checklist remain mandatory.
+
+## 2.0.0 build 38 - V6.8 Checkpoints 0-1: Maneuver Recovery & Smart Trip Planner
 
 - **Manual camera ownership:** a dedicated `maneuverPreviewManual` state keeps the selected maneuver, preview marker and instruction while the user pinch-zooms, pans or rotates. Gesture completion no longer restores automatic preview framing.
 - **Gesture correctness:** a pure multi-recognizer tracker begins ownership on the first gesture and releases it only when every simultaneous or cancelled recognizer has ended.

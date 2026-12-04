@@ -5,7 +5,7 @@ import UIKit
 @MainActor
 struct NavigationScreen: View {
     private enum Sheet: Identifiable {
-        case configuration, waypoints, layers
+        case configuration, waypoints, layers, parkedCar, tripSummary
         case mapPlace(NavigationPlaceCandidate)
 
         var id: String {
@@ -13,6 +13,8 @@ struct NavigationScreen: View {
             case .configuration: "configuration"
             case .waypoints: "waypoints"
             case .layers: "layers"
+            case .parkedCar: "parkedCar"
+            case .tripSummary: "tripSummary"
             case let .mapPlace(candidate): "mapPlace-\(candidate.id.uuidString)"
             }
         }
@@ -57,6 +59,8 @@ struct NavigationScreen: View {
     @State private var topHudHeight: CGFloat = 110
     @State private var bottomBarHeight: CGFloat = 96
     @State private var mapFeatureTask: Task<Void, Never>?
+    @State private var parkedCar = ParkedCarStore()
+    @State private var tripHistory = TripHistoryStore()
     #if DEBUG
     @State private var simulator = NavigationSimulation()
     #endif
@@ -149,7 +153,7 @@ struct NavigationScreen: View {
                         }
                         .padding(.horizontal, 14)
 
-                        if let roadName = currentRoadTitle {
+                        if presentationMode != .minimal, let roadName = currentRoadTitle {
                             currentStreetPill(roadName)
                                 .transition(.scale(scale: 0.92).combined(with: .opacity))
                         }
@@ -179,6 +183,12 @@ struct NavigationScreen: View {
             evaluateManeuverPreviewAutoReturn(readingNewFix: true)
         }
         .onChange(of: session.state) {
+            if session.state == .arrived, maneuverPreview.isPreviewing {
+                exitManeuverPreview(reason: .routeRecalculated)
+            }
+            if session.state == .arrived, let summary = session.currentTripSummary {
+                tripHistory.record(summary)
+            }
             if session.state == .recalculating, maneuverPreview.isPreviewing {
                 exitManeuverPreview(reason: .routeRecalculated)
             }
@@ -246,6 +256,13 @@ struct NavigationScreen: View {
             case let .mapPlace(candidate):
                 NavigationPlaceActionSheet(candidate: candidate, session: session,
                                            units: mapSettings.units, locale: locale)
+            case .parkedCar:
+                ParkedCarView(store: parkedCar,
+                              currentPoint: { session.frame?.position },
+                              onWalk: planWalk)
+            case .tripSummary:
+                TripSummaryView(summary: session.currentTripSummary, store: tripHistory,
+                                units: mapSettings.units, locale: locale)
             }
         }
         #if DEBUG
@@ -339,6 +356,10 @@ struct NavigationScreen: View {
 
     private var activeOrientationMode: MapOrientationMode {
         mapSettings.orientation(for: session.mode, freeDrive: !session.guided)
+    }
+
+    private var presentationMode: NavigationSettings.NavigationPresentationMode {
+        session.settings.value.resolvedPresentationMode
     }
 
     private var cameraFrame: NavigationCameraFrame? {
@@ -477,6 +498,7 @@ struct NavigationScreen: View {
 
     private var instructionPanel: some View {
         let showsDarkHUD = session.validInstructions
+        let showsRichContext = presentationMode != .minimal
         let previewStep = showsDarkHUD ? activePreviewStep : nil
         let displayedStep = previewStep ?? (showsDarkHUD ? session.progress?.current : nil)
         let isPreviewing = previewStep != nil
@@ -487,12 +509,14 @@ struct NavigationScreen: View {
         } else {
             session.progress?.maneuverDistance
         }
-        let displayedLanes: LaneGuidance? = if let previewStep {
+        let displayedLanes: LaneGuidance? = if !showsRichContext {
+            nil
+        } else if let previewStep {
             session.mode == .driving && session.roadOptions.showLaneGuidance ? previewStep.lanes : nil
         } else {
             activeNavigationLanes
         }
-        let signboard = displayedStep.flatMap { signpost(for: $0) }
+        let signboard = showsRichContext ? displayedStep.flatMap { signpost(for: $0) } : nil
         let signboardHasExit = signboard?.displayExitNumber != nil
         let signboardHasReference = signboard.map {
             !$0.roadReferences.isEmpty || !$0.roadNumbers.isEmpty
@@ -588,7 +612,7 @@ struct NavigationScreen: View {
                                 .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                         }
 
-                        let towards = step.signpost?.primaryLabel ?? ""
+                        let towards = showsRichContext ? (step.signpost?.primaryLabel ?? "") : ""
                         Text(towards.isEmpty ? " " : towards)
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(.white.opacity(0.76))
@@ -1100,6 +1124,14 @@ struct NavigationScreen: View {
                         showLayersOverlay = true
                     }
                 }
+                drawerTile("Parked car", icon: "car.fill", tint: .indigo) {
+                    sheet = .parkedCar
+                }
+                if session.currentTripSummary != nil || !tripHistory.records.isEmpty {
+                    drawerTile("Trip summary", icon: "chart.bar.doc.horizontal", tint: .teal) {
+                        sheet = .tripSummary
+                    }
+                }
 
                 drawerTile("Navigation settings", icon: "gearshape.fill", tint: .secondary) {
                     sheet = .configuration
@@ -1223,6 +1255,12 @@ struct NavigationScreen: View {
             }
             .buttonStyle(.borderedProminent)
         }
+        if session.state == .arrived, session.currentTripSummary != nil {
+            Button("View trip summary", systemImage: "chart.bar.doc.horizontal") {
+                sheet = .tripSummary
+            }
+            .buttonStyle(.bordered)
+        }
     }
 
     private func offerView(_ offer: NavigationOffer) -> some View {
@@ -1239,6 +1277,22 @@ struct NavigationScreen: View {
                 } else {
                     Text("\(difference) shorter").font(.caption).foregroundStyle(.secondary)
                 }
+            }
+            if let arrival = offer.route.arrival {
+                HStack(spacing: 10) {
+                    Text("New final arrival \(RouteText.clock(arrival, locale: locale))")
+                    if let current = session.progress?.eta {
+                        let delta = arrival.timeIntervalSince(current)
+                        if abs(delta) >= 60 {
+                            Text(delta < 0
+                                 ? "\(RouteText.duration(abs(delta), locale: locale)) earlier"
+                                 : "\(RouteText.duration(abs(delta), locale: locale)) later")
+                                .foregroundStyle(delta < 0 ? NovaPalette.positive : .orange)
+                        }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
                 Button("Preview") { showOverview() }.buttonStyle(.bordered)

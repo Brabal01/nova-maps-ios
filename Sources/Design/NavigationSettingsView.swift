@@ -7,6 +7,7 @@ struct NavigationSettingsView: View {
     var road: NavigationRoadIntelligence? = nil
     var voiceOnly = false
     @State private var voices: [NavigationVoice.VoiceChoice] = []
+    @AppStorage(TripHistoryStore.enabledKey) private var tripHistoryEnabled = false
 
     var body: some View {
         Form {
@@ -58,6 +59,23 @@ struct NavigationSettingsView: View {
                     }
                     .accessibilityIdentifier("roadIntelligenceSettings")
                 }
+                Section("Navigation display") {
+                    Picker("Presentation", selection: Binding(
+                        get: { settings.value.resolvedPresentationMode },
+                        set: { settings.value.presentationMode = $0 }
+                    )) {
+                        ForEach(NavigationSettings.NavigationPresentationMode.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .accessibilityIdentifier("navigationPresentationMode")
+                    Text(settings.value.resolvedPresentationMode.subtitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("Individual display toggles remain active within the selected mode. Important safety warnings stay available in every mode.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Section("Map and camera") {
                     Picker("Speed units", selection: $settings.value.speedUnits) {
                         ForEach(NavigationSettings.SpeedUnits.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -73,6 +91,13 @@ struct NavigationSettingsView: View {
                     Picker("Appearance", selection: $appearance.appearance) {
                         ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
+                }
+                Section("Trip history") {
+                    Toggle("Save trip summaries", isOn: $tripHistoryEnabled)
+                        .accessibilityIdentifier("tripHistoryEnabled")
+                    Text("Optional and local-only. Summaries contain observed duration, distance and completed or skipped stops, never a continuous location trace.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Section("During guidance") {
                     Toggle("Continue automatically at stops", isOn: $settings.value.continueAtStops)

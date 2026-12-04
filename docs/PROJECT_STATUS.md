@@ -16,12 +16,11 @@
   explicit sharing. Version is `2.0.0` build `38` candidate.
 - **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
   `V68TripPlannerTests` and the `--ui-test-preview-68` debug fixture. Not executed yet.
-- **Build 38 Fast IPA:** [run 47336300516](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516)
-  **succeeded** at `4d06fa2` (1m 36s). Artifact
-  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516/artifacts/15841004096),
-  `4,489,754` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
-- **Next:** targeted Full Verification, physical iPhone 14 checklist, then Checkpoint 2
-  (active-navigation stop insertion and remaining-itinerary management).
+- **Checkpoint 2 (implemented locally, build 39):** active MapKit place selection, quick next/best insertion, destination replacement, remaining-itinerary reorder/skip, stay/continue, and direction-aware insertion planning.
+- **Checkpoint 3/4 (implemented locally, build 40 candidate):** parked-car record and walking return, trip summary with opt-in local history, Minimal/Standard/Advanced modes, offer final-arrival comparison, and UI integration.
+- **Build 39 Fast IPA:** [run 47338495783](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783) **succeeded** at `f4ef6bb`. Artifact [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783/artifacts/15842966489), `4,580,063` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
+- **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`, `V68TripPlannerTests`, `V68InsertionPlannerTests` and the `--ui-test-preview-68` debug fixture. Not executed yet.
+- **Next:** build 40 compile/package, targeted Full Verification, physical iPhone 14 checklist.
 
 ## V6.7 (`1.9.0` builds `36`/`37`) - Advanced Lane Guidance
 

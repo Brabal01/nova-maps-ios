@@ -1104,3 +1104,53 @@
 
 
 "Stops & itinerary" = "Zastávky a itinerář";
+
+
+"Navigation display" = "Zobrazení navigace";
+"Presentation" = "Zobrazení";
+"Minimal" = "Minimální";
+"Standard" = "Standardní";
+"Advanced" = "Pokročilé";
+"Maximum map space and essential guidance" = "Maximální prostor pro mapu a základní navigování";
+"Balanced everyday navigation" = "Vyvážená každodenní navigace";
+"Additional road, lane and itinerary context" = "Další kontext silnice, pruhů a itineráře";
+"Individual display toggles remain active within the selected mode. Important safety warnings stay available in every mode." = "Jednotlivá nastavení zobrazení zůstávají ve zvoleném režimu aktivní. Důležitá bezpečnostní upozornění jsou dostupná ve všech režimech.";
+"Saved position" = "Uložená poloha";
+"Place" = "Místo";
+"Coordinates" = "Souřadnice";
+"Saved" = "Uloženo";
+"Details" = "Podrobnosti";
+"Floor or section" = "Podlaží nebo sekce";
+"Parking note" = "Poznámka k parkování";
+"Save details" = "Uložit podrobnosti";
+"Update to current position" = "Aktualizovat na současnou polohu";
+"Walk to parked car" = "Přejít k zaparkovanému vozidlu";
+"Remove parked car" = "Odstranit zaparkované vozidlo";
+"No parked car is saved." = "Není uloženo žádné zaparkované vozidlo.";
+"Save current position" = "Uložit současnou polohu";
+"Nova Maps does not automatically detect parking or run background location tracking. Save the position explicitly when you park." = "Nova Maps automaticky nezjišťuje parkování ani nesleduje polohu na pozadí. Uložte polohu výslovně při zaparkování.";
+"Remove the parked-car location?" = "Odstranit polohu zaparkovaného vozidla?";
+"Parked car" = "Zaparkované vozidlo";
+
+
+"This trip" = "Tato cesta";
+"Observed duration" = "Skutečná doba";
+"Observed distance" = "Skutečná vzdálenost";
+"Planned distance" = "Plánovaná vzdálenost";
+"Planned arrival" = "Plánovaný příjezd";
+"Average speed" = "Průměrná rychlost";
+"Completed stops" = "Dokončené zastávky";
+"Skipped stops" = "Přeskočené zastávky";
+"No trip summary is available yet." = "Souhrn cesty zatím není dostupný.";
+"Stored summaries" = "Uložené souhrny";
+"Clear trip history" = "Vymazat historii cest";
+"Save trip summaries" = "Ukládat souhrny cest";
+"Trip summary" = "Souhrn cesty";
+"View trip summary" = "Zobrazit souhrn cesty";
+"Trip history" = "Historie cest";
+"Optional and local-only. Summaries contain observed duration, distance and completed or skipped stops, never a continuous location trace." = "Volitelné a pouze lokální. Souhrny obsahují skutečnou dobu, vzdálenost a dokončené či přeskočené zastávky, nikdy souvislou historii polohy.";
+"Observed values come from reliable navigation fixes. Planned values are estimates. Fuel, emissions and vehicle telemetry are never invented." = "Skutečné hodnoty pocházejí ze spolehlivých navigačních poloh. Plánované hodnoty jsou odhady. Spotřeba paliva, emise ani telemetrie vozidla se nikdy nevymýšlejí.";
+"Destination" = "Cíl";
+"Started" = "Zahájeno";
+"Finished" = "Dokončeno";
+"Mode" = "Režim";

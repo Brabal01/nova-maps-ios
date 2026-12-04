@@ -65,6 +65,8 @@ final class NavigationSession {
     private(set) var waypointReached: String?
     private(set) var stayedAtWaypoint = false
     private(set) var skippedTargets: [RouteWaypoint] = []
+    private(set) var currentTripSummary: TripSummary?
+    private(set) var tripStartedAt: Date?
     private(set) var lastFixTime: Date?
     private(set) var etaSourceTime: Date?
     private(set) var needsRefresh = false
@@ -106,6 +108,8 @@ final class NavigationSession {
     @ObservationIgnored private var active = true
     @ObservationIgnored private var startedAt = Date()
     @ObservationIgnored private var holdsForWaypoint = false
+    @ObservationIgnored private var observedTripDistance: Double = 0
+    @ObservationIgnored private var lastTripOffset: Double?
     @ObservationIgnored private var deviationActive = false
     @ObservationIgnored private var automaticBlocked = false
     @ObservationIgnored private var blockOrigin: GeoPoint?
@@ -169,6 +173,10 @@ final class NavigationSession {
         prepare(mode: route.mode, guided: true, simulated: false)
         stayedAtWaypoint = false
         skippedTargets = []
+        currentTripSummary = nil
+        tripStartedAt = Date()
+        observedTripDistance = 0
+        lastTripOffset = nil
         pendingRoute = route
         targets = Array(route.waypoints.dropFirst())
         preferences = route.preferences
@@ -202,6 +210,7 @@ final class NavigationSession {
     func restore() {
         guard let record = recovery else { return }
         prepare(mode: record.mode, guided: true, simulated: false)
+        tripStartedAt = Date()
         preferences = record.preferences
         location.start(mode: mode, background: settings.value.background)
         accessChanged()
@@ -281,6 +290,9 @@ final class NavigationSession {
     }
 
     func end() {
+        if currentTripSummary == nil {
+            currentTripSummary = makeTripSummary(now: Date(), arrived: state == .arrived)
+        }
         stopServices()
         if guided && !simulated {
             store.clear()
@@ -648,6 +660,7 @@ final class NavigationSession {
             if (progress?.current?.id != updatedProgress.current?.id || !updatedProgress.reliable ||
                 updatedProgress.current.map { updatedProgress.offset > $0.offset + 2 } == true),
                state == .navigating { voice.stop() }
+            trackProgressDistance(updatedProgress)
             progress = updatedProgress
         }
         prefetchGuidanceTopologyIfNeeded()
@@ -913,6 +926,7 @@ final class NavigationSession {
         voice.stop()
         state = simulated ? .simulation : .navigating
         if let seed, let update = tracker.receive(seed, now: Date()) {
+            trackProgressDistance(update.progress)
             progress = update.progress
             frame = update
         }
@@ -1003,6 +1017,7 @@ final class NavigationSession {
             cancelRouteTask()
             parkingTask?.cancel()
             clockTask?.cancel()
+            currentTripSummary = makeTripSummary(now: Date(), arrived: true)
             store.clear()
             recovery = nil
             speak(String(localized: "You have arrived."))
@@ -1026,6 +1041,40 @@ final class NavigationSession {
         state = simulated ? .simulation : .navigating
         if !automatic { waypointReached = nil }
         persist(force: true)
+    }
+
+    private func trackProgressDistance(_ progress: NavigationProgress) {
+        if let lastTripOffset {
+            let delta = progress.offset - lastTripOffset
+            // A reroute resets the offset; never add a negative or implausibly large jump.
+            if delta > 0, delta < 500 {
+                observedTripDistance += delta
+            }
+        }
+        lastTripOffset = progress.offset
+    }
+
+    private func makeTripSummary(now: Date, arrived: Bool) -> TripSummary? {
+        guard guided, let startedAt = tripStartedAt else { return nil }
+        let duration = max(1, now.timeIntervalSince(startedAt))
+        let completed = completedTargets.map(\.title)
+        let skipped = skippedTargets.map(\.title)
+        let plannedDistance = activeRoute?.distance ?? geometry?.length ?? 0
+        let destinationTitle = targets.last?.title ?? originalDestination?.title
+        let average = observedTripDistance > 20 ? observedTripDistance / duration : nil
+        return TripSummary(
+            id: UUID(),
+            startedAt: startedAt,
+            finishedAt: now,
+            plannedArrival: activeRoute?.arrival,
+            plannedDistance: plannedDistance,
+            observedDistance: observedTripDistance,
+            completedStops: completed,
+            skippedStops: skipped,
+            averageSpeedMetersPerSecond: average,
+            modeTitle: mode.title,
+            destinationTitle: destinationTitle
+        )
     }
 
     private func persist(force: Bool, now: Date = Date()) {

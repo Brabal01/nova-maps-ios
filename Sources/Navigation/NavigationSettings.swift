@@ -35,6 +35,32 @@ final class NavigationSettings {
         var alternativeInterval = 180.0
         var parking = false
         var background = true
+        /// Optional so existing stored settings decode unchanged; nil means Standard.
+        var presentationMode: NavigationPresentationMode? = nil
+
+        var resolvedPresentationMode: NavigationPresentationMode {
+            presentationMode ?? .standard
+        }
+    }
+
+    enum NavigationPresentationMode: String, CaseIterable, Codable, Hashable, Sendable {
+        case minimal, standard, advanced
+
+        var title: String {
+            switch self {
+            case .minimal: String(localized: "Minimal")
+            case .standard: String(localized: "Standard")
+            case .advanced: String(localized: "Advanced")
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .minimal: String(localized: "Maximum map space and essential guidance")
+            case .standard: String(localized: "Balanced everyday navigation")
+            case .advanced: String(localized: "Additional road, lane and itinerary context")
+            }
+        }
     }
 
     enum LaneAdvanceTiming: String, CaseIterable, Codable, Hashable, Sendable {

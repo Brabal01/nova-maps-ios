@@ -21,7 +21,21 @@
   ordinary static travel times; hard windows/opening hours use a constraint-aware bounded search,
   and unlocked endpoints use a deterministic heuristic. No global optimality is claimed for those
   cases.
-- **V6.8 active-navigation and premium-driving features are not implemented yet.**
+- **V6.8 active-navigation and premium-driving features are implemented locally but not device-verified.**
+  Map place selection, quick insertion, parked-car records, trip summaries and display modes require
+  the physical checklist.
+- **Parked-car saving is explicit.** No automatic detection or background tracking is used, and no
+  live parking availability is claimed.
+- **Trip history is opt-in and local-only.** Completed/skipped stop identities are preserved during
+  the active session; after an app relaunch, recovery restores the remaining itinerary, not a
+  complete historical record of every completed stop.
+- **Advanced display mode reuses existing verified contextual surfaces.** No new verified
+  motorway-service-area dataset, prices, opening hours or live charging availability was added.
+- **Detour ranking for route-context search and full remaining-trip reoptimization are limited.**
+  Best-position insertion is direction-aware against current route geometry; additional-time
+  estimates use the selected route provider rather than a fabricated value.
+- **No local Xcode; build 40 is a compile/package candidate only.** XCTest, Release Smoke and the
+  physical iPhone 14 checklist remain mandatory.
 
 ## V6.7 (`1.9.0` builds `36`/`37`)
 

@@ -1,0 +1,114 @@
+import SwiftUI
+
+@MainActor
+struct TripSummaryView: View {
+    let summary: TripSummary?
+    let store: TripHistoryStore
+    let units: DistanceUnits
+    let locale: Locale
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(TripHistoryStore.enabledKey) private var historyEnabled = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let summary {
+                    Section("This trip") {
+                        LabeledContent("Mode", value: summary.modeTitle)
+                        if let destination = summary.destinationTitle {
+                            LabeledContent("Destination", value: destination)
+                        }
+                        LabeledContent("Started", value: summary.startedAt.formatted(date: .abbreviated,
+                                                                                  time: .shortened))
+                        LabeledContent("Finished", value: summary.finishedAt.formatted(date: .abbreviated,
+                                                                                     time: .shortened))
+                        LabeledContent("Observed duration",
+                                       value: RouteText.duration(summary.finishedAt.timeIntervalSince(summary.startedAt),
+                                                                 locale: locale))
+                        LabeledContent("Observed distance",
+                                       value: units.navigationDistance(meters: summary.observedDistance,
+                                                                       locale: locale))
+                        LabeledContent("Planned distance",
+                                       value: units.navigationDistance(meters: summary.plannedDistance,
+                                                                       locale: locale))
+                        if let arrival = summary.plannedArrival {
+                            LabeledContent("Planned arrival",
+                                           value: arrival.formatted(date: .abbreviated, time: .shortened))
+                        }
+                        if let speed = summary.averageSpeedMetersPerSecond {
+                            LabeledContent("Average speed", value: speedText(speed))
+                        }
+                    }
+                    if !summary.completedStops.isEmpty {
+                        Section("Completed stops") {
+                            ForEach(summary.completedStops, id: \.self) { stop in
+                                Label(stop, systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(NovaPalette.positive)
+                            }
+                        }
+                    }
+                    if !summary.skippedStops.isEmpty {
+                        Section("Skipped stops") {
+                            ForEach(summary.skippedStops, id: \.self) { stop in
+                                Label(stop, systemImage: "forward.end.circle")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Text("Observed values come from reliable navigation fixes. Planned values are estimates. Fuel, emissions and vehicle telemetry are never invented.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("No trip summary is available yet.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+
+                if !store.records.isEmpty {
+                    Section("Stored summaries") {
+                        ForEach(store.records) { record in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(record.modeTitle).font(.subheadline.weight(.semibold))
+                                Text("\(record.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(units.navigationDistance(meters: record.observedDistance, locale: locale))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .onDelete { offsets in
+                            for index in offsets {
+                                if store.records.indices.contains(index) {
+                                    store.remove(store.records[index].id)
+                                }
+                            }
+                        }
+                        Button("Clear trip history", role: .destructive) { store.clear() }
+                    }
+                }
+            }
+            .navigationTitle("Trip summary")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Toggle("Save trip summaries", isOn: $historyEnabled)
+                    .font(.footnote)
+                    .padding(.horizontal, NovaLayout.gutter)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+                    .onChange(of: historyEnabled) { _, value in
+                        store.historyEnabled = value
+                        if value, let summary { store.record(summary) }
+                    }
+            }
+        }
+    }
+
+    private func speedText(_ metersPerSecond: Double) -> String {
+        let metric = units == .metric || (units == .system && locale.measurementSystem == .metric)
+        let value = NavigationValueFormatter.speed(metersPerSecond, metric: metric, locale: locale)
+        return "\(value.amount) \(value.unit)"
+    }
+}

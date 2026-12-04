@@ -520,6 +520,61 @@ Checkpoint 3: parking assistant refinements, parked-car location, Free Drive 3.0
 assistant, Smart Alternatives 2.0, trip preview and trip summary. Then Checkpoint 4 display modes,
 UI polish, final build and documentation.
 
+## 8c. Checkpoint 3/4 implementation notes
+
+Status: implemented locally; build 40 compile verification pending.
+
+### Parking, walking and parked car
+
+- The existing parking assistant uses Apple/authorised place results and never claims live parking
+  availability. Choosing parking can replace the destination with a distinct parking waypoint while
+  preserving the original destination separately; the arrival screen can then plan a walk to the
+  original destination.
+- Added a local-only `ParkedCarStore` with optional notes and floor/section. The parked-car sheet
+  supports save, update to current position, edit details, remove and walking navigation back to the
+  car. It performs no background detection or tracking.
+
+### Trip summary and optional history
+
+- `NavigationSession` now accumulates observed route distance from reliable progress offsets and
+  records a `TripSummary` at arrival or explicit end. It distinguishes completed and skipped stops
+  and compares planned distance/arrival with observed values.
+- Average speed is shown only when a reliable observed distance exists. Fuel, emissions and vehicle
+  telemetry are never invented.
+- Trip history is opt-in/off by default, local-only, capped at 50 records, and deletable
+  individually or in bulk. A temporary summary can be viewed without saving it.
+- The navigation drawer and arrival panel expose the summary; the navigation settings expose the
+  opt-in toggle.
+
+### Display modes
+
+- Added Minimal, Standard (default) and Advanced presentation modes. The mode sets a ceiling; the
+  existing individual toggles remain authoritative. Minimal removes the street pill, signboard and
+  lane strip while retaining the primary maneuver, distance, ETA and enabled safety warnings.
+  Standard and Advanced retain the full V6.7 contextual surfaces. Safety alerts stay available in
+  every mode.
+- The mode is stored as an optional setting so existing stored navigation settings decode unchanged.
+
+### Honest limitations
+
+- Free Drive already exposes verified speed, limits, cameras, average-speed sections, road objects
+  and signboards from V6.5-V6.7. A new verified motorway-service-area dataset was not added, so the
+  app does not invent service areas, prices, opening hours or live charging availability.
+- Smart Alternatives retains the existing comparator/offer behavior and now shows the offered
+  route's final arrival and its difference. It does not claim benefits for stops it cannot verify.
+- Trip preview reuses the existing map-first route preview and Maneuver Preview 4.0 architecture.
+
+### Build 39 Fast IPA (verified compile/package)
+
+[run 47338495783](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783) **succeeded**
+at `f4ef6bb`. Artifact:
+[NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783/artifacts/15842966489),
+`4,580,063` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
+
+### Next implementation step
+
+Build 40 compile/package, targeted Full Verification and the physical iPhone 14 checklist.
+
 ## 9. Change log
 
 - 2026-12-04: Baseline verified, branch created, source investigation and live provider probes

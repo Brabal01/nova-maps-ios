@@ -21,12 +21,22 @@
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47336300516/artifacts/15841004096),
   `4,489,754` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Version `2.0.0`
   build `38`. Compilation is not runtime acceptance.
+- **Build 39 Fast IPA (verified compile/package):** [run 47338495783](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783)
+  **succeeded** at `f4ef6bb`. Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47338495783/artifacts/15842966489),
+  `4,580,063` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. Version `2.0.0` build `39`.
+- **Checkpoint 2 (implemented locally, build 39):** active map-place selection through
+  `MKMapFeatureAnnotation`/`MKMapItemRequest`, quick next-stop and best-position insertion,
+  destination replacement confirmation, direction-aware insertion planner, remaining-itinerary
+  reorder/skip, completed/skipped history, and explicit stay/continue at intermediate stops.
+- **Checkpoint 3/4 (implemented locally, build 40 candidate):** local parked-car record and
+  walking back, trip summary with opt-in local history, Minimal/Standard/Advanced navigation
+  presentation modes, offer final-arrival comparison, and UI integration for the new surfaces.
 - **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
-  `V68TripPlannerTests` and the `--ui-test-preview-68` debug fixture. None executed yet (no local
-  Xcode/Swift toolchain).
-- **Next step:** run the targeted Full Verification filters and the physical iPhone 14 checklist,
-  then continue Checkpoint 2 (active-navigation stop insertion and remaining-itinerary management).
-  Do not treat compilation as runtime acceptance.
+  `V68TripPlannerTests`, `V68InsertionPlannerTests` and the `--ui-test-preview-68` fixture. None
+  executed yet (no local Xcode/Swift toolchain).
+- **Next step:** compile/package build 40, run the targeted Full Verification filters and the
+  physical iPhone 14 checklist. Do not treat compilation as runtime acceptance.
 
 ## V6.7 (`1.9.0` build `36` checkpoint / build `37` final) — Advanced Lane Guidance
 
