@@ -162,6 +162,38 @@ final class V68ActiveItineraryTests: XCTestCase {
         XCTAssertFalse(reloaded.value.automaticZoom)
     }
 
+    func testUnfinishedDraftSnapshotRoundTripsRolesAndMetadata() throws {
+        var stop = RouteWaypoint.coordinate(point(49.1, 17.1), title: "Stop")
+        stop.plannedVisitSeconds = 900
+        stop.isLocked = true
+        let draft = RouteDraft(
+            start: .coordinate(point(49.0, 17.0), title: "Start"),
+            destination: .coordinate(point(49.2, 17.2), title: "Destination"),
+            stops: [stop],
+            mode: .driving,
+            preferences: .init(avoidTolls: true),
+            schedule: .depart(now),
+            fixOrigin: false,
+            fixDestination: true
+        )
+        let snapshot = try XCTUnwrap(RouteDraftSnapshot(draft))
+        let restored = snapshot.draft
+        XCTAssertEqual(restored.ordered.map(\.title), ["Start", "Stop", "Destination"])
+        XCTAssertEqual(restored.stops.first?.plannedVisitSeconds, 900)
+        XCTAssertEqual(restored.stops.first?.isLocked, true)
+        XCTAssertFalse(restored.fixOrigin)
+        XCTAssertTrue(restored.preferences.avoidTolls)
+
+        let suite = "v68-draft.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = RouteDraftRecoveryStore(defaults: defaults)
+        store.store(snapshot)
+        XCTAssertEqual(store.read()?.ordered.map(\.title), ["Start", "Stop", "Destination"])
+        store.clear()
+        XCTAssertNil(store.read())
+    }
+
     func testCompletedStopSurvivesRouteReplacement() async throws {
         let suite = "v68-completed.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

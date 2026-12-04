@@ -1,6 +1,6 @@
 # V6.8 - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 
-Status: **Grill Me open. Checkpoint 0 investigation complete. No implementation started.**
+Status: **Checkpoints 0-4 implemented. Build 41 compiled/packaged as `UNVERIFIED - DEVICE TEST BUILD`. Automated XCTest/UI tests and physical iPhone 14 acceptance remain unexecuted.**
 
 ## 1. Verified baseline
 
@@ -584,6 +584,106 @@ not extracted on this Windows host. Compilation is not runtime acceptance.
 
 Run targeted Full Verification and the physical iPhone 14 checklist. No further feature work is
 required for the V6.8 acceptance checklist that can be completed without device evidence.
+
+## 8d. Checkpoints 2-4 continuation (build 41)
+
+Status: **implemented and compiled/packaged; runtime acceptance not executed.**
+
+### Grill Me Round 2 decisions
+
+1. Apple best-position insertion without matrix consent uses a permitted local route-position
+   suggestion, validated by one real Apple route and labelled as not time-optimal.
+2. Parking uses Apple POIs plus exact-identity Photon/OSM details; no fuzzy matching and no
+   fabricated occupancy, prices or opening hours.
+3. Motorway assistant uses verified signboards, exits, limits, restrictions and tolls, with
+   user-initiated Apple+Photon service discovery. A dedicated Overpass service-area query is not
+   added in this build.
+4. One user-initiated matrix request per optimization/insertion action and at most three route
+   validations; no background matrix polling.
+5. Recovery restores the remaining itinerary, completed/skipped identities, provider, preferences,
+   schedule and visit metadata. It never auto-resumes guidance.
+
+### Active navigation and remaining itinerary
+
+- `ActiveItinerarySchedule` projects arrival, waiting, planned visit, final arrival and
+  soft/hard conflicts for every remaining stop from the accepted route and current reliable fix.
+- Completed stops are stored separately from the remaining target array. They survive route
+  replacement, insertion, skip, destination replacement and remaining-trip optimization, and are
+  included in the end-of-trip summary.
+- `NavigationRecovery` now persists completed and skipped waypoint identities, trip start,
+  observed distance and stay metadata with backward-compatible optional fields. A one-waypoint
+  remaining destination is recoverable (the previous reader rejected it).
+- `NavigationStopEditor` shows the projected schedule, per-stop conflicts, final arrival, reorder,
+  skip/remove, visit/constraint editing and a remaining-trip optimization comparison.
+- `NavigationStopDetailsView` edits visit duration, arrival window, hard toggle, lock, opening-hours
+  requirement and notes without recalculating route geometry.
+
+### Map-place insertion and optimization
+
+- `NavigationInsertionPlanner.bestMatrixInsertion` evaluates every eligible position from one
+  directed matrix and never places the candidate after the destination. Missing entries reject the
+  candidate rather than inventing a detour.
+- `NavigationSession.bestInsertion` uses Valhalla/OSRM matrix data for Valhalla/OSRM/automatic
+  routes and for Apple routes only with existing explicit consent. Without consent it falls back to
+  a route-position suggestion validated by one actual route.
+- `NavigationPlaceActionSheet` shows distance, next/best added-time estimates, verified opening
+  status when available, and a single confirmation before committing. Dropped pins use the same
+  sheet.
+- `previewRemainingOptimization` performs one matrix request, one optimizer pass and one full-route
+  validation. `applyRemainingOptimization` installs the validated route only when the current fix
+  still connects; otherwise it safely requests a fresh replacement.
+
+### Premium driving
+
+- Parking suggestions combine Apple POIs and Photon/OSM results without fuzzy matching. Exact OSM
+  tags provide fee, charge, maximum height, capacity, access, parking type and opening hours when
+  mapped. The UI labels approximate walking distance and mapped capacity honestly.
+- Choosing parking preserves the original destination and offers walking navigation after arrival.
+  The parked-car marker is rendered during navigation, and the parked-car sheet supports save,
+  update, notes, floor/section, remove and walking return.
+- Free Drive exposes a direct Navigate transition into the ordinary planner without discarding
+  camera orientation or warning settings.
+- Advanced mode adds a compact motorway assistant using verified current/upcoming limits, tolls,
+  restrictions and exit signposts. Service search is user-initiated and only available when
+  detailed editing is safe.
+- Trip summaries add planned visit time and planned-versus-observed arrival comparison. History
+  remains opt-in, local-only and deletable.
+
+### Recovery and drafts
+
+- `NavigationRecoveryView` presents the saved mode, completed stops, remaining itinerary and
+  skipped stops before Continue or Discard. Continue obtains a fresh reliable fix and recalculates.
+- `RouteDraftSnapshot`/`RouteDraftRecoveryStore` preserve an unfinished planner draft separately
+  from saved trips and active navigation. The planner offers Restore draft or Discard; starting
+  navigation clears the draft.
+
+### Verification
+
+- Build 41 Fast IPA: [run 47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743)
+  **succeeded** at `cce3afe` (compiled/packaged only).
+- Artifact: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023),
+  `4,844,075` bytes, ZIP digest
+  `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`.
+- Expected IPA: `NovaMaps-v2.0.0-SideStore.ipa`; the IPA SHA-256 is recorded in the artifact
+  manifest and run summary.
+- Automated tests, Release Smoke, Full Verification and physical iPhone 14 acceptance remain
+  unexecuted on this Windows host.
+
+### Remaining limitations
+
+- No dedicated Overpass `highway=services`/`rest_area` query; motorway service discovery uses the
+  existing Apple+Photon search and is user-initiated.
+- No live parking occupancy, prices or charging availability is claimed.
+- Smart Alternatives still uses the existing comparator; per-leg alternative comparison is not
+  expanded beyond the current offer surface.
+- No guaranteed background execution under SideStore or LiveContainer.
+- Physical camera, arrival, parking and recovery behavior must still be verified on the iPhone 14.
+
+### Next step
+
+Run the targeted Full Verification filters and the physical iPhone 14 checklist. Do not mark any
+item passed without evidence. Recommended next milestone: V6.9 Background Navigation, Battery &
+Stability.
 
 ## 9. Change log
 

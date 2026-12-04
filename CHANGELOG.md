@@ -1,6 +1,18 @@
 # Changelog
 
-## 2.0.0 build 40 - V6.8 Final Candidate: Active Navigation, Parked Car, Trip Summary & Display Modes
+## 2.0.0 build 41 - V6.8 Checkpoints 2-4: Active Itinerary, Recovery, Parking & Premium Polish
+
+- **Active itinerary:** remaining-trip schedule projection with arrival, waiting, planned visit, final arrival and soft/hard conflicts; visit/constraint editing; reorder, skip and remove; completed/skipped history preserved across route replacement.
+- **Insertion:** directed matrix best-position insertion with one matrix request, plus a route-position fallback validated by one real Apple route when matrix consent is absent. Confirmation is required before replacing the active route; failures preserve the original itinerary.
+- **Remaining-trip optimization:** explicit matrix comparison followed by one full-route validation; the accepted route is installed only on Apply and only while the current fix still connects. Locked stops, hard windows and the original destination are preserved.
+- **Map selection:** native MapKit feature selection plus dropped-pin fallback; distance, added-time estimates and verified opening status; next/best/destination actions.
+- **Recovery:** completed/skipped identities, provider, preferences, schedule and visit metadata persist locally; a review sheet offers Continue or Discard. Unfinished planning drafts are stored separately and can be restored or discarded.
+- **Parking:** Apple+Photon suggestions with exact-identity OSM fee, height, capacity, access, type and opening details where mapped; approximate walking distance, confirmation, original-destination preservation and walking continuation. Parked-car marker and walking return added.
+- **Premium driving:** Free Drive → navigation transition; advanced motorway assistant using verified limits, tolls, restrictions and exits with user-initiated service search; trip summary planned-visit and arrival comparison.
+- **Display modes:** Minimal hides the secondary maneuver and rich contextual strips; Standard remains the default; Advanced adds itinerary progress, final arrival and motorway context. Existing toggles remain authoritative.
+- **Build 41 verification:** Fast IPA [47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743) **succeeded** at `cce3afe`. Artifact [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023), `4,844,075` bytes, ZIP digest `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. Expected IPA `NovaMaps-v2.0.0-SideStore.ipa`; targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
+
+## 2.0.0 build 40 - V6.8 Candidate: Active Navigation, Parked Car, Trip Summary & Display Modes
 
 - **Active navigation:** native MapKit place selection through `MKMapFeatureAnnotation`, quick add-next/best-position insertion, explicit destination replacement, direction-aware insertion planning, remaining-itinerary reorder/skip, completed/skipped history, and stay/continue at intermediate stops.
 - **Parked car:** local-only save/update/remove with optional notes and floor/section, plus walking navigation back to the car. No background detection or tracking.

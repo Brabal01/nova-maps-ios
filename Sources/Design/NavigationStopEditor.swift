@@ -292,6 +292,9 @@ struct NavigationStopEditor: View {
             HStack(spacing: 8) {
                 ProgressView()
                 Text("Comparing directed travel times").font(.subheadline)
+                Spacer(minLength: 4)
+                Button("Cancel", action: session.cancelRemainingOptimization)
+                    .font(.caption.weight(.bold))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)

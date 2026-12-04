@@ -69,6 +69,14 @@ struct NavigationPlaceActionSheet: View {
                             } else {
                                 Label(nextAdditionalText, systemImage: "clock.badge.plus")
                                 Label(bestAdditionalText, systemImage: "arrow.triangle.branch")
+                                if let recommendation, let finalArrival = recommendation.finalArrival {
+                                    Label("Final arrival \(RouteText.clock(finalArrival, locale: locale))",
+                                          systemImage: "flag.checkered")
+                                }
+                                if let recommendation, recommendation.waiting >= 60 {
+                                    Label("Waiting \(RouteText.duration(recommendation.waiting, locale: locale))",
+                                          systemImage: "hourglass")
+                                }
                             }
                             openingRow
                         }

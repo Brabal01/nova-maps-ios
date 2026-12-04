@@ -1226,6 +1226,14 @@ struct NavigationScreen: View {
 
     @ViewBuilder
     private var stateActions: some View {
+        if session.state == .recalculating {
+            Button("Cancel change", systemImage: "xmark.circle") {
+                session.cancelPendingRouteRequest()
+            }
+            .buttonStyle(.bordered)
+            .font(.caption.weight(.bold))
+            .accessibilityIdentifier("navigationCancelChange")
+        }
         if session.state == .startMismatch || session.needsRefresh && session.state == .navigating {
             Button("Recalculate from here", systemImage: "arrow.clockwise") { session.replanFromHere() }
                 .buttonStyle(.borderedProminent)

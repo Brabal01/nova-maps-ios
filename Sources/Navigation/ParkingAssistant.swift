@@ -58,6 +58,9 @@ struct ParkingSuggestion: Identifiable, Equatable {
     /// Straight-line distance to the destination. The UI labels it as approximate, never as a
     /// calculated pedestrian route.
     let walkingDistance: Double
+    /// Distance from the accepted route geometry to the parking point. This is a local approach
+    /// signal, not a fabricated driving time.
+    let approachDistance: Double?
     let details: ParkingDetails
 
     var id: UUID { place.id }
@@ -66,16 +69,19 @@ struct ParkingSuggestion: Identifiable, Equatable {
 
     static func == (lhs: ParkingSuggestion, rhs: ParkingSuggestion) -> Bool {
         lhs.id == rhs.id && lhs.source == rhs.source &&
-            lhs.walkingDistance == rhs.walkingDistance && lhs.details == rhs.details
+            lhs.walkingDistance == rhs.walkingDistance &&
+            lhs.approachDistance == rhs.approachDistance && lhs.details == rhs.details
     }
 }
 
 enum ParkingSuggestionBuilder {
-    static func make(place: PlaceResult, destination: GeoPoint) -> ParkingSuggestion {
+    static func make(place: PlaceResult, destination: GeoPoint,
+                     route: RouteAlternative? = nil) -> ParkingSuggestion {
         ParkingSuggestion(
             place: place,
             source: place.provider,
             walkingDistance: place.point.distance(to: destination),
+            approachDistance: route.flatMap { RouteSpatial.nearest(to: place.point, on: $0)?.distance },
             details: ParkingDetails(tags: place.osmTags ?? [:])
         )
     }
@@ -85,6 +91,10 @@ enum ParkingSuggestionBuilder {
         return suggestions
             .filter { seen.insert($0.id).inserted }
             .sorted { lhs, rhs in
+                if let left = lhs.approachDistance, let right = rhs.approachDistance,
+                   abs(left - right) > 60 {
+                    return left < right
+                }
                 if abs(lhs.walkingDistance - rhs.walkingDistance) > 25 {
                     return lhs.walkingDistance < rhs.walkingDistance
                 }

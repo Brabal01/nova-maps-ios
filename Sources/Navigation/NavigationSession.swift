@@ -435,6 +435,23 @@ final class NavigationSession {
         requestRoute(to: remainingTargets, purpose: .replace, manual: true)
     }
 
+    /// Cancels an in-flight replacement without discarding the previously accepted route. The
+    /// previous itinerary and guidance remain authoritative.
+    func cancelPendingRouteRequest() {
+        guard routeTask != nil || state == .recalculating else { return }
+        cancelRouteTask()
+        remainingOptimization = .idle
+        pendingOptimizationRoute = nil
+        pendingOptimizationTargets = []
+        pendingOptimizationOrigin = nil
+        message = nil
+        if geometry == nil {
+            state = .startMismatch
+        } else {
+            state = holdsForWaypoint ? .stoppedAtWaypoint : .navigating
+        }
+    }
+
     func skipWaypoint() {
         let remaining = remainingTargets
         guard guided, !simulated, remaining.count > 1 else { return }
@@ -1765,7 +1782,8 @@ private extension NavigationSession {
             guard !Task.isCancelled, self.targets.last?.id == destination.id,
                   self.state != .arrived else { return }
             let suggestions = (apple + osm).map {
-                ParkingSuggestionBuilder.make(place: $0, destination: point)
+                ParkingSuggestionBuilder.make(place: $0, destination: point,
+                                               route: self.activeRoute)
             }
             self.parkingResults = ParkingSuggestionBuilder.rank(suggestions)
             if !self.parkingResults.isEmpty {

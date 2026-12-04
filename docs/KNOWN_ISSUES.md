@@ -1,16 +1,18 @@
 # Known issues & verified limitations
 
-## V6.8 (`2.0.0` builds `38`/`39`/`40`)
+## V6.8 (`2.0.0` build `41`)
 
-- **Build 38 and build 39 compiled and packaged.** Build 40 is the final compile/package candidate:
-  [run 47341079250](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250)
-  **succeeded** at `e525993`; artifact
-  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47341079250/artifacts/15845261051),
-  `4,665,209` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The SHA-256 is
-  inside the artifact manifest and was not extracted on this host.
+- **Build 41 is the current compile/package candidate:**
+  [run 47348343743](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743)
+  **succeeded** at `cce3afe`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47348343743/artifacts/15848382023),
+  `4,844,075` bytes, ZIP digest
+  `sha256:081f795e06a937238b66a04734a18942430d4d751dbe7e9146a216d970daf250`,
+  `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The IPA SHA-256 is inside the
+  artifact manifest; it was not extracted on this host.
 - **No automated test has been executed on this Windows host.** `V68ManeuverPreviewRecoveryTests`,
-  `V68ManeuverPreviewUITests`, `V68TripPlannerTests`, `V68InsertionPlannerTests` and the existing
-  suites require manual Full Verification.
+  `V68ManeuverPreviewUITests`, `V68TripPlannerTests`, `V68InsertionPlannerTests`,
+  `V68ActiveItineraryTests` and the existing suites require manual Full Verification.
 - **Preview latency separation is instrumented, not measured on a device.** The local snapshot
   index, target-cache hits/misses and rebuild time are exposed in the existing live diagnostics
   overlay. MapKit base-map tile loading and uncached remote imagery remain outside application
@@ -25,20 +27,28 @@
   ordinary static travel times; hard windows/opening hours use a constraint-aware bounded search,
   and unlocked endpoints use a deterministic heuristic. No global optimality is claimed for those
   cases.
-- **V6.8 active-navigation and premium-driving features are implemented locally but not device-verified.**
-  Map place selection, quick insertion, parked-car records, trip summaries and display modes require
-  the physical checklist.
+- **Best-position insertion without Apple matrix consent uses a route-position suggestion.** It is
+  validated by one real Apple route and is explicitly labelled as not time-optimal. With consent,
+  one Valhalla/OSRM matrix request ranks positions by directed travel time.
+- **Remaining-trip optimization requires at least two intermediate stops and explicit user action.**
+  It performs one matrix request and one full-route validation, shows a comparison, and installs
+  only after Apply. It never runs automatically in response to traffic.
+- **Parking metadata is only as reliable as the mapped source.** Apple POIs provide discovery;
+  exact-identity Photon/OSM results may add fee, height, capacity, access, type and opening hours.
+  Capacity is not live occupancy, walking distance is straight-line until a pedestrian route is
+  calculated, and unsupported fields stay unknown.
+- **Motorway assistant reuses verified route/road data.** It does not invent exit numbers, service
+  availability, prices or live charging status. Service discovery is user-initiated and limited to
+  the existing Apple+Photon search; a dedicated Overpass `highway=services`/`rest_area` query was
+  not added in this build.
 - **Parked-car saving is explicit.** No automatic detection or background tracking is used, and no
   live parking availability is claimed.
-- **Trip history is opt-in and local-only.** Completed/skipped stop identities are preserved during
-  the active session; after an app relaunch, recovery restores the remaining itinerary, not a
-  complete historical record of every completed stop.
+- **Trip history is opt-in and local-only.** Active recovery now preserves completed and skipped
+  stop identities, provider, preferences, schedule and visit metadata; it still does not persist a
+  continuous location trace.
 - **Advanced display mode reuses existing verified contextual surfaces.** No new verified
   motorway-service-area dataset, prices, opening hours or live charging availability was added.
-- **Detour ranking for route-context search and full remaining-trip reoptimization are limited.**
-  Best-position insertion is direction-aware against current route geometry; additional-time
-  estimates use the selected route provider rather than a fabricated value.
-- **No local Xcode; build 40 is a compile/package candidate only.** XCTest, Release Smoke and the
+- **No local Xcode; build 41 is a compile/package candidate only.** XCTest, Release Smoke and the
   physical iPhone 14 checklist remain mandatory.
 
 ## V6.7 (`1.9.0` builds `36`/`37`)
