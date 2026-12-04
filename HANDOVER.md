@@ -1,5 +1,12 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.10 Functional Recovery and Premium UI/UX 3.0
+
+- Local branch `feature/v6-10-functional-recovery-premium-ui` starts at audited V6.9 `8e7f9d8`. Build 45 is the independently checked compile/package baseline and remains an unverified device-test build.
+- [Milestone tracking](docs/V6_10_FUNCTIONAL_RECOVERY_PREMIUM_UI.md) records baseline checks, the blocked manual workflow and proposed checkpoints. The [audit matrix](docs/audit/AUDIT_RESOLUTION_MATRIX.md) reconciles all 24 findings and records additional source-confirmed cases.
+- [Screen proposal](docs/design/SCREEN_REDESIGN_SPECIFICATION.md) contains concepts and historical screenshot references. Build 45 screenshot and physical-device verification remain pending.
+- Grill Me Round 1 is open. Next implementation step is the OSRM mode contract and accepted navigation edit transaction. No V6.10 production code or IPA has been delivered.
+
 ## V6.9 (`2.1.0` build `45`) - Background Navigation, Battery Intelligence, Long-Trip Stability
 
 - **Branch:** `feature/v6-9-background-navigation-battery-stability`, branched from V6.8 at
