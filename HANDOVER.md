@@ -28,7 +28,9 @@
   [47323615169](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169) **succeeded** at
   `5ce08f1` (3m 21s). Artifact:
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169/artifacts/15834787555),
-  `4,166,409` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
+  `4,166,409` bytes, artifact digest
+  `sha256:2a7d3aaebe4f4759e8a50c644aecb86a1bc1dac73e1b34928e9e3b90f69e4367`,
+  `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
 - **Not yet verified:** `V67LaneGuidanceTests`, the existing unit/UI suites, Release Smoke and every
   physical iPhone 14 journey. Fast IPA compiles/packages only.
 - **Next step:** dispatch targeted `Full Verification` for

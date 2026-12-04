@@ -8,7 +8,7 @@
 - **Lane voice:** natural Czech/English single and multiple lane instructions, one preparatory cue at ~60% of the display window, optional immediate cue, duplicate prevention and Full/Alerts/Muted respect. Lane voice toggle and Early/Normal/Late timing.
 - **Camera:** motorway/exit/fork tightening, consecutive-turn framing and bounded widening for a tall lane/signboard HUD.
 - **Networking:** predictive prefetch covers the next two relevant guidance maneuvers within the existing 3 km horizon, 600 m cadence, 16-tile bound and 20 s pacing.
-- **Verification:** Fast IPA [47323615169](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169) **succeeded** at `5ce08f1` (3m 21s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169/artifacts/15834787555) is `4,166,409` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`. Targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
+- **Verification:** Fast IPA [47323615169](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169) **succeeded** at `5ce08f1` (3m 21s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169/artifacts/15834787555) is `4,166,409` bytes, digest `sha256:2a7d3aaebe4f4759e8a50c644aecb86a1bc1dac73e1b34928e9e3b90f69e4367`, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`. Targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
 
 ## 1.9.0 build 36 - V6.7 Checkpoint 1: Lane Intelligence Foundation
 
