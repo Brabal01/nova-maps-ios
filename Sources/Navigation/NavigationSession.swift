@@ -926,7 +926,7 @@ final class NavigationSession {
         voice.stop()
         state = simulated ? .simulation : .navigating
         if let seed, let update = tracker.receive(seed, now: Date()) {
-            trackProgressDistance(update.progress)
+            if let updated = update.progress { trackProgressDistance(updated) }
             progress = update.progress
             frame = update
         }
