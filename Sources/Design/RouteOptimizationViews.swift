@@ -140,11 +140,11 @@ struct OptimizationComparisonView: View {
     @Environment(\.dismiss) private var dismiss
 
     private var actualDurationDelta: TimeInterval {
-        preview.candidatePlan.duration - preview.originalPlan.duration
+        (preview.candidatePlan.selected?.duration ?? 0) - (preview.originalPlan.selected?.duration ?? 0)
     }
 
     private var actualDistanceDelta: Double {
-        preview.candidatePlan.distance - preview.originalPlan.distance
+        (preview.candidatePlan.selected?.distance ?? 0) - (preview.originalPlan.selected?.distance ?? 0)
     }
 
     var body: some View {
@@ -193,10 +193,10 @@ struct OptimizationComparisonView: View {
                  : LocalizedStringKey("The current order is already efficient within the evaluated alternatives."))
                 .font(.title3.weight(.bold))
             HStack(spacing: 16) {
-                metric("Driving", formattedDuration(preview.candidatePlan.duration))
-                metric("Distance", formattedDistance(preview.candidatePlan.distance))
+                metric("Driving", formattedDuration(preview.candidatePlan.selected?.duration ?? 0))
+                metric("Distance", formattedDistance(preview.candidatePlan.selected?.distance ?? 0))
                 metric("Final arrival", formattedTime(preview.suggestedSchedule?.finalArrival
-                                                      ?? preview.candidatePlan.arrival))
+                                                      ?? preview.candidatePlan.selected?.arrival))
             }
             if preview.result.isMeaningful {
                 Label(savingsText, systemImage: "arrow.down.circle.fill")
@@ -239,10 +239,10 @@ struct OptimizationComparisonView: View {
             HStack {
                 Text(title).font(.subheadline.weight(.bold))
                 Spacer()
-                Text(formattedDuration(plan.duration))
+                Text(formattedDuration(plan.selected?.duration ?? 0))
                     .font(.subheadline.monospacedDigit())
                     .frame(width: 66, alignment: .trailing)
-                Text(formattedTime(schedule?.finalArrival ?? plan.arrival))
+                Text(formattedTime(schedule?.finalArrival ?? plan.selected?.arrival))
                     .font(.subheadline.monospacedDigit())
                     .frame(width: 66, alignment: .trailing)
             }
