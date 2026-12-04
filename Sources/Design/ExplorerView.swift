@@ -1233,7 +1233,8 @@ struct ExplorerView: View {
     }
 
     private func runCategory(_ category: PlaceCategory, entryPoint: SearchEntryPoint) {
-        let region = SearchViewport.nearby(map.region, location: map.routingLocation(), scoped: search.inVisibleRegion)
+        // Category taps follow the manual map context, never an unrelated GPS position.
+        let region = SearchViewport.nearby(map.region, location: nil, scoped: search.inVisibleRegion)
         search.submitCategory(category, region: region, userLocation: map.routingLocation(),
                               inVisibleRegion: search.inVisibleRegion, entryPoint: entryPoint)
     }

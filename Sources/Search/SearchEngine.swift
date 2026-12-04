@@ -225,6 +225,7 @@ final class SearchEngine {
         )
 
         let initialParsed = SearchIntentParser.parse(query, inVisibleRegion: restrictToRegion)
+        let anchorLocation = Self.anchorLocation(for: query, userLocation: userLocation)
         let cacheKey = Self.makeCacheKey(query: query, region: region, inVisibleRegion: restrictToRegion)
         let now = Date()
         if !bypassCache, var cached = queryCache[cacheKey], now.timeIntervalSince(cached.storedAt) < Self.cacheTTL {
@@ -235,7 +236,7 @@ final class SearchEngine {
                 uniquePlaces: cached.places,
                 initialParsed: initialParsed,
                 region: region,
-                userLocation: userLocation,
+                userLocation: anchorLocation,
                 inArea: restrictToRegion,
                 fallback: cached.fallback,
                 durationMs: 0,
@@ -254,7 +255,7 @@ final class SearchEngine {
                 let rawPlaces = try await self.provider.results(for: query, region: region, inVisibleRegion: restrictToRegion)
                 guard !Task.isCancelled, self.requestID == id else { return }
                 let unique = PlaceResult.unique(rawPlaces)
-                let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: userLocation)
+                let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: anchorLocation)
                     ?? GeoPoint(coordinate: region.center)
                 let refined = SearchIntentParser.refine(initialParsed, with: unique, contextCenter: contextCenter)
                 let ranked: [PlaceResult]
@@ -272,7 +273,7 @@ final class SearchEngine {
                     uniquePlaces: ranked,
                     initialParsed: refined,
                     region: region,
-                    userLocation: userLocation,
+                    userLocation: anchorLocation,
                     inArea: restrictToRegion,
                     fallback: fallback,
                     durationMs: durationMs,
@@ -288,7 +289,7 @@ final class SearchEngine {
                         uniquePlaces: [],
                         initialParsed: initialParsed,
                         region: region,
-                        userLocation: userLocation,
+                        userLocation: anchorLocation,
                         inArea: restrictToRegion,
                         fallback: nil,
                         durationMs: nil,
@@ -505,6 +506,13 @@ final class SearchEngine {
     private static func category(of query: SearchQuery) -> String? {
         if case let .category(category) = query { return category.rawValue }
         return nil
+    }
+
+    /// Category searches follow the manual map context. A valid GPS location is used for typed
+    /// searches, but never overrides a deliberately explored city for a category request.
+    private static func anchorLocation(for query: SearchQuery, userLocation: GeoPoint?) -> GeoPoint? {
+        if case .category = query { return nil }
+        return userLocation
     }
 
     private func resetWork() {
