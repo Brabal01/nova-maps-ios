@@ -41,6 +41,9 @@ struct MapCanvas: UIViewRepresentable {
     var onNavigationGesture: ((Bool) -> Void)?
     var onRecenterCompleted: (() -> Void)? = nil
     var onNavigationHeadingChange: ((Double) -> Void)? = nil
+    /// Reports the visible map span during navigation so diagnostics can prove that a manual
+    /// preview zoom survived gesture completion.
+    var onNavigationViewportChange: ((Double) -> Void)? = nil
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
     var activeProvider: RoutingProviderKind? = nil
@@ -256,7 +259,8 @@ struct MapCanvas: UIViewRepresentable {
         private var routeCameraTask: Task<Void, Never>?
         private var searchCameraTask: Task<Void, Never>?
         private var manualViewportPending = false
-        private var navigationGestures = Set<ObjectIdentifier>()
+        private var navigationGestures = NavigationGestureOwnership<ObjectIdentifier>()
+        private var lastNavigationSpan: Double?
         private var lastRouteCamera: UUID?
         private var lastSearchCamera: UUID?
         private var lastSearchCameraLayout: String?
@@ -394,12 +398,14 @@ struct MapCanvas: UIViewRepresentable {
             let id = ObjectIdentifier(gesture)
             switch gesture.state {
             case .began, .changed:
-                if navigationGestures.insert(id).inserted {
+                if navigationGestures.begin(id) {
                     navigationCamera.interruptForManualGesture()
                     parent.onNavigationGesture?(true)
                 }
             case .ended, .cancelled, .failed:
-                if navigationGestures.remove(id) != nil && navigationGestures.isEmpty { parent.onNavigationGesture?(false) }
+                if navigationGestures.end(id) {
+                    parent.onNavigationGesture?(false)
+                }
             default: break
             }
         }
@@ -433,6 +439,21 @@ struct MapCanvas: UIViewRepresentable {
             parent.engine.region = mapView.region
             if parent.navigationActive {
                 navigationCamera.rotate(on: mapView)
+                if let report = parent.onNavigationViewportChange {
+                    let span = MapCameraCoordinator.visibleSpanMeters(of: mapView.region)
+                    if span.isFinite, span > 0 {
+                        let changed: Bool
+                        if let lastNavigationSpan, lastNavigationSpan > 0 {
+                            changed = abs(span - lastNavigationSpan) / lastNavigationSpan > 0.01
+                        } else {
+                            changed = true
+                        }
+                        if changed {
+                            lastNavigationSpan = span
+                            Task { @MainActor in report(span) }
+                        }
+                    }
+                }
                 if let onHeading = parent.onNavigationHeadingChange {
                     let heading = mapView.camera.heading
                     guard !pendingCameraUpdate else { return }

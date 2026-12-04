@@ -24,7 +24,11 @@ struct NavigationScreen: View {
     @State private var camera: MapCameraState = .following
     @State private var recenterNonce: UUID? = nil
     @State private var liveMapHeading: Double = 0
+    @State private var liveMapSpanMeters: Double?
     @State private var maneuverPreview = ManeuverPreviewController()
+    @State private var previewIndex = ManeuverPreviewIndex()
+    @State private var previewCameraGeneration = 0
+    @State private var previewScalePolicy: ManeuverPreviewScalePolicy = .defaultFraming
     @State private var maneuverSwipeDirection = 1
     @State private var pitch = false
     @State private var fit: RouteCameraRequest?
@@ -78,6 +82,9 @@ struct NavigationScreen: View {
                           },
                           onNavigationHeadingChange: { heading in
                               if abs(liveMapHeading - heading) >= 0.5 { liveMapHeading = heading }
+                          },
+                          onNavigationViewportChange: { span in
+                              liveMapSpanMeters = span
                           },
                           topOverlayInset: topInset, bottomOverlayInset: bottomInset,
                           activeProvider: session.activeProvider,
@@ -144,6 +151,7 @@ struct NavigationScreen: View {
         .onAppear {
             pitch = session.mode == .driving && session.settings.value.startsIn3D
             camera = .following
+            previewIndex.reset()
             startTrafficLoop()
             redraw(force: true)
         }
@@ -151,6 +159,7 @@ struct NavigationScreen: View {
             if maneuverPreview.isPreviewing {
                 exitManeuverPreview(reason: .routeRecalculated)
             }
+            previewIndex.reset()
             activeTraffic = nil
             startTrafficLoop()
             redraw(force: true)
@@ -202,6 +211,7 @@ struct NavigationScreen: View {
             recentre?.cancel()
             trafficRefreshTask?.cancel()
             trafficRefreshTask = nil
+            previewIndex.reset()
             #if DEBUG
             simulator.stop()
             #endif
@@ -276,23 +286,33 @@ struct NavigationScreen: View {
     }
 
     private var upcomingManeuvers: [NavigationManeuver] {
-        guard session.guided, let geometry = session.geometry, let progress = session.progress else { return [] }
-        return ManeuverPreviewController.upcomingManeuvers(
-            from: geometry,
+        guard session.guided, let geometry = session.geometry, let progress = session.progress else {
+            previewIndex.reset()
+            return []
+        }
+        previewIndex.update(
+            routeID: session.routeID,
+            geometry: geometry,
             legIndex: progress.legIndex,
             currentOffset: progress.offset,
-            currentManeuverID: progress.current?.id
-        ).map(session.presentedManeuver)
+            currentManeuverID: progress.current?.id,
+            topologyStamp: session.road.cachedTopology?.fetchedAt.timeIntervalSince1970 ?? 0,
+            roadEnabled: session.settings.road.enabled,
+            present: session.presentedManeuver
+        )
+        return previewIndex.maneuvers
     }
 
     private var activePreviewStep: NavigationManeuver? {
-        guard maneuverPreview.isPreviewing else { return nil }
-        return maneuverPreview.previewedManeuver(in: upcomingManeuvers)
+        guard let id = maneuverPreview.previewedManeuverID else { return nil }
+        _ = upcomingManeuvers
+        return previewIndex.maneuver(for: id)
     }
 
     private var previewCameraTarget: ManeuverPreviewCameraTarget? {
-        guard let step = activePreviewStep, let geometry = session.geometry else { return nil }
-        return ManeuverPreviewController.cameraTarget(for: step, geometry: geometry)
+        guard let id = maneuverPreview.previewedManeuverID else { return nil }
+        _ = upcomingManeuvers
+        return previewIndex.target(for: id)
     }
 
     private var dismissToolbar: some ToolbarContent {
@@ -337,7 +357,9 @@ struct NavigationScreen: View {
             recenterNonce: recenterNonce,
             orientationMode: activeOrientationMode,
             deviceHeading: frame.compass,
-            maneuverPreview: previewCameraTarget
+            maneuverPreview: previewCameraTarget,
+            maneuverPreviewScale: previewScalePolicy,
+            maneuverPreviewGeneration: previewCameraGeneration
         )
     }
 
@@ -363,20 +385,26 @@ struct NavigationScreen: View {
                 } else {
                     instructionPanel
                     if activePreviewStep != nil {
-                        Button {
-                            NovaHaptics.selection(enabled: mapSettings.haptics)
-                            exitManeuverPreview()
-                        } label: {
-                            Label("Back to navigation", systemImage: "location.north.fill")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 38)
-                                .background(NovaPalette.accentGradient, in: Capsule())
-                                .shadow(color: NovaPalette.accent.opacity(0.32), radius: 8, y: 3)
+                        HStack(spacing: 8) {
+                            if camera == .maneuverPreviewManual {
+                                Button {
+                                    NovaHaptics.selection(enabled: mapSettings.haptics)
+                                    recenterPreview()
+                                } label: {
+                                    previewCapsule("Recenter preview", icon: "scope")
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("previewRecenter")
+                            }
+                            Button {
+                                NovaHaptics.selection(enabled: mapSettings.haptics)
+                                exitManeuverPreview()
+                            } label: {
+                                previewCapsule("Back to navigation", icon: "location.north.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("backToNavigationButton")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("backToNavigationButton")
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
@@ -477,6 +505,9 @@ struct NavigationScreen: View {
                 .opacity(isPreviewing ? 1 : 0)
                 .accessibilityHidden(!isPreviewing)
                 .accessibilityIdentifier("maneuverPreviewBanner")
+                #if DEBUG
+                .accessibilityValue("\(camera == .maneuverPreviewManual ? "manual" : "auto");span=\(Int(liveMapSpanMeters ?? 0))")
+                #endif
             }
 
             ZStack {
@@ -698,12 +729,15 @@ struct NavigationScreen: View {
     private func liveDiagnosticsBar(_ progress: NavigationProgress) -> some View {
         let conf = Int((progress.matchConfidence * 100).rounded())
         let dist = progress.distanceFromRoute.isFinite ? "\(Int(progress.distanceFromRoute.rounded()))m" : "–"
-        return Text("\(session.activeProvider.shortName) · \(progress.offRouteState.rawValue) · conf \(conf)% · d=\(dist) · off=\(Int(progress.offset))m")
+        let preview = previewIndex.metrics
+        let previewText = "pv \(preview.rebuilds)r/\(preview.targetHits)h/\(preview.targetMisses)m/\(String(format: "%.1f", preview.lastRebuildMilliseconds))ms"
+        return Text("\(session.activeProvider.shortName) · \(progress.offRouteState.rawValue) · conf \(conf)% · d=\(dist) · off=\(Int(progress.offset))m · \(previewText)")
             .font(.caption2.monospacedDigit())
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(Color.black.opacity(0.75), in: Capsule())
+            .accessibilityIdentifier("navigationLiveDiagnostics")
     }
 
     // MARK: - Current Street Pill
@@ -751,6 +785,13 @@ struct NavigationScreen: View {
             Button {
                 NovaHaptics.selection(enabled: mapSettings.haptics)
                 pitch.toggle()
+                if maneuverPreview.isPreviewing {
+                    // Reapply the preview camera for the new pitch without discarding the user's
+                    // zoom. The controller keeps the preserved factor for an ordinary change.
+                    previewScalePolicy = .preserveManual
+                    previewCameraGeneration &+= 1
+                    camera = .maneuverPreview
+                }
             } label: {
                 Text(pitch ? "2D" : "3D")
                     .font(.caption.weight(.heavy))
@@ -787,7 +828,8 @@ struct NavigationScreen: View {
                         .novaGlassCircle(size: 46)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Return to navigation camera")
+                .accessibilityLabel(LocalizedStringKey(maneuverPreview.isPreviewing
+                    ? "Back to navigation" : "Return to navigation camera"))
                 .accessibilityIdentifier("navigationRecentre")
                 .transition(.scale(scale: 0.7).combined(with: .opacity))
             }
@@ -1363,7 +1405,13 @@ struct NavigationScreen: View {
             return
         }
         _ = mapSettings.toggleOrientation(for: session.mode, freeDrive: !session.guided)
-        if camera == .following {
+        if camera == .maneuverPreview {
+            // Automatic preview follows the requested orientation. Manual ownership is left
+            // untouched so the compass never acts as an unrelated recenter.
+            previewScalePolicy = .preserveManual
+            previewCameraGeneration &+= 1
+            camera = .maneuverPreview
+        } else if camera == .following {
             // Smoothly animate orientation change without disrupting following mode.
             recenterNonce = UUID()
             camera = .recentering
@@ -1379,11 +1427,22 @@ struct NavigationScreen: View {
         fit = RouteCameraRequest(points: (session.frame.map { [$0.position] } ?? []) + remaining + alternative)
     }
 
+    private func previewCapsule(_ title: LocalizedStringKey, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .background(NovaPalette.accentGradient, in: Capsule())
+            .shadow(color: NovaPalette.accent.opacity(0.32), radius: 8, y: 3)
+    }
+
     private func stepPreview(_ direction: Int) {
         guard session.validInstructions, session.mode != .transit else { return }
         let maneuvers = upcomingManeuvers
         guard maneuvers.count > 1 else { return }
         let previous = maneuverPreview.previewedManeuverID
+        let wasManual = camera == .maneuverPreviewManual
         guard direction > 0 || previous != nil else { return }
         maneuverSwipeDirection = direction
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
@@ -1394,11 +1453,24 @@ struct NavigationScreen: View {
                 NovaHaptics.selection(enabled: mapSettings.haptics)
                 recentre?.cancel()
                 fit = nil
+                // A new selection is the only ordinary action that ends manual ownership. The
+                // controller preserves the user-selected zoom factor and reframes the junction.
+                previewScalePolicy = wasManual ? .preserveManual : .defaultFraming
+                previewCameraGeneration &+= 1
                 camera = .maneuverPreview
+                previewIndex.prepare(around: next.id)
             } else if next == nil && previous != nil {
                 exitManeuverPreview()
             }
         }
+    }
+
+    private func recenterPreview() {
+        guard maneuverPreview.isPreviewing else { return }
+        // Explicit recenter restores the automatic preview framing but keeps the maneuver selected.
+        previewScalePolicy = .defaultFraming
+        previewCameraGeneration &+= 1
+        camera = .maneuverPreview
     }
 
     private var previewSpeed: Double? {
@@ -1413,6 +1485,7 @@ struct NavigationScreen: View {
 
     private func exitManeuverPreview(reason: ManeuverPreviewAutoReturnReason = .manualReturn) {
         session.log.note(state: session.state, progress: nil, event: "maneuverPreview.\(reason.rawValue)")
+        previewScalePolicy = .defaultFraming
         maneuverPreview.exit()
         follow()
     }
@@ -1453,6 +1526,7 @@ struct NavigationScreen: View {
         recentre?.cancel()
         fit = nil
         maneuverPreview.exit()
+        previewScalePolicy = .defaultFraming
         if camera == .following { return }
         recenterNonce = UUID()
         camera = .recentering
@@ -1463,7 +1537,14 @@ struct NavigationScreen: View {
         recentre?.cancel()
         if maneuverPreview.isPreviewing {
             maneuverPreview.setInteracting(active)
-            camera = active ? .freeExploration : .maneuverPreview
+            if active {
+                // First gesture takes manual ownership. The selected maneuver and preview marker
+                // stay untouched; GPS and metadata updates can no longer write the camera.
+                camera = .maneuverPreviewManual
+            }
+            // Gesture completion deliberately keeps `.maneuverPreviewManual`. Only an explicit
+            // recenter, a new selection, return to navigation, safety return or route replacement
+            // may hand the camera back.
             return
         }
         camera = .freeExploration

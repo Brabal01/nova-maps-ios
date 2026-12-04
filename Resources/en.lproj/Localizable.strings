@@ -722,6 +722,7 @@
 "Cycling navigation" = "Cycling navigation";
 "You can switch orientation at any time with a single tap on the map compass button. In North Up mode, rotating your phone moves only the blue location heading cone, never the map." = "You can switch orientation at any time with a single tap on the map compass button. In North Up mode, rotating your phone moves only the blue location heading cone, never the map.";
 "Back to navigation" = "Back to navigation";
+"Recenter preview" = "Recenter preview";
 "Swipe to browse steps" = "Swipe to browse steps";
 "Previous result" = "Previous result";
 "Next result" = "Next result";

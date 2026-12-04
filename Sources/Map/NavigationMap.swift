@@ -7,6 +7,9 @@ enum MapCameraState: String, Equatable, Sendable {
     case recentering
     case routeOverview
     case maneuverPreview
+    /// Maneuver preview remains selected, but the camera belongs to the user. GPS, traffic,
+    /// metadata and ordinary SwiftUI updates must not write the camera while this state is active.
+    case maneuverPreviewManual
 }
 
 struct ManeuverPreviewCameraTarget: Equatable, Sendable {
@@ -14,6 +17,69 @@ struct ManeuverPreviewCameraTarget: Equatable, Sendable {
     let focusPoint: GeoPoint
     let approachBearing: Double?
     let framingPoints: [GeoPoint]
+}
+
+/// Distinguishes a deliberate automatic re-framing from the preserved manual preview scale.
+enum ManeuverPreviewScalePolicy: String, Equatable, Sendable {
+    case defaultFraming
+    case preserveManual
+}
+
+/// Transition budget for a preview camera change. Widely separated maneuvers do not fly across
+/// the whole map, and Reduce Motion always repositions without animation.
+enum ManeuverPreviewTransition: Equatable, Sendable {
+    case animated(TimeInterval)
+    case immediate
+
+    static let nearbyDuration: TimeInterval = 0.26
+    static let immediateDistanceMeters: Double = 2_500
+
+    static func resolve(distanceMeters: Double, reduceMotion: Bool) -> Self {
+        guard !reduceMotion, distanceMeters.isFinite, distanceMeters <= immediateDistanceMeters else {
+            return .immediate
+        }
+        return .animated(nearbyDuration)
+    }
+}
+
+/// Keeps a user-selected preview zoom factor across ordinary maneuver swipes.
+///
+/// The factor is relative to the automatic preview distance of the junction that was on screen
+/// when the user finished adjusting the camera. It is clamped to a readable range and never
+/// replaces a user scale merely because the gesture ended.
+struct ManeuverPreviewScaleState: Equatable, Sendable {
+    static let minimumFactor: Double = 0.40
+    static let maximumFactor: Double = 2.50
+
+    private(set) var factor: Double = 1
+
+    var isManualScale: Bool { abs(factor - 1) > 0.001 }
+
+    mutating func reset() {
+        factor = 1
+    }
+
+    /// Captures `currentDistance / baseDistance`, where `baseDistance` is the automatic preview
+    /// distance that was applied before the user adjusted the camera.
+    mutating func preserve(currentDistance: Double?, baseDistance: Double?) {
+        guard let currentDistance, let baseDistance,
+              currentDistance.isFinite, baseDistance.isFinite,
+              currentDistance > 0, baseDistance > 0 else { return }
+        factor = min(Self.maximumFactor, max(Self.minimumFactor, currentDistance / baseDistance))
+    }
+
+    /// Applies the preserved factor while keeping the junction and its approach/exit legs usable.
+    func distance(defaultDistance: Double, framingRadius: Double, mode: RouteMode) -> Double {
+        let base = defaultDistance.isFinite && defaultDistance > 0 ? defaultDistance : 340
+        let radius = framingRadius.isFinite && framingRadius > 0 ? framingRadius : 0
+        let minimumReadable = max(mode == .walking ? 180 : 250, radius * 1.9)
+        let maximumReadable = max(
+            base * 1.05,
+            min(mode == .walking ? 1_400 : 2_600, max(base * 2.6, radius * 5.0))
+        )
+        let requested = base * min(Self.maximumFactor, max(Self.minimumFactor, factor))
+        return min(maximumReadable, max(minimumReadable, requested))
+    }
 }
 
 struct NavigationCameraMetrics: Equatable, Sendable {
@@ -172,6 +238,10 @@ struct NavigationCameraFrame: Equatable {
     var orientationMode: MapOrientationMode = .courseUp
     var deviceHeading: Double? = nil
     var maneuverPreview: ManeuverPreviewCameraTarget? = nil
+    var maneuverPreviewScale: ManeuverPreviewScalePolicy = .defaultFraming
+    /// Monotonic preview request identity. A lower value is stale and must never overwrite a
+    /// newer selected maneuver.
+    var maneuverPreviewGeneration: Int? = nil
 
     var targetDistance: Double {
         let activeMode = walking ? .walking : mode
@@ -257,7 +327,6 @@ final class NavigationCameraController {
     }
 
     static let recenterDuration: TimeInterval = 0.38
-    static let maneuverPreviewDuration: TimeInterval = 0.36
 
     private var pin: NavigationMapPin?
     private var lastFrame: NavigationCameraFrame?
@@ -266,6 +335,11 @@ final class NavigationCameraController {
     private var lastAppliedCamera: AppliedCamera?
     private var lastRecenterNonce: UUID?
     private var lastPreviewManeuverID: UUID?
+    private var lastPreviewGeneration: Int?
+    private var manualPreviewGeneration: Int?
+    private var lastPreviewDistance: Double?
+    private var lastPreviewTarget: ManeuverPreviewCameraTarget?
+    private var previewScale = ManeuverPreviewScaleState()
     private var pendingFollowFrame: NavigationCameraFrame?
     private var recenterTask: Task<Void, Never>?
 
@@ -283,6 +357,11 @@ final class NavigationCameraController {
         lastAppliedCamera = nil
         lastRecenterNonce = nil
         lastPreviewManeuverID = nil
+        lastPreviewGeneration = nil
+        manualPreviewGeneration = nil
+        lastPreviewDistance = nil
+        lastPreviewTarget = nil
+        previewScale.reset()
         state = .following
     }
 
@@ -295,6 +374,14 @@ final class NavigationCameraController {
         lastPreviewManeuverID = nil
         state = .freeExploration
         metrics.manualInterruptions += 1
+    }
+
+    /// Geometric camera distance derived from MapKit altitude and pitch. Used only to preserve a
+    /// user-selected preview scale; no camera mutation depends on this approximation.
+    nonisolated static func cameraDistance(altitude: Double, pitch: Double) -> Double? {
+        guard altitude.isFinite, altitude > 0, pitch.isFinite else { return nil }
+        let radians = pitch * .pi / 180
+        return altitude / max(0.35, cos(radians))
     }
 
     func update(on map: MKMapView, frame: NavigationCameraFrame?) {
@@ -322,30 +409,86 @@ final class NavigationCameraController {
         let animated = frame.renderMotion && !UIAccessibility.isReduceMotionEnabled
         updatePin(on: map, frame: frame, effectiveHeading: effectiveHeading, animated: animated)
 
-        // Route overview and free exploration: never override user's camera with GPS updates.
-        if frame.cameraState == .freeExploration || frame.cameraState == .routeOverview {
+        // Route overview, free exploration and manual preview: never override the user's camera
+        // with GPS or unrelated state updates.
+        if frame.cameraState == .freeExploration ||
+            frame.cameraState == .routeOverview ||
+            frame.cameraState == .maneuverPreviewManual {
             if state == .recentering {
                 recenterTask?.cancel()
                 recenterTask = nil
                 pendingFollowFrame = nil
             }
             lastPreviewManeuverID = nil
+            if frame.cameraState == .maneuverPreviewManual {
+                manualPreviewGeneration = frame.maneuverPreviewGeneration
+            }
             state = frame.cameraState
             return
         }
 
-        // Maneuver preview: frame the selected maneuver junction with a single smooth animation.
+        // Maneuver preview: frame the selected maneuver junction with one deterministic
+        // transition. A new generation supersedes any older preview request.
         if frame.cameraState == .maneuverPreview, let target = frame.maneuverPreview {
             if state == .recentering {
                 recenterTask?.cancel()
                 recenterTask = nil
                 pendingFollowFrame = nil
             }
+            if let generation = frame.maneuverPreviewGeneration,
+               let lastGeneration = lastPreviewGeneration,
+               generation < lastGeneration {
+                return
+            }
+            // A delayed automatic frame from the gesture's starting generation must not reclaim
+            // manual ownership. A new selection, pitch/orientation change or recenter increments
+            // the generation and is therefore allowed.
+            if let generation = frame.maneuverPreviewGeneration,
+               let manualGeneration = manualPreviewGeneration,
+               generation == manualGeneration {
+                return
+            }
             state = .maneuverPreview
-            guard lastPreviewManeuverID != target.maneuverID ||
-                    previous?.pitch != frame.pitch || previous?.orientationMode != frame.orientationMode else { return }
+            let generationChanged = frame.maneuverPreviewGeneration != lastPreviewGeneration
+            let targetChanged = lastPreviewManeuverID != target.maneuverID
+            let pitchChanged = previous?.pitch != frame.pitch
+            let orientationChanged = previous?.orientationMode != frame.orientationMode
+            guard generationChanged || targetChanged || pitchChanged || orientationChanged else { return }
+
+            let enteringPreview = !(previous?.cameraState == .maneuverPreview ||
+                previous?.cameraState == .maneuverPreviewManual)
+            if enteringPreview { previewScale.reset() }
+
+            if previous?.cameraState == .maneuverPreviewManual,
+               frame.maneuverPreviewScale == .preserveManual {
+                previewScale.preserve(
+                    currentDistance: Self.cameraDistance(altitude: map.camera.altitude, pitch: map.camera.pitch),
+                    baseDistance: lastPreviewDistance
+                )
+            } else if frame.maneuverPreviewScale == .defaultFraming,
+                      generationChanged, !targetChanged {
+                // An explicit recenter while the same maneuver stays selected restores framing.
+                previewScale.reset()
+            }
+
+            let defaultDistance = NavigationCameraMath.previewDistance(for: target, mode: frame.mode)
+            let framingRadius = target.framingPoints.map { target.focusPoint.distance(to: $0) }.max() ?? 0
+            let distance = previewScale.distance(
+                defaultDistance: defaultDistance,
+                framingRadius: framingRadius,
+                mode: frame.mode
+            )
+            let transition = ManeuverPreviewTransition.resolve(
+                distanceMeters: lastPreviewTarget.map { $0.focusPoint.distance(to: target.focusPoint) } ?? 0,
+                reduceMotion: UIAccessibility.isReduceMotionEnabled
+            )
+            applyManeuverPreview(target, frame: frame, distance: distance, on: map, transition: transition)
+
+            lastPreviewGeneration = frame.maneuverPreviewGeneration
             lastPreviewManeuverID = target.maneuverID
-            applyManeuverPreview(target, frame: frame, on: map, animated: animated)
+            lastPreviewDistance = distance
+            lastPreviewTarget = target
+            manualPreviewGeneration = nil
             return
         }
 
@@ -366,12 +509,23 @@ final class NavigationCameraController {
         if isNewRecenter {
             lastRecenterNonce = frame.recenterNonce
             lastPreviewManeuverID = nil
+            lastPreviewGeneration = nil
+            manualPreviewGeneration = nil
+            lastPreviewTarget = nil
+            lastPreviewDistance = nil
+            previewScale.reset()
             performSingleRecenter(frame: frame, effectiveHeading: effectiveHeading, on: map, animated: animated)
             return
         }
 
+        let leavingPreview = state == .maneuverPreview || state == .maneuverPreviewManual
         state = .following
         lastPreviewManeuverID = nil
+        lastPreviewGeneration = nil
+        manualPreviewGeneration = nil
+        lastPreviewTarget = nil
+        lastPreviewDistance = nil
+        if leavingPreview { previewScale.reset() }
         applySteadyFollow(frame: frame, previous: previous, effectiveHeading: effectiveHeading, on: map, animated: animated)
     }
 
@@ -470,8 +624,8 @@ final class NavigationCameraController {
     }
 
     private func applyManeuverPreview(_ target: ManeuverPreviewCameraTarget, frame: NavigationCameraFrame,
-                                      on map: MKMapView, animated: Bool) {
-        let distance = NavigationCameraMath.previewDistance(for: target, mode: frame.mode)
+                                      distance: Double, on map: MKMapView,
+                                      transition: ManeuverPreviewTransition) {
         let pitchDegrees: Double = frame.pitch ? 30 : 0
         let heading = frame.orientationMode == .northUp ? 0 : (target.approachBearing ?? 0)
         let camera = MKMapCamera(
@@ -483,15 +637,16 @@ final class NavigationCameraController {
         lastAppliedCamera = AppliedCamera(center: target.focusPoint, distance: distance,
                                           pitch: pitchDegrees, heading: heading)
         metrics.maneuverPreviewTransitions += 1
-        if animated {
+        switch transition {
+        case let .animated(duration):
             UIView.animate(
-                withDuration: Self.maneuverPreviewDuration,
+                withDuration: duration,
                 delay: 0,
                 options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
             ) {
                 map.camera = camera
             }
-        } else {
+        case .immediate:
             map.setCamera(camera, animated: false)
         }
     }

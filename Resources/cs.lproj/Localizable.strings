@@ -722,6 +722,7 @@
 "Cycling navigation" = "Cyklistická navigace";
 "You can switch orientation at any time with a single tap on the map compass button. In North Up mode, rotating your phone moves only the blue location heading cone, never the map." = "Orientaci mapy můžete kdykoli přepnout jediným klepnutím na kompas. V režimu Sever nahoře otáčení telefonu otáčí pouze modrý směrový kužel, nikoliv mapu.";
 "Back to navigation" = "Zpět k navigaci";
+"Recenter preview" = "Vycentrovat pokyn";
 "Swipe to browse steps" = "Přejeďte pro další pokyny";
 "Previous result" = "Předchozí výsledek";
 "Next result" = "Další výsledek";
