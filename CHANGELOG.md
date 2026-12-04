@@ -5,7 +5,7 @@
 - **Canonical alert store:** the OSM enforcement index now feeds the provider-independent `RoadAlertStore`, which deduplicates by source/id, merges across providers only with an authorised canonical id, expires stale entries, and reports canonical/expired/duplicate counts in diagnostics. No synthetic Waze, mobile or Czech live data is added.
 - **Radar polish:** short category titles (“Stacionární radar”, “Kamera na červenou”, “Úsekové měření”, “Kombinovaná kamera”), natural Czech camera speech, and marker visibility filtered by the user's per-category preferences.
 - **Documentation:** final architecture, radar, Waze, licensing, roadmap, status, known-issues and iPhone 14 acceptance documents updated. Build 31 Fast IPA [47236128279](https://github.com/Brabal01/nova-maps-ios/actions/runs/47236128279) succeeded at `167d5a3`.
-- **Verification:** final Fast IPA build 32 compiles/packages only. Automated tests and physical acceptance remain `NOT RUN`.
+- **Verification:** final Fast IPA [47237098683](https://github.com/Brabal01/nova-maps-ios/actions/runs/47237098683) **succeeded** at `67559a2` (4m 14s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47237098683/artifacts/15788409277) is `3,954,315` bytes, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. Physical acceptance remains pending.
 - See [V6.5 tracking](docs/V6_5_NAVIGATION_ENGINE_2_0.md), [radar](docs/RADAR_INTELLIGENCE_2_0.md), [Waze audit](docs/WAZE_INTEGRATION.md).
 
 ## 1.7.0 build 31 - V6.5 Checkpoints 2-3: Guidance, Radar Intelligence & Multi-Way Sections

@@ -16,9 +16,12 @@
   markers; Czech warning speech; heading wraparound; country policy diagnostics. Fast IPA
   [47236128279](https://github.com/Brabal01/nova-maps-ios/actions/runs/47236128279) succeeded at
   `167d5a3`.
-- **Final build 32:** canonical `RoadAlert`/`RoadAlertProvider`/`RoadAlertStore` integrated with
-  the OSM enforcement index; source-aware dedup/expiry; short category titles; final docs and
-  iPhone 14 checklist.
+- **Final build 32 (verified compile):** canonical `RoadAlert`/`RoadAlertProvider`/`RoadAlertStore`
+  integrated with the OSM enforcement index; source-aware dedup/expiry; short category titles;
+  final docs and iPhone 14 checklist. Fast IPA
+  [47237098683](https://github.com/Brabal01/nova-maps-ios/actions/runs/47237098683) succeeded at
+  `67559a2`. [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47237098683/artifacts/15788409277)
+  (`3,954,315` bytes) is `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
 - **Provider limits:** Waze remains unavailable (no authorised keyless source; Vela PR #861 is
   closed and non-functional; Kite's bypass was audited only). Mobile enforcement has no live
   provider. Czech live incidents require an operator feed. OSM enforcement is static mapped data.

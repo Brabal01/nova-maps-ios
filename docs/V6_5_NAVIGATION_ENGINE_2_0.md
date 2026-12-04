@@ -227,11 +227,13 @@ Unexecuted until `Full Verification`:
   **succeeded** at `167d5a3` (4m 0s). Compile/package only; tests `NOT RUN`.
 - **Next step:** final build 32 and handoff.
 
-### Final build 32 - pending commit
+### Final build 32 - `67559a2` (verified compile)
 
 - **Completed:** canonical `RoadAlertStore` integration with the OSM enforcement index;
   source-aware dedup/expiry diagnostics; short category titles; preference-filtered markers; final
   documentation and physical checklist.
+- **Fast IPA:** [run 47237098683](https://github.com/Brabal01/nova-maps-ios/actions/runs/47237098683)
+  **succeeded** at `67559a2` (4m 14s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47237098683/artifacts/15788409277)
+  is `3,954,315` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
 - **Tests executed:** none locally. Fast IPA compiles the app target only.
-- **Next step:** commit, push, verify final Fast IPA build 32; provide exact Full Verification
-  inputs and the iPhone 14 checklist.
+- **Next step:** manual targeted `Full Verification` and the physical iPhone 14 checklist.
