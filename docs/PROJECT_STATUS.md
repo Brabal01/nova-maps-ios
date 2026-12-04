@@ -15,9 +15,13 @@
   `ff3fa9f`; artifact
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435/artifacts/15833935227)
   (`4,102,673` bytes), `UNVERIFIED — DEVICE TEST BUILD`, tests `NOT RUN`.
-- **Checkpoint 2 (build 37 candidate):** contextual straight-through lanes, Czech/English lane
-  voice and timing, highway signboards, regional road shields, consecutive-junction camera framing,
-  label/toggle diagnostics and bounded next-two-maneuver prefetch. Build 37 Fast IPA pending.
+- **Checkpoint 2 (build 37, verified compile):** contextual straight-through lanes, Czech/English
+  lane voice and timing, highway signboards, regional road shields, consecutive-junction camera
+  framing, label/toggle diagnostics and bounded next-two-maneuver prefetch. Fast IPA
+  [47323615169](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169) succeeded at
+  `5ce08f1`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169/artifacts/15834787555)
+  (`4,166,409` bytes), `UNVERIFIED — DEVICE TEST BUILD`, tests `NOT RUN`.
 - **Tests:** `V67LaneGuidanceTests` plus existing V6.6/V6.5/V6.4 suites. No local Xcode; targeted
   Full Verification and physical iPhone 14 acceptance are required. Compilation is not runtime
   acceptance.

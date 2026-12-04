@@ -268,6 +268,27 @@ Do not say a lane is mandatory unless the data establishes it.
 - Synthetic fixtures prove parser and UI behavior only. They do not prove live worldwide lane
   availability or physical-device acceptance.
 
+### Manual Full Verification dispatch
+
+Workflow: [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/workflows/full-verification.yml)
+Branch: `feature/v6-7-advanced-lane-guidance`; artifact code commit `5ce08f1`.
+
+Targeted Debug + Release Smoke in one run:
+
+- `test_filter = NovaMapsTests/V67LaneGuidanceTests`
+- `run_release_smoke = true`
+- `run_unit_tests = false` (targeted mode skips the full Debug suite)
+- `run_ui_tests = false`
+- `verify_full = false`
+- `guidance_smoke_only = false`
+- `smoke_apple = false`, `smoke_osm = false`
+
+The workflow runs the targeted Debug test and then the Release (SideStore) simulator smoke test.
+It still withholds `NovaMaps-SideStore-Verified` because a filter is not a complete verification
+pass. Run separate targeted dispatches for `NovaMapsTests/V66ValhallaMetadataTests`,
+`NovaMapsTests/V66RoadIntelligenceTests` and `NovaMapsTests/RoutingArchitectureTests`. A complete
+run uses an empty `test_filter` with `run_unit_tests`, `run_ui_tests` and `run_release_smoke` true.
+
 ## 11. Checkpoint log
 
 ### 2026-12-04 — Grill Me closed and branch created
@@ -353,11 +374,16 @@ Completed locally:
   departure ways, straight-through context, window and rejection reason.
 - Added voice, signboard, straight-through and HUD-lifecycle tests.
 
+Build 37 Fast IPA (verified compile/package):
+
+- [Run 47323615169](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169) succeeded at
+  `5ce08f1` in 3m 21s. Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169/artifacts/15834787555),
+  `4,166,409` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
+
 Not yet executed:
 
-- Full local compilation (no Xcode on this host).
 - `V67LaneGuidanceTests`, existing unit/UI suites, Release Smoke.
-- Fast IPA build 37.
 - Physical iPhone 14 acceptance.
 
 Known limitations at this checkpoint:
