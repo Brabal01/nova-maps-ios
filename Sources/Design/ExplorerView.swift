@@ -393,6 +393,7 @@ struct ExplorerView: View {
         .sheet(isPresented: $showRecovery) {
             NavigationRecoveryView(
                 recovery: navigation.recovery,
+                note: navigation.recoveryNote,
                 onContinue: {
                     showRecovery = false
                     prepareNavigation()

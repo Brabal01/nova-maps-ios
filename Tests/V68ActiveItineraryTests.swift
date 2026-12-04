@@ -71,8 +71,8 @@ final class V68ActiveItineraryTests: XCTestCase {
         completed.plannedVisitSeconds = 600
         let skipped = RouteWaypoint.coordinate(point(49.2, 17.2), title: "Skipped")
 
-        store.store([remaining], completed: [completed], skipped: [skipped], mode: .driving,
-                    preferences: .init(), stoppedAtWaypoint: false, stayedAtWaypoint: true,
+        store.store([remaining], arrived: completed, completed: [completed], skipped: [skipped], mode: .driving,
+                    preferences: .init(), lifecycle: .stayingAtStop,
                     tripStartedAt: now, observedDistance: 1_200, now: now)
         let record = try XCTUnwrap(store.read(now: now))
         XCTAssertEqual(record.waypoints.count, 1)

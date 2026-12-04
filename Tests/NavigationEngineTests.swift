@@ -370,12 +370,60 @@ final class NavigationEngineTests: XCTestCase {
             }
             XCTAssertEqual(session.remainingTargets.map(\.point), [end])
             XCTAssertNotNil(session.waypointReached)
-            XCTAssertEqual(session.state, automatic ? .simulation : .stoppedAtWaypoint)
-            if !automatic { session.continueFromWaypoint() }
-            XCTAssertEqual(session.state, .simulation)
+            // Arrival never advances instantly, even when continueAtStops is enabled.
+            XCTAssertEqual(session.state, .stoppedAtWaypoint)
+            // Stationary drift alone is not departure evidence.
+            session.receive(fix(stop, offset: 3, speed: 0, simulated: true),
+                            now: now.addingTimeInterval(3))
+            XCTAssertEqual(session.state, .stoppedAtWaypoint)
+
+            let departing = (1...6).map { step in
+                point(49, 17.004 + 0.0006 * Double(step))
+            }
+            for (step, position) in departing.enumerated() {
+                let seconds = 10 + Double(step) * 2
+                session.receive(fix(position, offset: seconds, accuracy: 5, speed: 8,
+                                    simulated: true),
+                                now: now.addingTimeInterval(seconds))
+            }
+            if automatic {
+                // Six distinct reliable fixes over ten seconds outside the stop radius.
+                XCTAssertEqual(session.state, .simulation)
+            } else {
+                XCTAssertEqual(session.state, .stoppedAtWaypoint)
+                session.continueFromWaypoint()
+                XCTAssertEqual(session.state, .simulation)
+            }
             XCTAssertNil(session.store.read())
         }
         XCTAssertTrue(provider.requests.isEmpty)
+    }
+
+    @MainActor
+    func testExplicitStayOverridesAutomaticContinuation() {
+        let start = point(49, 17)
+        let stop = point(49, 17.004)
+        let end = point(49, 17.008)
+        let (session, suite) = makeSession(provider: SessionRoutingDouble())
+        defer { session.end(); session.store.defaults.removePersistentDomain(forName: suite) }
+        session.settings.value.continueAtStops = true
+        session.beginSimulation(plan([[start, stop], [stop, end]]))
+        for seconds in [0.0, 2.0] {
+            session.receive(fix(stop, offset: seconds, speed: 0, simulated: true),
+                            now: now.addingTimeInterval(seconds))
+        }
+        XCTAssertEqual(session.state, .stoppedAtWaypoint)
+        session.stayAtWaypoint()
+        XCTAssertEqual(session.state, .paused)
+        XCTAssertTrue(session.stayedAtWaypoint)
+        for (step, position) in (1...6).map({ point(49, 17.004 + 0.0006 * Double($0)) }).enumerated() {
+            let seconds = 10 + Double(step) * 2
+            session.receive(fix(position, offset: seconds, accuracy: 5, speed: 8, simulated: true),
+                            now: now.addingTimeInterval(seconds))
+        }
+        XCTAssertEqual(session.state, .paused)
+        session.continueAfterStay()
+        XCTAssertEqual(session.state, .simulation)
     }
 
     @MainActor

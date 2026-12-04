@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 struct NavigationRecoveryView: View {
     let recovery: NavigationRecovery?
+    var note: NavigationRecoveryNote? = nil
     let onContinue: () -> Void
     let onDiscard: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -13,15 +14,39 @@ struct NavigationRecoveryView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let note {
+                    Section {
+                        Label(noteText(note), systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
                 if let recovery {
                     Section("Saved navigation") {
                         LabeledContent("Mode", value: recovery.mode.title)
+                        LabeledContent("State", value: lifecycleTitle(recovery.lifecycle))
                         LabeledContent("Saved", value: recovery.updatedAt.formatted(
                             date: .abbreviated, time: .shortened
                         ))
                         Text("Continuing uses a fresh reliable location and recalculates the remaining route. Completed stops are never repeated.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                    if let arrived = recovery.arrivedWaypoint {
+                        Section(recovery.lifecycle == .stayingAtStop
+                                ? LocalizedStringKey("Staying at stop")
+                                : LocalizedStringKey("Arrived at stop")) {
+                            Label(arrived.publicTitle ?? arrived.customName ?? String(localized: "Stop"),
+                                  systemImage: recovery.lifecycle == .stayingAtStop
+                                    ? "pause.circle.fill" : "checkmark.circle.fill")
+                                .foregroundStyle(recovery.lifecycle == .stayingAtStop
+                                    ? NovaPalette.warning : NovaPalette.positive)
+                            Text(recovery.lifecycle == .stayingAtStop
+                                 ? LocalizedStringKey("Navigation stays paused until you explicitly continue.")
+                                 : LocalizedStringKey("Choose Continue to recalculate from a fresh location, or stay at this stop."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     if let completed = recovery.completedWaypoints, !completed.isEmpty {
                         Section("Completed stops") {
@@ -41,8 +66,15 @@ struct NavigationRecoveryView: View {
                                     .font(.caption.weight(.bold).monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .frame(width: 20)
-                                Text(stop.publicTitle ?? stop.customName ?? String(localized: "Stop"))
-                                    .lineLimit(1)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(stop.publicTitle ?? stop.customName ?? String(localized: "Stop"))
+                                        .lineLimit(1)
+                                    if stop.needsVerification {
+                                        Text("Verify this stop")
+                                            .font(.caption2)
+                                            .foregroundStyle(.orange)
+                                    }
+                                }
                             }
                         }
                     }
@@ -80,6 +112,29 @@ struct NavigationRecoveryView: View {
                     Button("Close") { dismiss() }
                 }
             }
+        }
+    }
+
+    private func lifecycleTitle(_ lifecycle: NavigationRecoveryLifecycle) -> String {
+        switch lifecycle {
+        case .navigating: String(localized: "Navigating")
+        case .paused: String(localized: "Paused")
+        case .arrivedAtStop: String(localized: "Arrived at stop")
+        case .stayingAtStop: String(localized: "Staying at stop")
+        case .preparing: String(localized: "Preparing")
+        case .awaitingConfirmation: String(localized: "Awaiting confirmation")
+        case .completed: String(localized: "Completed")
+        }
+    }
+
+    private func noteText(_ note: NavigationRecoveryNote) -> LocalizedStringKey {
+        switch note.kind {
+        case .newerRevisionNotSaved:
+            return "A newer itinerary revision could not be fully saved. Review the remaining stops before continuing."
+        case .expired:
+            return "The saved navigation expired. Saved trips are not affected."
+        case .unsupported:
+            return "Navigation recovery is unavailable for this transport mode. Saved trips are not affected."
         }
     }
 }

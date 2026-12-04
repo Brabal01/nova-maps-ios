@@ -23,7 +23,9 @@ struct ParkingDetails: Equatable, Sendable {
         }
         fee = value("fee", "parking:fee")
         charge = value("charge", "parking:charge")
-        maximumHeight = value("maxheight", "height")
+        // Only an explicit vehicle-clearance tag is a height restriction. The generic `height`
+        // tag describes a building/structure and is never promoted to a clearance limit.
+        maximumHeight = value("maxheight", "parking:maxheight")
         capacity = value("capacity")
         access = value("access", "parking:access")
         parkingType = value("parking")

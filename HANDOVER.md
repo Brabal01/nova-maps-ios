@@ -1,5 +1,24 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.9 (`2.1.0` build `43`) - Background Navigation, Battery Intelligence, Long-Trip Stability
+
+- **Branch:** `feature/v6-9-background-navigation-battery-stability`, branched from V6.8 at
+  `188b9c2269d5a68b63c8ebbad9f99b8bdea00e25`. Tracking document:
+  [docs/V6_9_BACKGROUND_NAVIGATION_BATTERY_STABILITY.md](docs/V6_9_BACKGROUND_NAVIGATION_BATTERY_STABILITY.md).
+- **Grill Me Round 1 and Round 2:** closed. The eight Round 1 and eight Round 2 decisions are in the
+  tracking document.
+- **Checkpoint 1 (build 43, implementation complete):** recovery v2 with canonical lifecycle,
+  arrived/staying identity, transactional integrity-checked primary/previous slots, 24 h driving /
+  12 h walking retention, non-destructive unresolved writes, review-only restore, hard-constraint
+  insertion rejection with explicit override and final-schedule validation, validated-route reuse,
+  matrix vs validated estimate labelling, departure-evidence auto-continue, explicit Stay override,
+  parking clearance correction and background traffic suppression.
+- **Tests added:** `V69LifecycleRecoveryTests`; updated `NavigationEngineTests` arrival assertions
+  and added an explicit-Stay override test. Not executed yet.
+- **Build 43 Fast IPA:** pending.
+- **Not verified:** compilation, XCTest, UI tests, Release Smoke and every physical iPhone 14
+  journey. Compilation is not runtime acceptance.
+
 ## V6.8 (`2.0.0` build `42`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 
 - **Branch:** `feature/v6-8-smart-trip-planner-premium-driving`, branched from V6.7 at

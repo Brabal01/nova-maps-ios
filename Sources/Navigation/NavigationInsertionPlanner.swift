@@ -25,6 +25,23 @@ struct NavigationInsertionRecommendation: Equatable, Sendable {
     var isTimeOptimal: Bool { method == .matrix }
 }
 
+/// One directed-matrix pass evaluates every insertion position. Positions that project a hard
+/// conflict are rejected instead of ranked by travel time. The rejected positions are kept so the
+/// UI can explain which stop/constraint is affected and require an explicit override before any
+/// manual commit.
+struct NavigationInsertionAssessment: Equatable, Sendable {
+    let recommendation: NavigationInsertionRecommendation?
+    let conflictsByPosition: [Int: [ItineraryConflict]]
+
+    var bestConflicts: [ItineraryConflict] {
+        conflictsByPosition.values.flatMap { $0 }
+    }
+
+    func conflicts(at index: Int) -> [ItineraryConflict] {
+        conflictsByPosition[index] ?? []
+    }
+}
+
 /// Pure direction-aware insertion planning for an active navigation route.
 ///
 /// The tapped place is projected against the current route geometry, not ranked by straight-line
@@ -65,6 +82,14 @@ enum NavigationInsertionPlanner {
                                     remaining: [RouteWaypoint],
                                     matrix: TravelTimeMatrix,
                                     departure: Date) -> NavigationInsertionRecommendation? {
+        assessMatrixInsertion(candidate: candidate, remaining: remaining,
+                              matrix: matrix, departure: departure)?.recommendation
+    }
+
+    static func assessMatrixInsertion(candidate: RouteWaypoint,
+                                      remaining: [RouteWaypoint],
+                                      matrix: TravelTimeMatrix,
+                                      departure: Date) -> NavigationInsertionAssessment? {
         guard !remaining.isEmpty,
               remaining.count <= RouteDraft.maxStops,
               matrix.isUsable,
@@ -77,6 +102,7 @@ enum NavigationInsertionPlanner {
         let currentDistance = distance(of: currentOrder, matrix: matrix)
 
         var best: NavigationInsertionRecommendation?
+        var conflictsByPosition: [Int: [ItineraryConflict]] = [:]
         for insertion in 0..<remaining.count {
             var order = [0]
             if insertion > 0 {
@@ -91,24 +117,29 @@ enum NavigationInsertionPlanner {
                   let legDurations = legDurations(of: order, matrix: matrix) else { continue }
             var inserted = remaining
             inserted.insert(candidate, at: insertion)
-            let schedule = ActiveItineraryScheduleProjector.project(
+            guard let schedule = ActiveItineraryScheduleProjector.project(
                 remaining: inserted, legDurations: legDurations, departure: departure
-            )
+            ) else { continue }
+            if !schedule.hardConflicts.isEmpty {
+                conflictsByPosition[insertion] = schedule.hardConflicts
+                continue
+            }
             let recommendation = NavigationInsertionRecommendation(
                 index: insertion,
                 additionalDrivingTime: max(0, total - currentDuration),
                 additionalDistance: distance(of: order, matrix: matrix).flatMap { totalDistance in
                     currentDistance.map { max(0, totalDistance - $0) }
                 },
-                finalArrival: schedule?.finalArrival,
-                waiting: schedule?.totalWaiting ?? 0,
+                finalArrival: schedule.finalArrival,
+                waiting: schedule.totalWaiting,
                 method: .matrix
             )
             if best == nil || isBetter(recommendation, than: best!) {
                 best = recommendation
             }
         }
-        return best
+        return NavigationInsertionAssessment(recommendation: best,
+                                             conflictsByPosition: conflictsByPosition)
     }
 
     private static func isBetter(_ lhs: NavigationInsertionRecommendation,

@@ -227,7 +227,15 @@ struct NavigationScreen: View {
         .onChange(of: session.settings.road) { session.roadSettingsChanged() }
         .onChange(of: scenePhase, initial: true) { _, value in
             session.setForeground(value != .background)
-            if value == .active { redraw(force: true) }
+            if value == .active {
+                startTrafficLoop()
+                redraw(force: true)
+            } else {
+                // Optional visual/network refresh must not compete with essential guidance while the
+                // map is not visible.
+                trafficRefreshTask?.cancel()
+                trafficRefreshTask = nil
+            }
         }
         .onDisappear {
             recentre?.cancel()
@@ -1242,11 +1250,13 @@ struct NavigationScreen: View {
         if let arrived = session.arrivedTarget {
             VStack(alignment: .leading, spacing: 8) {
                 Label {
-                    Text("Arrived at \(arrived.title)")
+                    Text(session.stayedAtWaypoint
+                         ? LocalizedStringKey("Staying at \(arrived.title)")
+                         : LocalizedStringKey("Arrived at \(arrived.title)"))
                         .font(.subheadline.weight(.bold))
                 } icon: {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(NovaPalette.positive)
+                    Image(systemName: session.stayedAtWaypoint ? "pause.circle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(session.stayedAtWaypoint ? NovaPalette.warning : NovaPalette.positive)
                 }
                 if let visit = arrived.plannedVisitSeconds, visit > 0 {
                     Text("Planned visit \(RouteText.duration(visit, locale: locale))")
@@ -1263,18 +1273,24 @@ struct NavigationScreen: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                HStack(spacing: 8) {
-                    if session.stayedAtWaypoint {
-                        Button("Continue driving") { session.continueAfterStay() }
-                            .buttonStyle(.borderedProminent)
-                    } else {
-                        Button("Continue driving") { session.continueFromWaypoint() }
-                            .buttonStyle(.borderedProminent)
-                        Button("Stay at stop") { session.stayAtWaypoint() }
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        if session.stayedAtWaypoint {
+                            Button("Continue driving") { session.continueAfterStay() }
+                                .buttonStyle(.borderedProminent)
+                        } else {
+                            Button("Continue driving") { session.continueFromWaypoint() }
+                                .buttonStyle(.borderedProminent)
+                            Button("Stay at stop") { session.stayAtWaypoint() }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        Button("Edit remaining stops") { sheet = .waypoints }
+                            .buttonStyle(.bordered)
+                        Button("End navigation", role: .destructive) { session.end() }
                             .buttonStyle(.bordered)
                     }
-                    Button("Edit remaining stops") { sheet = .waypoints }
-                        .buttonStyle(.bordered)
                 }
                 .font(.caption.weight(.bold))
             }
@@ -1446,6 +1462,7 @@ struct NavigationScreen: View {
     }
 
     private func fetchActiveTraffic() async {
+        guard scenePhase == .active else { return }
         guard session.guided, session.mode == .driving, let route = session.activeRoute else {
             if activeTraffic != nil {
                 activeTraffic = nil
@@ -1776,6 +1793,8 @@ private extension NavigationMessage {
         case .editFailed: "The change failed. The previous itinerary is still open."
         case .expiredOffer: "The faster route offer expired."
         case .deviation: "Position is outside the planned route."
+        case .unresolvedStop: "A recovered stop needs verification. Choose or replace it before continuing."
+        case .constraintConflict: "The change would violate a hard stop constraint. The previous route is still active."
         }
     }
 }

@@ -42,10 +42,18 @@ struct NavigationPlaceActionSheet: View {
     let units: DistanceUnits
     let locale: Locale
     @Environment(\.dismiss) private var dismiss
-    @State private var recommendation: NavigationInsertionRecommendation?
-    @State private var nextAdditionalTime: TimeInterval?
+    @State private var offer: NavigationInsertionOffer?
     @State private var estimating = true
     @State private var pending: PendingAction?
+    @State private var overridePending: PendingAction?
+
+    private var recommendation: NavigationInsertionRecommendation? {
+        offer?.assessment.recommendation
+    }
+
+    private var nextAdditionalTime: TimeInterval? {
+        offer?.validations[0]?.additionalTime
+    }
 
     private var bestIndex: Int? { recommendation?.index }
 
@@ -79,6 +87,7 @@ struct NavigationPlaceActionSheet: View {
                                 }
                             }
                             openingRow
+                            if !estimating { conflictRows }
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -103,11 +112,7 @@ struct NavigationPlaceActionSheet: View {
         .presentationBackgroundInteraction(.enabled(upThrough: .height(430)))
         .task(id: candidate.id) {
             estimating = true
-            recommendation = await session.bestInsertion(for: candidate.waypoint)
-            guard !Task.isCancelled else { return }
-            nextAdditionalTime = await session.estimateInsertionDelay(
-                for: candidate.waypoint, before: 0
-            )
+            offer = await session.bestInsertionOffer(for: candidate.waypoint)
             estimating = false
         }
         .confirmationDialog(confirmationTitle,
@@ -119,20 +124,58 @@ struct NavigationPlaceActionSheet: View {
             switch action {
             case .next:
                 Button("Add as next stop") {
-                    if session.addStopQuick(candidate.waypoint, before: 0) { dismiss() }
+                    commit(.next, override: false)
                 }
             case let .best(index):
                 Button("Insert at best position") {
-                    if session.addStopQuick(candidate.waypoint, before: index) { dismiss() }
+                    commit(.best(index), override: false)
                 }
             case .destination:
                 Button("Keep remaining stops and set destination") {
-                    if session.setDestinationQuick(candidate.waypoint) { dismiss() }
+                    commit(.destination, override: false)
                 }
             }
             Button("Cancel", role: .cancel) { pending = nil }
         } message: { action in
             Text(verbatim: confirmationMessage(action))
+        }
+        .confirmationDialog("Hard stop constraint",
+                            isPresented: Binding(
+                                get: { overridePending != nil },
+                                set: { if !$0 { overridePending = nil } }
+                            ),
+                            presenting: overridePending) { action in
+            Button("Override and apply anyway", role: .destructive) {
+                overridePending = nil
+                commit(action, override: true)
+            }
+            Button("Keep current route", role: .cancel) { overridePending = nil }
+        } message: { action in
+            Text(verbatim: overrideMessage(action))
+        }
+    }
+
+    private func commit(_ action: PendingAction, override: Bool) {
+        let applied: Bool
+        switch action {
+        case .next:
+            applied = session.addStopQuick(candidate.waypoint, before: 0,
+                                           offerToken: offer?.token,
+                                           overrideHardConflicts: override)
+        case let .best(index):
+            applied = session.addStopQuick(candidate.waypoint, before: index,
+                                           offerToken: offer?.token,
+                                           overrideHardConflicts: override)
+        case .destination:
+            applied = session.setDestinationQuick(candidate.waypoint,
+                                                  offerToken: offer?.token,
+                                                  overrideHardConflicts: override)
+        }
+        pending = nil
+        if applied {
+            dismiss()
+        } else if session.message == .constraintConflict {
+            overridePending = action
         }
     }
 
@@ -170,7 +213,7 @@ struct NavigationPlaceActionSheet: View {
                             prominent: true)
             }
             .buttonStyle(.plain)
-            .disabled(!session.canQuickEdit)
+            .disabled(!session.canQuickEdit || estimating)
             .accessibilityIdentifier("navigationAddNextStop")
 
             Button {
@@ -219,7 +262,57 @@ struct NavigationPlaceActionSheet: View {
         guard let additional = recommendation.additionalDrivingTime else {
             return String(localized: "Best position: added time unavailable")
         }
-        return String(localized: "Best position: about +\(duration(additional))")
+        if offer?.isValidated(recommendation.index) == true {
+            return String(localized: "Best position: about +\(duration(additional)), route validated")
+        }
+        return String(localized: "Best position: directed estimate about +\(duration(additional)), not a full route check")
+    }
+
+    private var conflictRows: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let offer {
+                if offer.assessment.recommendation == nil, !offer.assessment.bestConflicts.isEmpty {
+                    Label("No position satisfies the hard constraints. A manual position requires an explicit override.",
+                          systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text(verbatim: conflictDescription(offer.assessment.bestConflicts))
+                        .foregroundStyle(.secondary)
+                }
+                if !offer.assessment.conflicts(at: 0).isEmpty {
+                    Label("Adding as the next stop conflicts with a hard constraint.",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                    Text(verbatim: conflictDescription(offer.assessment.conflicts(at: 0)))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .font(.caption2)
+    }
+
+    private func conflictDescription(_ conflicts: [ItineraryConflict]) -> String {
+        conflicts.map { conflict in
+            let kind: String
+            switch conflict.kind {
+            case .timeWindow: kind = String(localized: "arrival window")
+            case .openingHours: kind = String(localized: "verified opening hours")
+            case .openingHoursUnknown: kind = String(localized: "unverified opening hours")
+            case .departureInPast: kind = String(localized: "departure in the past")
+            }
+            return "\(conflict.waypointTitle): \(kind)"
+        }.joined(separator: "; ")
+    }
+
+    private func overrideMessage(_ action: PendingAction) -> String {
+        let conflicts: [ItineraryConflict]
+        switch action {
+        case .next, .destination:
+            conflicts = offer?.assessment.conflicts(at: 0) ?? []
+        case let .best(index):
+            conflicts = offer?.assessment.conflicts(at: index) ?? []
+        }
+        let detail = conflicts.isEmpty ? String(localized: "A hard stop constraint would be violated.") : conflictDescription(conflicts)
+        return detail + " " + String(localized: "Overriding applies only to this proposal; saved-trip constraints are unchanged.")
     }
 
     @ViewBuilder
@@ -255,9 +348,14 @@ struct NavigationPlaceActionSheet: View {
             estimate = nextAdditionalTime.map { String(localized: "About +\(duration($0)) of additional driving.") }
                 ?? String(localized: "Added driving time is unavailable.")
         case .best:
-            estimate = recommendation?.additionalDrivingTime.map {
-                String(localized: "About +\(duration($0)) of additional driving.")
-            } ?? String(localized: "Added driving time is unavailable.")
+            if let recommendation, offer?.isValidated(recommendation.index) == true,
+               let additional = recommendation.additionalDrivingTime {
+                estimate = String(localized: "Validated route: about +\(duration(additional)) of additional driving.")
+            } else if let additional = recommendation?.additionalDrivingTime {
+                estimate = String(localized: "Directed estimate: about +\(duration(additional)); the replacement route is validated before it replaces the current one.")
+            } else {
+                estimate = String(localized: "Added driving time is unavailable.")
+            }
         case .destination:
             estimate = String(localized: "Remaining required stops are preserved where a valid route exists.")
         }

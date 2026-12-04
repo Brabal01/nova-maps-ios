@@ -1,5 +1,22 @@
 # Project status
 
+## V6.9 (`2.1.0` build `43`) - Background Navigation, Battery Intelligence, Long-Trip Stability
+
+- Branch `feature/v6-9-background-navigation-battery-stability` from V6.8 at `188b9c2`. Tracking:
+  [V6.9](V6_9_BACKGROUND_NAVIGATION_BATTERY_STABILITY.md), Grill Me Round 1 and Round 2 closed.
+- **Checkpoint 1 (build 43):** recovery v2 (canonical lifecycle, arrived/staying identity,
+  transactional primary/previous slots with SHA-256 validation, 24 h driving / 12 h walking
+  retention, unresolved writes never destroy a valid record, review-only restore), hard-constraint
+  insertion rejection and override, final-schedule validation before user edits, validated-route
+  reuse, departure-evidence auto-continue, explicit Stay override, parking clearance correction and
+  background traffic suppression.
+- **Tests added:** `V69LifecycleRecoveryTests`; `NavigationEngineTests` updated for the new arrival
+  policy with an explicit-Stay override case. Not executed yet.
+- **Build 43 Fast IPA:** pending.
+- **Not verified:** XCTest, UI tests, Release Smoke, Full Verification and every physical iPhone 14
+  journey. Compilation is not runtime acceptance.
+- **Next:** build 43 Fast IPA, targeted Full Verification, then Phase C resource intelligence.
+
 ## V6.8 (`2.0.0` build `42`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 
 - Branch `feature/v6-8-smart-trip-planner-premium-driving` from V6.7 at `8496eae`. Tracking:

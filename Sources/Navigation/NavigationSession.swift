@@ -7,7 +7,7 @@ enum NavigationState: String, Equatable {
 }
 
 enum NavigationMessage: Equatable {
-    case permission, approximate, stale, offline, rerouteFailed, throttled, limits, editFailed, expiredOffer, deviation
+    case permission, approximate, stale, offline, rerouteFailed, throttled, limits, editFailed, expiredOffer, deviation, unresolvedStop, constraintConflict
 }
 
 struct NavigationRoute {
@@ -31,6 +31,39 @@ struct NavigationOffer {
         guard let current else { return false }
         return time.timeIntervalSince(madeAt) <= 45 && origin.distance(to: current) <= 150
     }
+}
+
+/// One validated insertion position. The alternative is kept so a confirmed action can install the
+/// already validated route instead of repeating an identical calculation.
+struct NavigationInsertionValidation: Equatable, Sendable {
+    let index: Int
+    let identityAfterInsert: [UUID]
+    let alternative: RouteAlternative
+    let origin: GeoPoint
+    let additionalTime: TimeInterval
+    let finalArrival: Date?
+    let waiting: TimeInterval
+    let hardConflicts: [ItineraryConflict]
+    let createdAt: Date
+
+    func isFresh(at now: Date, current: GeoPoint?) -> Bool {
+        guard let current, now.timeIntervalSince(createdAt) <= 45 else { return false }
+        return origin.distance(to: current) <= 120
+    }
+}
+
+/// A user-facing insertion assessment bound to one route identity and itinerary generation. The
+/// token makes a visible recommendation unusable once the route, targets or generation changed while
+/// the action sheet stayed open.
+struct NavigationInsertionOffer: Equatable, Sendable {
+    let token: UUID
+    let routeID: UUID
+    let generation: UUID
+    let identity: [UUID]
+    let assessment: NavigationInsertionAssessment
+    let validations: [Int: NavigationInsertionValidation]
+
+    func isValidated(_ index: Int) -> Bool { validations[index] != nil }
 }
 
 enum NavigationSearchScope: String, CaseIterable, Identifiable, Sendable {
@@ -98,6 +131,14 @@ final class NavigationSession {
     private(set) var parkingResults: [ParkingSuggestion] = []
     private(set) var originalDestination: RouteWaypoint?
     private(set) var recovery: NavigationRecovery?
+    /// A persisted note explains an expired/unsupported record or a newer revision that could not be
+    /// fully saved. It is never used to install a route.
+    private(set) var recoveryNote: NavigationRecoveryNote?
+    /// Live, non-persisted explanation of the last transactional write result.
+    private(set) var recoveryWarning: String?
+    /// The arrived/already-completed stop of a restored record. It is display and history only and
+    /// must never be routed to again.
+    private(set) var recoveredStop: RouteWaypoint?
     private(set) var waypointReached: String?
     private(set) var stayedAtWaypoint = false
     /// Completed stops are historical. A route replacement must never erase them.
@@ -162,6 +203,14 @@ final class NavigationSession {
     @ObservationIgnored private var recentAutomatic = [Date]()
     @ObservationIgnored private var lastGuidancePrefetchOffset = -Double.greatestFiniteMagnitude
     @ObservationIgnored private var lastGuidancePrefetchRouteID: UUID?
+    /// Explicit Stay overrides `continueAtStops` for the current visit.
+    @ObservationIgnored private var staysOverrideAuto = false
+    @ObservationIgnored private var departureStopPoint: GeoPoint?
+    @ObservationIgnored private var departureFixCount = 0
+    @ObservationIgnored private var departureFirstFix: Date?
+    @ObservationIgnored private var departureLastFix: Date?
+    @ObservationIgnored private var departureLastPoint: GeoPoint?
+    @ObservationIgnored private var currentInsertionOffer: NavigationInsertionOffer?
 
     init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
          defaults: UserDefaults = .standard, roadProvider: (any RoadIntelligenceProvider)? = nil) {
@@ -171,6 +220,7 @@ final class NavigationSession {
         self.location = location ?? NavigationLocationProvider()
         self.router = RoutePlanningEngine(provider: provider ?? CompositeRoutingProvider())
         recovery = store.read()
+        recoveryNote = store.note()
         self.location.onFix = { [weak self] in self?.receive($0) }
         self.location.onAccessChanged = { [weak self] in self?.accessChanged() }
     }
@@ -257,6 +307,8 @@ final class NavigationSession {
         pendingOptimizationTargets = []
         pendingOptimizationOrigin = nil
         stayedAtWaypoint = false
+        staysOverrideAuto = false
+        resetDepartureMonitor()
         completedTargets = []
         skippedTargets = []
         remainingOptimization = .idle
@@ -310,27 +362,66 @@ final class NavigationSession {
         tripStartedAt = record.tripStartedAt ?? Date()
         observedTripDistance = record.observedDistance ?? 0
         lastTripOffset = nil
-        completedTargets = (record.completedWaypoints ?? []).map(displayWaypoint)
-        skippedTargets = (record.skippedWaypoints ?? []).map(displayWaypoint)
-        // The previous stay was already resolved by the recovered remaining route. The completed
-        // stop stays in history, but restoring a synthetic "at stop" hold would skip the next one.
-        stayedAtWaypoint = false
+        completedTargets = (record.completedWaypoints ?? []).map { $0.resolvedWaypoint() }
+        skippedTargets = (record.skippedWaypoints ?? []).map { $0.resolvedWaypoint() }
+        originalDestination = record.originalDestination?.resolvedWaypoint()
         preferences = record.preferences
-        location.start(mode: mode, background: settings.value.background)
+        recoveredStop = record.arrivedWaypoint?.resolvedWaypoint()
+        staysOverrideAuto = record.lifecycle == .stayingAtStop
+        stayedAtWaypoint = staysOverrideAuto
+        recoveryWarning = record.hasUnresolvedStops
+            ? String(localized: "Some stops could not be fully saved. Review them before continuing.")
+            : nil
+        switch record.lifecycle {
+        case .arrivedAtStop, .stayingAtStop:
+            // A restored stop is stationary. It never auto-advances, even when continueAtStops is on
+            // and even if the vehicle moves; only an explicit Continue may resume guidance. The
+            // remaining route already excludes this stop, so `holdsForWaypoint` stays false to avoid
+            // dropping the next destination from `remainingTargets`.
+            holdsForWaypoint = false
+            state = staysOverrideAuto ? .paused : .stoppedAtWaypoint
+            waypointReached = recoveredStop?.title
+            location.stop()
+        case .paused, .awaitingConfirmation, .completed:
+            state = .paused
+            location.stop()
+        default:
+            state = .preparing
+            location.start(mode: mode, background: settings.value.background)
+        }
         accessChanged()
         recoveryTask = Task { [weak self] in
             var recovered: [RouteWaypoint] = []
+            var unresolved = false
             for waypoint in record.waypoints {
                 guard !Task.isCancelled else { return }
-                recovered.append(await WaypointPlaceService.resolve(waypoint))
+                if waypoint.needsVerification || waypoint.reference == nil {
+                    unresolved = true
+                    recovered.append(waypoint.resolvedWaypoint())
+                } else if let itinerary = waypoint.itineraryWaypoint() {
+                    let resolved = await WaypointPlaceService.resolve(itinerary)
+                    if resolved.point == nil { unresolved = true }
+                    // Preserve the stable identity so completed/skipped history and insertion
+                    // generation stay coherent after a recovery.
+                    var stable = resolved
+                    stable.id = waypoint.id
+                    recovered.append(stable)
+                } else {
+                    unresolved = true
+                    recovered.append(waypoint.resolvedWaypoint())
+                }
             }
             guard let self, !Task.isCancelled else { return }
             self.targets = recovered
-            if recovered.contains(where: { $0.point == nil }) {
-                self.message = .rerouteFailed
+            if unresolved {
+                self.message = .unresolvedStop
+                self.recoveryWarning = String(localized: "A recovered stop needs verification. Choose or replace it before continuing.")
                 self.state = .startMismatch
+                self.log.note(state: self.state, progress: nil, event: "recoveryUnresolvedStop")
                 return
             }
+            // A restored arrived/staying stop stays stationary until the user taps Continue.
+            if self.recoveredStop != nil || self.state == .paused { return }
             if self.startupFilter.last != nil {
                 self.replanFromHere()
             }
@@ -339,6 +430,8 @@ final class NavigationSession {
 
     func dismissRecovery() {
         recovery = nil
+        recoveryNote = nil
+        recoveryWarning = nil
         store.clear()
     }
 
@@ -378,6 +471,7 @@ final class NavigationSession {
         voice.stop()
         state = .paused
         road.stop()
+        resetDepartureMonitor()
         persist(force: true)
     }
 
@@ -401,10 +495,15 @@ final class NavigationSession {
         if guided && !simulated {
             store.clear()
             recovery = nil
+            recoveryNote = nil
+            recoveryWarning = nil
         }
         state = .ended
         targets = []
         stayedAtWaypoint = false
+        staysOverrideAuto = false
+        recoveredStop = nil
+        resetDepartureMonitor()
         completedTargets = []
         skippedTargets = []
         remainingOptimization = .idle
@@ -462,6 +561,21 @@ final class NavigationSession {
     func continueFromWaypoint() {
         guard state == .stoppedAtWaypoint else { return }
         stayedAtWaypoint = false
+        staysOverrideAuto = false
+        resetDepartureMonitor()
+        if recoveredStop != nil {
+            // The restored record already excludes the arrived stop from the remaining route.
+            // Advancing the tracker here would skip the next destination.
+            recoveredStop = nil
+            holdsForWaypoint = false
+            waypointReached = nil
+            state = geometry == nil ? .preparing : .gpsUnavailable
+            location.start(mode: mode, background: guided && settings.value.background)
+            accessChanged()
+            persist(force: true)
+            replanFromHere()
+            return
+        }
         stepToNextLeg()
     }
 
@@ -470,6 +584,10 @@ final class NavigationSession {
     func stayAtWaypoint() {
         guard state == .stoppedAtWaypoint else { return }
         stayedAtWaypoint = true
+        // An explicit stay overrides continueAtStops for this visit; later movement alone is not
+        // authorization to leave.
+        staysOverrideAuto = true
+        resetDepartureMonitor()
         cancelRouteTask()
         voice.stop()
         road.stop()
@@ -481,18 +599,31 @@ final class NavigationSession {
     func continueAfterStay() {
         guard stayedAtWaypoint, state == .paused else { return }
         stayedAtWaypoint = false
+        staysOverrideAuto = false
+        if recoveredStop != nil {
+            recoveredStop = nil
+            holdsForWaypoint = false
+            waypointReached = nil
+            state = .stoppedAtWaypoint
+            location.start(mode: mode, background: guided && settings.value.background)
+            persist(force: true)
+            replanFromHere()
+            return
+        }
         state = .stoppedAtWaypoint
         location.start(mode: mode, background: guided && settings.value.background)
         stepToNextLeg()
     }
 
     var arrivedTarget: RouteWaypoint? {
-        guard (state == .stoppedAtWaypoint || stayedAtWaypoint),
-              tracker.activeLeg >= 0, tracker.activeLeg < targets.count else { return nil }
+        guard state == .stoppedAtWaypoint || (state == .paused && stayedAtWaypoint) else { return nil }
+        if let recoveredStop { return recoveredStop }
+        guard tracker.activeLeg >= 0, tracker.activeLeg < targets.count else { return nil }
         return targets[tracker.activeLeg]
     }
 
     var targetAfterArrival: RouteWaypoint? {
+        if recoveredStop != nil { return remainingTargets.first }
         guard let arrived = arrivedTarget,
               let index = targets.firstIndex(where: { $0.id == arrived.id }),
               index + 1 < targets.count else { return nil }
@@ -500,6 +631,7 @@ final class NavigationSession {
     }
 
     var nextLegDuration: TimeInterval? {
+        if recoveredStop != nil { return nil }
         guard let arrived = arrivedTarget,
               let index = targets.firstIndex(where: { $0.id == arrived.id }),
               let geometry, index < geometry.legs.count else { return nil }
@@ -524,7 +656,9 @@ final class NavigationSession {
     }
 
     @discardableResult
-    func addStopQuick(_ waypoint: RouteWaypoint, before index: Int) -> Bool {
+    func addStopQuick(_ waypoint: RouteWaypoint, before index: Int,
+                      offerToken: UUID? = nil,
+                      overrideHardConflicts: Bool = false) -> Bool {
         guard canQuickEdit else {
             message = .limits
             return false
@@ -534,22 +668,63 @@ final class NavigationSession {
             message = .limits
             return false
         }
-        remaining.insert(waypoint, at: max(0, min(index, remaining.count - 1)))
+        let clamped = max(0, min(index, remaining.count - 1))
+        if let offerToken {
+            guard let offer = currentInsertionOffer, offer.token == offerToken,
+                  insertionIsCurrent(routeID: offer.routeID, identity: offer.identity,
+                                     generation: offer.generation) else {
+                // The sheet stayed open while the route or itinerary changed. Never commit a stale
+                // index; the accepted route remains active.
+                message = .editFailed
+                currentInsertionOffer = nil
+                return false
+            }
+            if !overrideHardConflicts, !offer.assessment.conflicts(at: clamped).isEmpty {
+                message = .constraintConflict
+                return false
+            }
+        }
+        let offer = currentInsertionOffer
+        remaining.insert(waypoint, at: clamped)
         insertionGeneration = UUID()
-        requestRoute(to: remaining, purpose: .edit, manual: true)
+        // Reuse a validated replacement when it is still fresh, suitable and bound to the exact same
+        // resulting itinerary.
+        if let offer, let validation = offer.validations[clamped],
+           validation.identityAfterInsert == remaining.map(\.id),
+           validation.isFresh(at: Date(), current: latestReliable()?.raw.point ?? frame?.position) {
+            currentInsertionOffer = nil
+            install(validation.alternative, targets: remaining, with: latestReliable()?.raw)
+            return true
+        }
+        currentInsertionOffer = nil
+        requestRoute(to: remaining, purpose: .edit, manual: true,
+                     allowHardConflictOverride: overrideHardConflicts)
         return true
     }
 
     @discardableResult
-    func setDestinationQuick(_ waypoint: RouteWaypoint) -> Bool {
+    func setDestinationQuick(_ waypoint: RouteWaypoint, offerToken: UUID? = nil,
+                             overrideHardConflicts: Bool = false) -> Bool {
         guard canQuickEdit else {
             message = .limits
             return false
         }
         var remaining = remainingTargets
         guard !remaining.isEmpty else { return false }
+        if let offerToken {
+            guard let offer = currentInsertionOffer, offer.token == offerToken,
+                  insertionIsCurrent(routeID: offer.routeID, identity: offer.identity,
+                                     generation: offer.generation) else {
+                message = .editFailed
+                currentInsertionOffer = nil
+                return false
+            }
+        }
         remaining[remaining.count - 1] = waypoint
-        requestRoute(to: remaining, purpose: .edit, manual: true)
+        insertionGeneration = UUID()
+        currentInsertionOffer = nil
+        requestRoute(to: remaining, purpose: .edit, manual: true,
+                     allowHardConflictOverride: overrideHardConflicts)
         return true
     }
 
@@ -606,17 +781,21 @@ final class NavigationSession {
         return true
     }
 
-    /// Best insertion uses one directed matrix when the active provider (or explicit Apple
-    /// cross-provider consent) permits it. Otherwise it returns a local route-position suggestion
-    /// validated by one real route calculation. It never labels the fallback as time-optimal.
-    func bestInsertion(for waypoint: RouteWaypoint) async -> NavigationInsertionRecommendation? {
-        guard canQuickEdit, let candidate = waypoint.point,
+    /// One matrix request evaluates every position. Positions that project a hard arrival-window or
+    /// verified-opening-hours conflict are rejected before ranking. At most two real route
+    /// validations (the recommended position and the "next stop" position) then confirm the visible
+    /// savings; matrix-only numbers are never labelled as validated full-route savings.
+    func bestInsertionOffer(for waypoint: RouteWaypoint) async -> NavigationInsertionOffer? {
+        guard canQuickEdit, waypoint.point != nil,
               let origin = latestReliable()?.raw.point ?? frame?.position else { return nil }
         let remaining = remainingTargets
         guard !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else { return nil }
         let routeToken = routeID
         let identity = targetIdentity(remaining)
         let generation = insertionGeneration
+        let token = UUID()
+        var validations: [Int: NavigationInsertionValidation] = [:]
+        var assessment: NavigationInsertionAssessment?
 
         if let provider = insertionMatrixProvider(),
            let points = matrixPoints(origin: origin, remaining: remaining, candidate: waypoint),
@@ -625,14 +804,14 @@ final class NavigationSession {
                 let matrix = try await provider.matrix(for: points, mode: mode,
                                                        preferences: preferences)
                 try Task.checkCancellation()
-                guard routeToken == routeID, identity == targetIdentity(remainingTargets),
-                      generation == insertionGeneration else { return nil }
-                if let recommendation = NavigationInsertionPlanner.bestMatrixInsertion(
+                guard insertionIsCurrent(routeID: routeToken, identity: identity,
+                                         generation: generation) else { return nil }
+                assessment = NavigationInsertionPlanner.assessMatrixInsertion(
                     candidate: waypoint, remaining: remaining, matrix: matrix,
                     departure: Date()
-                ) {
+                )
+                if assessment != nil {
                     log.note(state: state, progress: progress, event: "insertionMatrix")
-                    return recommendation
                 }
             } catch is CancellationError {
                 return nil
@@ -641,39 +820,133 @@ final class NavigationSession {
             }
         }
 
-        guard let geometry else { return nil }
-        let index = NavigationInsertionPlanner.bestIndex(for: candidate, remaining: remaining,
-                                                         geometry: geometry)
-        guard let additional = await estimateInsertionDelay(for: waypoint, before: index) else {
-            return nil
+        guard insertionIsCurrent(routeID: routeToken, identity: identity,
+                                 generation: generation) else { return nil }
+
+        var indices = Set<Int>()
+        indices.insert(0)
+        if let index = assessment?.recommendation?.index {
+            indices.insert(index)
+        } else if assessment == nil, let geometry {
+            indices.insert(NavigationInsertionPlanner.bestIndex(for: waypoint, remaining: remaining,
+                                                               geometry: geometry))
         }
-        guard routeToken == routeID, identity == targetIdentity(remainingTargets),
-              generation == insertionGeneration else { return nil }
-        return NavigationInsertionRecommendation(
-            index: index,
-            additionalDrivingTime: additional,
-            additionalDistance: nil,
-            finalArrival: nil,
-            waiting: 0,
-            method: .routePosition
+        for index in indices.sorted() {
+            guard !Task.isCancelled else { return nil }
+            if let validation = await validateInsertion(for: waypoint, before: index,
+                                                         origin: origin, remaining: remaining) {
+                validations[index] = validation
+            }
+        }
+        guard insertionIsCurrent(routeID: routeToken, identity: identity,
+                                 generation: generation) else { return nil }
+
+        var recommendation = assessment?.recommendation
+        var conflicts: [Int: [ItineraryConflict]] = assessment?.conflictsByPosition ?? [:]
+        for (index, validation) in validations {
+            if validation.hardConflicts.isEmpty {
+                conflicts.removeValue(forKey: index)
+            } else {
+                conflicts[index] = validation.hardConflicts
+            }
+        }
+
+        if let current = recommendation {
+            if let validation = validations[current.index] {
+                if validation.hardConflicts.isEmpty {
+                    recommendation = NavigationInsertionRecommendation(
+                        index: current.index,
+                        additionalDrivingTime: validation.additionalTime,
+                        additionalDistance: current.additionalDistance,
+                        finalArrival: validation.finalArrival,
+                        waiting: validation.waiting,
+                        method: current.method
+                    )
+                } else {
+                    recommendation = nil
+                }
+            }
+        } else if assessment == nil, let geometry {
+            let index = NavigationInsertionPlanner.bestIndex(for: waypoint, remaining: remaining,
+                                                             geometry: geometry)
+            if let validation = validations[index], validation.hardConflicts.isEmpty {
+                recommendation = NavigationInsertionRecommendation(
+                    index: index,
+                    additionalDrivingTime: validation.additionalTime,
+                    additionalDistance: nil,
+                    finalArrival: validation.finalArrival,
+                    waiting: validation.waiting,
+                    method: .routePosition
+                )
+            }
+        }
+
+        let offer = NavigationInsertionOffer(
+            token: token,
+            routeID: routeToken,
+            generation: generation,
+            identity: identity,
+            assessment: NavigationInsertionAssessment(recommendation: recommendation,
+                                                      conflictsByPosition: conflicts),
+            validations: validations
         )
+        currentInsertionOffer = offer
+        return offer
+    }
+
+    /// Backward-compatible entry point for callers that only need the recommendation.
+    func bestInsertion(for waypoint: RouteWaypoint) async -> NavigationInsertionRecommendation? {
+        await bestInsertionOffer(for: waypoint)?.assessment.recommendation
     }
 
     /// Estimates the additional remaining driving time using the selected routing provider and all
     /// remaining stops. Returns nil rather than a fabricated estimate when the route is unavailable.
     func estimateInsertionDelay(for waypoint: RouteWaypoint, before index: Int) async -> TimeInterval? {
-        guard canQuickEdit, let progress,
-              let origin = latestReliable()?.raw.point ?? frame?.position else { return nil }
-        var remaining = remainingTargets
+        guard canQuickEdit, let origin = latestReliable()?.raw.point ?? frame?.position else { return nil }
+        let remaining = remainingTargets
         guard !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else { return nil }
-        remaining.insert(waypoint, at: max(0, min(index, remaining.count - 1)))
-        guard let final = remaining.last else { return nil }
+        return await validateInsertion(for: waypoint, before: index, origin: origin,
+                                       remaining: remaining)?.additionalTime
+    }
+
+    private func validateInsertion(for waypoint: RouteWaypoint, before index: Int,
+                                   origin: GeoPoint,
+                                   remaining: [RouteWaypoint]) async -> NavigationInsertionValidation? {
+        guard !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else { return nil }
+        let clamped = max(0, min(index, remaining.count - 1))
+        var modified = remaining
+        modified.insert(waypoint, at: clamped)
+        guard let final = modified.last else { return nil }
         let draft = RouteDraft(start: .coordinate(origin), destination: final,
-                               stops: Array(remaining.dropLast()), mode: mode,
+                               stops: Array(modified.dropLast()), mode: mode,
                                preferences: preferences)
-        guard let plan = try? await router.calculate(draft),
-              let duration = plan.selected?.duration else { return nil }
-        return max(0, duration - progress.remainingTime)
+        guard let plan = try? await router.calculate(draft), let selected = plan.selected else {
+            return nil
+        }
+        let durations = selected.legs.map(\.option.duration)
+        guard durations.count == modified.count else { return nil }
+        let departure = Date()
+        let schedule = ActiveItineraryScheduleProjector.project(
+            remaining: modified, legDurations: durations, departure: departure
+        )
+        let total = durations.reduce(0, +)
+        guard let currentRemaining = progress?.remainingTime else { return nil }
+        return NavigationInsertionValidation(
+            index: clamped,
+            identityAfterInsert: modified.map(\.id),
+            alternative: selected,
+            origin: origin,
+            additionalTime: max(0, total - currentRemaining),
+            finalArrival: schedule?.finalArrival,
+            waiting: schedule?.totalWaiting ?? 0,
+            hardConflicts: schedule?.hardConflicts ?? [],
+            createdAt: departure
+        )
+    }
+
+    private func insertionIsCurrent(routeID: UUID, identity: [UUID], generation: UUID) -> Bool {
+        routeID == self.routeID && identity == targetIdentity(remainingTargets) &&
+            generation == insertionGeneration
     }
 
     private func insertionMatrixProvider() -> (any TravelTimeMatrixProviding)? {
@@ -1005,6 +1278,10 @@ final class NavigationSession {
 
     func receive(_ input: NavigationFix, now: Date = Date()) {
         guard visible, input.simulated == simulated, state != .arrived, state != .paused else { return }
+        if state == .stoppedAtWaypoint, holdsForWaypoint, recoveredStop == nil {
+            evaluateDeparture(input, now: now)
+            return
+        }
         if geometry == nil && guided {
             startup(input, now: now)
             return
@@ -1156,7 +1433,8 @@ final class NavigationSession {
     }
 
     func tick(now: Date = Date()) {
-        guard visible, state != .paused, state != .arrived, !holdsForWaypoint else { return }
+        guard visible, state != .paused, state != .arrived, state != .stoppedAtWaypoint,
+              !holdsForWaypoint else { return }
         road.expire(now: now)
         let profile = NavigationProfile(mode: mode)
         let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
@@ -1218,6 +1496,10 @@ final class NavigationSession {
         parkingRequested = false
         needsRefresh = false
         holdsForWaypoint = false
+        recoveredStop = nil
+        staysOverrideAuto = false
+        resetDepartureMonitor()
+        currentInsertionOffer = nil
         deviationActive = false
         automaticBlocked = false
         blockOrigin = nil
@@ -1274,6 +1556,7 @@ final class NavigationSession {
 
     private func install(_ route: RouteAlternative, targets: [RouteWaypoint], with seed: NavigationFix?) {
         insertionGeneration = UUID()
+        currentInsertionOffer = nil
         optimizationTask?.cancel()
         optimizationTask = nil
         remainingOptimization = .idle
@@ -1416,7 +1699,10 @@ final class NavigationSession {
             cancelRouteTask()
             persist(force: true)
             speak(String(localized: "You reached a stop."))
-            if settings.value.continueAtStops { stepToNextLeg(automatic: true) }
+            // Never advance instantly. When continueAtStops is on, continuation requires genuine
+            // sustained departure evidence; an explicit Stay overrides it for this visit.
+            departureStopPoint = targets.indices.contains(index) ? targets[index].point : nil
+            resetDepartureMonitor()
         }
     }
 
@@ -1424,6 +1710,9 @@ final class NavigationSession {
         guard tracker.advance() else { return }
         holdsForWaypoint = false
         stayedAtWaypoint = false
+        staysOverrideAuto = false
+        recoveredStop = nil
+        resetDepartureMonitor()
         progress = nil
         offer = nil
         state = simulated ? .simulation : .navigating
@@ -1470,14 +1759,46 @@ final class NavigationSession {
     }
 
     private func persist(force: Bool, now: Date = Date()) {
-        guard guided, !simulated, geometry != nil, state != .arrived,
+        let stationaryRecord = (state == .paused && stayedAtWaypoint) ||
+            (recoveredStop != nil && (state == .stoppedAtWaypoint || state == .paused))
+        guard guided, !simulated, geometry != nil || stationaryRecord, state != .arrived,
               force || now.timeIntervalSince(lastPersist) >= 60 else { return }
         lastPersist = now
-        store.store(remainingTargets, completed: completedTargets, skipped: skippedTargets,
-                    mode: mode, preferences: preferences, stoppedAtWaypoint: holdsForWaypoint,
-                    stayedAtWaypoint: stayedAtWaypoint, tripStartedAt: tripStartedAt,
-                    observedDistance: observedTripDistance, now: now)
+        let arrived = recoveredStop ?? (holdsForWaypoint ? arrivedTarget : nil)
+        let result = store.store(remainingTargets, arrived: arrived, completed: completedTargets,
+                                 skipped: skippedTargets, mode: mode, preferences: preferences,
+                                 lifecycle: recoveryLifecycle, tripStartedAt: tripStartedAt,
+                                 observedDistance: observedTripDistance,
+                                 originalDestination: originalDestination, now: now)
+        recoveryWarning = warning(for: result)
         recovery = store.read(now: now)
+        recoveryNote = store.note(now: now)
+    }
+
+    private var recoveryLifecycle: NavigationRecoveryLifecycle {
+        if state == .arrived { return .completed }
+        if stayedAtWaypoint { return .stayingAtStop }
+        if holdsForWaypoint || state == .stoppedAtWaypoint || recoveredStop != nil { return .arrivedAtStop }
+        if state == .paused { return .paused }
+        if state == .preparing || state == .recalculating || state == .startMismatch ||
+            state == .gpsUnavailable { return .preparing }
+        return .navigating
+    }
+
+    private func warning(for result: NavigationRecoveryWriteResult) -> String? {
+        switch result {
+        case let .saved(isReviewOnly):
+            return isReviewOnly
+                ? String(localized: "Some stops could not be fully saved. Review them before continuing.")
+                : nil
+        case let .preservedPrevious(titles):
+            let list = titles.joined(separator: ", ")
+            return String(localized: "A newer itinerary revision was not saved because these stops could not be stored: \(list). The previous valid recovery was preserved.")
+        case .unsupportedMode:
+            return String(localized: "Navigation recovery is unavailable for this transport mode.")
+        case .invalid:
+            return String(localized: "Recovery could not be saved. The previous valid record was preserved.")
+        }
     }
 
     private func speak(_ text: String) {
@@ -1491,22 +1812,53 @@ final class NavigationSession {
     private func recordCompletion(_ waypoint: RouteWaypoint) {
         guard !completedTargets.contains(where: { $0.id == waypoint.id }) else { return }
         completedTargets.append(waypoint)
-        persist(force: true)
     }
 
-    private func displayWaypoint(_ waypoint: RouteItinerary.Waypoint) -> RouteWaypoint {
-        RouteWaypoint(
-            reference: waypoint.reference,
-            point: nil,
-            title: waypoint.publicTitle ?? waypoint.customName ?? String(localized: "Stop"),
-            customName: waypoint.customName,
-            plannedVisitSeconds: waypoint.plannedVisitSeconds,
-            timeWindow: waypoint.timeWindow,
-            isLocked: waypoint.locked,
-            notes: waypoint.notes,
-            openingHoursRequirement: waypoint.openingHoursRequirement ?? .none,
-            verifiedOpeningHours: waypoint.verifiedOpeningHours
-        )
+    private func resetDepartureMonitor() {
+        departureFixCount = 0
+        departureFirstFix = nil
+        departureLastFix = nil
+        departureLastPoint = nil
+    }
+
+    /// Genuine departure evidence, not a timer. Six distinct reliable fixes over at least ten
+    /// seconds, above the mode speed threshold and outside the stop radius. Drift inside the radius
+    /// never resumes guidance.
+    private func evaluateDeparture(_ input: NavigationFix, now: Date) {
+        guard settings.value.continueAtStops, !staysOverrideAuto,
+              state == .stoppedAtWaypoint, holdsForWaypoint, recoveredStop == nil,
+              let stop = departureStopPoint,
+              input.accuracy >= 0, input.accuracy <= 20 else {
+            resetDepartureMonitor()
+            return
+        }
+        let threshold: Double = mode == .walking ? 0.8 : mode == .cycling ? 1.5 : 2.3
+        let radius: Double = mode == .walking ? 15 : 25
+        // Core Location can report a negative speed. Fall back to displacement over the real
+        // elapsed time rather than inventing movement.
+        let reported = input.speed.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        let implied: Double? = {
+            guard let lastPoint = departureLastPoint, let lastTime = departureLastFix,
+                  input.time > lastTime else { return nil }
+            let elapsed = input.time.timeIntervalSince(lastTime)
+            guard elapsed > 0 else { return nil }
+            return lastPoint.distance(to: input.point) / elapsed
+        }()
+        guard max(reported ?? 0, implied ?? 0) >= threshold,
+              stop.distance(to: input.point) > radius else {
+            resetDepartureMonitor()
+            return
+        }
+        if let last = departureLastFix, input.time <= last { return }
+        if departureFirstFix == nil { departureFirstFix = input.time }
+        departureLastFix = input.time
+        departureLastPoint = input.point
+        departureFixCount += 1
+        guard departureFixCount >= 6, let first = departureFirstFix,
+              input.time.timeIntervalSince(first) >= 10 else { return }
+        resetDepartureMonitor()
+        log.note(state: state, progress: progress, event: "autoContinueAfterDeparture")
+        stepToNextLeg(automatic: true)
     }
 
     private func cancelRouteTask() {
@@ -1575,7 +1927,8 @@ private extension NavigationSession {
         }
     }
 
-    func requestRoute(to newTargets: [RouteWaypoint], purpose: Purpose, manual: Bool) {
+    func requestRoute(to newTargets: [RouteWaypoint], purpose: Purpose, manual: Bool,
+                      allowHardConflictOverride: Bool = false) {
         guard guided, !simulated, !newTargets.isEmpty, state != .arrived else { return }
         insertionGeneration = UUID()
         if !purpose.isAlternative {
@@ -1709,6 +2062,21 @@ private extension NavigationSession {
                         self.parkingResults = []
                         self.parkingRequested = true
                     }
+                    // Validate the complete resulting schedule before a user-initiated itinerary
+                    // edit replaces the accepted route. Essential safety rerouting is never blocked
+                    // here; only explicit edits and parking continuations are validated.
+                    let isItineraryEdit: Bool
+                    switch purpose {
+                    case .edit, .park(_): isItineraryEdit = true
+                    case .replace, .alternative: isItineraryEdit = false
+                    }
+                    if isItineraryEdit, !allowHardConflictOverride,
+                       !self.hardConflicts(selected: selected, targets: newTargets).isEmpty {
+                        self.log.note(state: self.state, progress: self.progress,
+                                      event: "hardConstraintRejected")
+                        self.routeFailed(.constraintConflict, purpose: purpose)
+                        return
+                    }
                     self.consecutiveReroutes = 0
                     self.automaticBlocked = false
                     if purpose.isReroute {
@@ -1762,6 +2130,16 @@ private extension NavigationSession {
         } else {
             state = holdsForWaypoint ? .stoppedAtWaypoint : .navigating
         }
+    }
+
+    private func hardConflicts(selected: RouteAlternative,
+                               targets: [RouteWaypoint]) -> [ItineraryConflict] {
+        let durations = selected.legs.map(\.option.duration)
+        guard durations.count == targets.count,
+              let schedule = ActiveItineraryScheduleProjector.project(
+                remaining: targets, legDurations: durations, departure: Date()
+              ) else { return [] }
+        return schedule.hardConflicts
     }
 
     func checkParking(_ progress: NavigationProgress) {
