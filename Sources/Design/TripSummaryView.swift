@@ -34,6 +34,11 @@ struct TripSummaryView: View {
                         if let arrival = summary.plannedArrival {
                             LabeledContent("Planned arrival",
                                            value: arrival.formatted(date: .abbreviated, time: .shortened))
+                            LabeledContent("Arrival vs plan", value: arrivalComparison(summary, planned: arrival))
+                        }
+                        if let visit = summary.plannedVisitSeconds, visit > 0 {
+                            LabeledContent("Planned visit time",
+                                           value: RouteText.duration(visit, locale: locale))
                         }
                         if let speed = summary.averageSpeedMetersPerSecond {
                             LabeledContent("Average speed", value: speedText(speed))
@@ -104,6 +109,15 @@ struct TripSummaryView: View {
                     }
             }
         }
+    }
+
+    private func arrivalComparison(_ summary: TripSummary, planned: Date) -> String {
+        let delta = summary.finishedAt.timeIntervalSince(planned)
+        if abs(delta) < 60 { return String(localized: "On plan") }
+        let duration = RouteText.duration(abs(delta), locale: locale)
+        return delta < 0
+            ? String(localized: "\(duration) early")
+            : String(localized: "\(duration) later")
     }
 
     private func speedText(_ metersPerSecond: Double) -> String {

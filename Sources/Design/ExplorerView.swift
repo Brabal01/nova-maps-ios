@@ -83,7 +83,8 @@ struct ExplorerView: View {
             if navigation.visible {
                 NavigationScreen(session: navigation, mapSettings: settings, favorites: library.pins,
                                  offline: connectivity.isOffline,
-                                 planWalk: { openRoutePlanner(destination: $0, mode: .walking) })
+                                 planWalk: { openRoutePlanner(destination: $0, mode: .walking) },
+                                 planDrive: { openRoutePlanner() })
             } else {
                 explorer
             }

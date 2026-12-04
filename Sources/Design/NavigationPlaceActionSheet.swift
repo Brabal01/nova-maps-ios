@@ -23,18 +23,36 @@ struct NavigationPlaceCandidate: Identifiable, Equatable {
 
 @MainActor
 struct NavigationPlaceActionSheet: View {
+    private enum PendingAction: Identifiable {
+        case next
+        case best(Int)
+        case destination
+
+        var id: String {
+            switch self {
+            case .next: "next"
+            case let .best(index): "best-\(index)"
+            case .destination: "destination"
+            }
+        }
+    }
+
     let candidate: NavigationPlaceCandidate
     let session: NavigationSession
     let units: DistanceUnits
     let locale: Locale
     @Environment(\.dismiss) private var dismiss
-    @State private var additionalTime: TimeInterval?
+    @State private var recommendation: NavigationInsertionRecommendation?
+    @State private var nextAdditionalTime: TimeInterval?
     @State private var estimating = true
-    @State private var confirmDestination = false
+    @State private var pending: PendingAction?
 
-    private var bestIndex: Int {
-        guard let point = candidate.waypoint.point else { return 0 }
-        return session.bestInsertionIndex(for: point)
+    private var bestIndex: Int? { recommendation?.index }
+
+    private var bestStopTitle: String? {
+        guard let index = bestIndex,
+              session.remainingTargets.indices.contains(index) else { return nil }
+        return session.remainingTargets[index].title
     }
 
     var body: some View {
@@ -43,16 +61,16 @@ struct NavigationPlaceActionSheet: View {
                 VStack(alignment: .leading, spacing: 14) {
                     header
                     if let point = candidate.waypoint.point {
-                        HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 7) {
                             Label(units.navigationDistance(meters: distanceTo(point), locale: locale),
                                   systemImage: "location")
                             if estimating {
                                 Label("Calculating added time", systemImage: "clock")
-                            } else if let additionalTime {
-                                Label("About +\(duration(additionalTime))", systemImage: "clock.badge.plus")
                             } else {
-                                Label("Added time unavailable", systemImage: "clock")
+                                Label(nextAdditionalText, systemImage: "clock.badge.plus")
+                                Label(bestAdditionalText, systemImage: "arrow.triangle.branch")
                             }
+                            openingRow
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
@@ -73,23 +91,40 @@ struct NavigationPlaceActionSheet: View {
                 }
             }
         }
-        .presentationDetents([.height(390), .medium])
-        .presentationBackgroundInteraction(.enabled(upThrough: .height(390)))
+        .presentationDetents([.height(430), .medium])
+        .presentationBackgroundInteraction(.enabled(upThrough: .height(430)))
         .task(id: candidate.id) {
             estimating = true
-            additionalTime = await session.estimateInsertionDelay(
-                for: candidate.waypoint, before: bestIndex
+            recommendation = await session.bestInsertion(for: candidate.waypoint)
+            guard !Task.isCancelled else { return }
+            nextAdditionalTime = await session.estimateInsertionDelay(
+                for: candidate.waypoint, before: 0
             )
             estimating = false
         }
-        .confirmationDialog("Set a new destination?", isPresented: $confirmDestination,
-                            titleVisibility: .visible) {
-            Button("Keep remaining stops") {
-                if session.setDestinationQuick(candidate.waypoint) { dismiss() }
+        .confirmationDialog(confirmationTitle,
+                            isPresented: Binding(
+                                get: { pending != nil },
+                                set: { if !$0 { pending = nil } }
+                            ),
+                            presenting: pending) { action in
+            switch action {
+            case .next:
+                Button("Add as next stop") {
+                    if session.addStopQuick(candidate.waypoint, before: 0) { dismiss() }
+                }
+            case let .best(index):
+                Button("Insert at best position") {
+                    if session.addStopQuick(candidate.waypoint, before: index) { dismiss() }
+                }
+            case .destination:
+                Button("Keep remaining stops and set destination") {
+                    if session.setDestinationQuick(candidate.waypoint) { dismiss() }
+                }
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Remaining required stops will be preserved where a valid route exists.")
+            Button("Cancel", role: .cancel) { pending = nil }
+        } message: { action in
+            Text(verbatim: confirmationMessage(action))
         }
     }
 
@@ -121,8 +156,7 @@ struct NavigationPlaceActionSheet: View {
     private var actions: some View {
         VStack(spacing: 8) {
             Button {
-                _ = session.addStopQuick(candidate.waypoint, before: 0)
-                dismiss()
+                pending = .next
             } label: {
                 actionLabel("Add as next stop", icon: "arrow.down.to.line.compact",
                             prominent: true)
@@ -132,18 +166,17 @@ struct NavigationPlaceActionSheet: View {
             .accessibilityIdentifier("navigationAddNextStop")
 
             Button {
-                _ = session.addStopQuick(candidate.waypoint, before: bestIndex)
-                dismiss()
+                if let bestIndex { pending = .best(bestIndex) }
             } label: {
                 actionLabel("Insert at best position", icon: "arrow.triangle.branch",
                             prominent: false)
             }
             .buttonStyle(.plain)
-            .disabled(!session.canQuickEdit)
+            .disabled(!session.canQuickEdit || bestIndex == nil)
             .accessibilityIdentifier("navigationInsertBestStop")
 
             Button {
-                confirmDestination = true
+                pending = .destination
             } label: {
                 actionLabel("Set as new destination", icon: "mappin.and.ellipse",
                             prominent: false)
@@ -152,12 +185,75 @@ struct NavigationPlaceActionSheet: View {
             .disabled(!session.canQuickEdit)
             .accessibilityIdentifier("navigationSetNewDestination")
 
+            if let bestStopTitle, let recommendation, !recommendation.isTimeOptimal {
+                Text("Suggested before \(bestStopTitle) by route position, not a time-optimal order.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
             if !session.canQuickEdit {
                 Text("Stop editing is unavailable until the current route is active.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var nextAdditionalText: String {
+        guard let nextAdditionalTime else { return String(localized: "Next stop: added time unavailable") }
+        return String(localized: "Next stop: about +\(duration(nextAdditionalTime))")
+    }
+
+    private var bestAdditionalText: String {
+        guard let recommendation else {
+            return String(localized: "Best position unavailable")
+        }
+        guard let additional = recommendation.additionalDrivingTime else {
+            return String(localized: "Best position: added time unavailable")
+        }
+        return String(localized: "Best position: about +\(duration(additional))")
+    }
+
+    @ViewBuilder
+    private var openingRow: some View {
+        if let hours = candidate.waypoint.verifiedOpeningHours, hours.isUsable {
+            if hours.openInterval(containing: Date()) != nil {
+                Label("Open now · verified hours", systemImage: "clock.badge.checkmark")
+            } else if let next = hours.nextOpening(after: Date()) {
+                Label("Closed now · opens \(next.formatted(date: .omitted, time: .shortened))",
+                      systemImage: "clock.badge.xmark")
+            } else {
+                Label("Opening hours verified; current status unavailable",
+                      systemImage: "clock")
+            }
+        } else {
+            Label("Opening hours not verified", systemImage: "clock")
+        }
+    }
+
+    private var confirmationTitle: LocalizedStringKey {
+        guard let pending else { return "Change itinerary?" }
+        switch pending {
+        case .next: return "Add as the next stop?"
+        case .best: return "Insert at the suggested position?"
+        case .destination: return "Set a new destination?"
+        }
+    }
+
+    private func confirmationMessage(_ action: PendingAction) -> String {
+        let estimate: String
+        switch action {
+        case .next:
+            estimate = nextAdditionalTime.map { String(localized: "About +\(duration($0)) of additional driving.") }
+                ?? String(localized: "Added driving time is unavailable.")
+        case .best:
+            estimate = recommendation?.additionalDrivingTime.map {
+                String(localized: "About +\(duration($0)) of additional driving.")
+            } ?? String(localized: "Added driving time is unavailable.")
+        case .destination:
+            estimate = String(localized: "Remaining required stops are preserved where a valid route exists.")
+        }
+        return estimate + " " + String(localized: "The original route stays active until the replacement is validated.")
     }
 
     private func actionLabel(_ title: LocalizedStringKey, icon: String,

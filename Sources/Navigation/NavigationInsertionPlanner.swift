@@ -1,5 +1,30 @@
 import Foundation
 
+enum NavigationInsertionMethod: String, Equatable, Sendable {
+    /// Directed travel-time matrix from an authorized Valhalla/OSRM deployment.
+    case matrix
+    /// Permitted local route-position suggestion validated by one real route calculation.
+    case routePosition
+
+    var title: String {
+        switch self {
+        case .matrix: String(localized: "Directed travel-time estimate")
+        case .routePosition: String(localized: "Suggested by route position")
+        }
+    }
+}
+
+struct NavigationInsertionRecommendation: Equatable, Sendable {
+    let index: Int
+    let additionalDrivingTime: TimeInterval?
+    let additionalDistance: Double?
+    let finalArrival: Date?
+    let waiting: TimeInterval
+    let method: NavigationInsertionMethod
+
+    var isTimeOptimal: Bool { method == .matrix }
+}
+
 /// Pure direction-aware insertion planning for an active navigation route.
 ///
 /// The tapped place is projected against the current route geometry, not ranked by straight-line
@@ -31,5 +56,96 @@ enum NavigationInsertionPlanner {
             if offset > placeOffset { return index }
         }
         return remaining.count - 1
+    }
+
+    /// Evaluates every eligible insertion position from one directed matrix. The matrix point order
+    /// must be `[origin] + remaining + [candidate]`; the candidate is never placed after the
+    /// destination. Missing matrix entries reject the candidate instead of inventing a detour.
+    static func bestMatrixInsertion(candidate: RouteWaypoint,
+                                    remaining: [RouteWaypoint],
+                                    matrix: TravelTimeMatrix,
+                                    departure: Date) -> NavigationInsertionRecommendation? {
+        guard !remaining.isEmpty,
+              remaining.count <= RouteDraft.maxStops,
+              matrix.isUsable,
+              matrix.count == remaining.count + 2,
+              remaining.allSatisfy({ $0.point != nil }),
+              candidate.point != nil else { return nil }
+        let candidateIndex = remaining.count + 1
+        let currentOrder = Array(0...remaining.count)
+        guard let currentDuration = duration(of: currentOrder, matrix: matrix) else { return nil }
+        let currentDistance = distance(of: currentOrder, matrix: matrix)
+
+        var best: NavigationInsertionRecommendation?
+        for insertion in 0..<remaining.count {
+            var order = [0]
+            if insertion > 0 {
+                order.append(contentsOf: 1...insertion)
+            }
+            order.append(candidateIndex)
+            if insertion + 1 <= remaining.count {
+                order.append(contentsOf: (insertion + 1)...remaining.count)
+            }
+            guard order.count == remaining.count + 2,
+                  let total = duration(of: order, matrix: matrix),
+                  let legDurations = legDurations(of: order, matrix: matrix) else { continue }
+            var inserted = remaining
+            inserted.insert(candidate, at: insertion)
+            let schedule = ActiveItineraryScheduleProjector.project(
+                remaining: inserted, legDurations: legDurations, departure: departure
+            )
+            let recommendation = NavigationInsertionRecommendation(
+                index: insertion,
+                additionalDrivingTime: max(0, total - currentDuration),
+                additionalDistance: distance(of: order, matrix: matrix).flatMap { totalDistance in
+                    currentDistance.map { max(0, totalDistance - $0) }
+                },
+                finalArrival: schedule?.finalArrival,
+                waiting: schedule?.totalWaiting ?? 0,
+                method: .matrix
+            )
+            if best == nil || isBetter(recommendation, than: best!) {
+                best = recommendation
+            }
+        }
+        return best
+    }
+
+    private static func isBetter(_ lhs: NavigationInsertionRecommendation,
+                                 than rhs: NavigationInsertionRecommendation) -> Bool {
+        let leftTime = lhs.additionalDrivingTime ?? .infinity
+        let rightTime = rhs.additionalDrivingTime ?? .infinity
+        if abs(leftTime - rightTime) > 1 { return leftTime < rightTime }
+        let leftDistance = lhs.additionalDistance ?? .infinity
+        let rightDistance = rhs.additionalDistance ?? .infinity
+        if abs(leftDistance - rightDistance) > 1 { return leftDistance < rightDistance }
+        return lhs.index < rhs.index
+    }
+
+    private static func duration(of order: [Int], matrix: TravelTimeMatrix) -> TimeInterval? {
+        var total: TimeInterval = 0
+        for (from, to) in zip(order, order.dropFirst()) {
+            guard let value = matrix.duration(from: from, to: to) else { return nil }
+            total += value
+        }
+        return total
+    }
+
+    private static func distance(of order: [Int], matrix: TravelTimeMatrix) -> Double? {
+        var total: Double = 0
+        for (from, to) in zip(order, order.dropFirst()) {
+            guard let value = matrix.distance(from: from, to: to) else { return nil }
+            total += value
+        }
+        return total
+    }
+
+    private static func legDurations(of order: [Int], matrix: TravelTimeMatrix) -> [TimeInterval]? {
+        var values: [TimeInterval] = []
+        for (from, to) in zip(order, order.dropFirst()) {
+            guard let value = matrix.duration(from: from, to: to) else { return nil }
+            values.append(value)
+        }
+        return values
     }
 }

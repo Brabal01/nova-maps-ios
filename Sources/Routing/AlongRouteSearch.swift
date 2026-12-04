@@ -162,6 +162,42 @@ final class AlongRouteSearchEngine {
         }
     }
 
+    /// Bounded nearby search used for Apple routes and for nearby/next-stop/destination scopes.
+    /// No route geometry or sampled route points are transmitted.
+    func findNearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) {
+        reset()
+        self.category = category
+        status = .loading
+        let id = requestID
+        request = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let places = try await self.provider.nearby(category, center: center,
+                                                            radius: max(500, min(8_000, radius)))
+                guard !Task.isCancelled, self.requestID == id else { return }
+                self.results = places
+                    .sorted { $0.point.distance(to: center) < $1.point.distance(to: center) }
+                    .prefix(24)
+                    .map {
+                        AlongRoutePlace(
+                            place: $0,
+                            proximity: RouteSpatial.Proximity(
+                                legIndex: 0,
+                                distance: $0.point.distance(to: center),
+                                metersFromStart: 0
+                            )
+                        )
+                    }
+                self.status = .found
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, self.requestID == id else { return }
+                self.status = .unavailable
+            }
+        }
+    }
+
     func reset() {
         requestID = UUID()
         request?.cancel()

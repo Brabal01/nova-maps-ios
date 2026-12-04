@@ -11,6 +11,7 @@ struct RouteMapMarker: Equatable {
         case roadObject(RoadObject.Kind, passed: Bool)
         case enforcement(id: String, kind: SpeedCameraEncounter.Kind, role: SpeedEnforcementMarker.Role, passed: Bool)
         case maneuverPreview(kind: NavigationManeuver.Kind, exitNumber: Int?)
+        case parkedCar
     }
 
     let point: GeoPoint
@@ -674,6 +675,11 @@ final class RouteOverlayManager {
             marker.displayPriority = .required
             marker.zPriority = .max
             marker.titleVisibility = .hidden
+        case .parkedCar:
+            marker.markerTintColor = .systemIndigo
+            marker.glyphImage = UIImage(systemName: "car.fill")
+            marker.displayPriority = .defaultHigh
+            marker.titleVisibility = .adaptive
         case .routeBubble, .maneuverStreetLabel, .roadObject, .enforcement:
             break
         }

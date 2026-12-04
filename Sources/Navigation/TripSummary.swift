@@ -8,6 +8,9 @@ struct TripSummary: Codable, Equatable, Identifiable {
     let plannedArrival: Date?
     let plannedDistance: Double
     let observedDistance: Double
+    /// Sum of planned dwell times for completed intermediate stops. This is an estimate, not an
+    /// observed visit timer.
+    let plannedVisitSeconds: TimeInterval?
     let completedStops: [String]
     let skippedStops: [String]
     let averageSpeedMetersPerSecond: Double?

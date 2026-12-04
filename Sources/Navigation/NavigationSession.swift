@@ -33,6 +33,42 @@ struct NavigationOffer {
     }
 }
 
+enum NavigationSearchScope: String, CaseIterable, Identifiable, Sendable {
+    case nearby, ahead, nextStop, destination
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .nearby: String(localized: "Nearby")
+        case .ahead: String(localized: "Ahead along route")
+        case .nextStop: String(localized: "Near next stop")
+        case .destination: String(localized: "Near destination")
+        }
+    }
+}
+
+struct RemainingOptimizationPreview: Equatable, Sendable {
+    let order: [UUID]
+    let titles: [String]
+    let method: OptimizationMethod
+    let originalDuration: TimeInterval
+    let optimizedDuration: TimeInterval
+    let estimatedSavings: TimeInterval
+    let matrixProvider: RoutingProviderKind
+    let finalArrival: Date?
+    let distanceChange: Double?
+}
+
+enum RemainingOptimizationState: Equatable {
+    case idle
+    case consentRequired
+    case loading
+    case preview(RemainingOptimizationPreview)
+    case noImprovement
+    case failed(ItineraryOptimizationError)
+}
+
 @MainActor @Observable
 final class NavigationSession {
     let settings: NavigationSettings
@@ -59,12 +95,15 @@ final class NavigationSession {
     private(set) var simulated = false
     private(set) var guided = false
     private(set) var offer: NavigationOffer?
-    private(set) var parkingResults: [PlaceResult] = []
+    private(set) var parkingResults: [ParkingSuggestion] = []
     private(set) var originalDestination: RouteWaypoint?
     private(set) var recovery: NavigationRecovery?
     private(set) var waypointReached: String?
     private(set) var stayedAtWaypoint = false
+    /// Completed stops are historical. A route replacement must never erase them.
+    private(set) var completedTargets: [RouteWaypoint] = []
     private(set) var skippedTargets: [RouteWaypoint] = []
+    private(set) var remainingOptimization: RemainingOptimizationState = .idle
     private(set) var currentTripSummary: TripSummary?
     private(set) var tripStartedAt: Date?
     private(set) var lastFixTime: Date?
@@ -86,6 +125,12 @@ final class NavigationSession {
     @ObservationIgnored private let voice = NavigationVoice()
     @ObservationIgnored private let router: RoutePlanningEngine
     @ObservationIgnored private let parkingProvider = ApplePlaceSearchProvider()
+    @ObservationIgnored private let osmParkingProvider = PhotonPlaceSearchProvider()
+    @ObservationIgnored private var optimizationTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingOptimizationRoute: RouteAlternative?
+    @ObservationIgnored private var pendingOptimizationTargets: [RouteWaypoint] = []
+    @ObservationIgnored private var pendingOptimizationOrigin: GeoPoint?
+    @ObservationIgnored private var insertionGeneration = UUID()
     @ObservationIgnored private var tracker = NavigationTracker(mode: .driving)
     @ObservationIgnored private var transitTracker: TransitNavigationTracker?
     @ObservationIgnored private var startupFilter = NavigationLocationFilter()
@@ -168,11 +213,54 @@ final class NavigationSession {
     var nextCheck: Date { gate.earliest }
     var geometryOffset: Double { progress?.offset ?? 0 }
 
+    /// Projected schedule for the remaining accepted itinerary. This is an estimate from accepted
+    /// leg durations, planned visits, waiting and verified constraints; it is not a traffic promise.
+    var remainingSchedule: ActiveItinerarySchedule? {
+        guard guided, let progress, let geometry, !remainingTargets.isEmpty else { return nil }
+        let remaining = remainingTargets
+        var durations: [TimeInterval] = []
+        if !holdsForWaypoint { durations.append(max(0, progress.waypointTime)) }
+        let laterStart = progress.legIndex + 1
+        if laterStart < geometry.legs.count {
+            for index in laterStart..<geometry.legs.count {
+                durations.append(geometry.legs[index].totalTime)
+            }
+        }
+        guard durations.count == remaining.count else { return nil }
+        return ActiveItineraryScheduleProjector.project(
+            remaining: remaining, legDurations: durations, departure: Date()
+        )
+    }
+
+    var canOptimizeRemaining: Bool {
+        canModify && guided && !simulated && mode != .transit &&
+            remainingTargets.count >= 3 && state != .arrived
+    }
+
+    /// Apple routes keep the documented boundary: no sampled Apple geometry is sent to an external
+    /// provider for an along-route search.
+    var supportsAheadSearch: Bool {
+        guided && (activeProvider == .valhalla || activeProvider == .osrm)
+    }
+
+    var canSearchNearby: Bool {
+        visible && !simulated && (guided || state == .freeDrive)
+    }
+
     func begin(_ route: NavigationRoute) {
         guard route.waypoints.count >= 2 else { return }
         prepare(mode: route.mode, guided: true, simulated: false)
+        optimizationTask?.cancel()
+        optimizationTask = nil
+        remainingOptimization = .idle
+        pendingOptimizationRoute = nil
+        pendingOptimizationTargets = []
+        pendingOptimizationOrigin = nil
         stayedAtWaypoint = false
+        completedTargets = []
         skippedTargets = []
+        remainingOptimization = .idle
+        insertionGeneration = UUID()
         currentTripSummary = nil
         tripStartedAt = Date()
         observedTripDistance = 0
@@ -196,6 +284,9 @@ final class NavigationSession {
     }
 
     func beginFreeDrive() {
+        cancelRemainingOptimization()
+        completedTargets = []
+        skippedTargets = []
         #if DEBUG
         if DebugRoadFixture.freeDrive {
             prepare(mode: .driving, guided: false, simulated: true)
@@ -210,7 +301,20 @@ final class NavigationSession {
     func restore() {
         guard let record = recovery else { return }
         prepare(mode: record.mode, guided: true, simulated: false)
-        tripStartedAt = Date()
+        optimizationTask?.cancel()
+        optimizationTask = nil
+        remainingOptimization = .idle
+        pendingOptimizationRoute = nil
+        pendingOptimizationTargets = []
+        pendingOptimizationOrigin = nil
+        tripStartedAt = record.tripStartedAt ?? Date()
+        observedTripDistance = record.observedDistance ?? 0
+        lastTripOffset = nil
+        completedTargets = (record.completedWaypoints ?? []).map(displayWaypoint)
+        skippedTargets = (record.skippedWaypoints ?? []).map(displayWaypoint)
+        // The previous stay was already resolved by the recovered remaining route. The completed
+        // stop stays in history, but restoring a synthetic "at stop" hold would skip the next one.
+        stayedAtWaypoint = false
         preferences = record.preferences
         location.start(mode: mode, background: settings.value.background)
         accessChanged()
@@ -301,7 +405,15 @@ final class NavigationSession {
         state = .ended
         targets = []
         stayedAtWaypoint = false
+        completedTargets = []
         skippedTargets = []
+        remainingOptimization = .idle
+        optimizationTask?.cancel()
+        optimizationTask = nil
+        pendingOptimizationRoute = nil
+        pendingOptimizationTargets = []
+        pendingOptimizationOrigin = nil
+        insertionGeneration = UUID()
         geometry = nil
         progress = nil
         transitProgress = nil
@@ -394,12 +506,6 @@ final class NavigationSession {
         guided && !simulated && visible && state != .arrived && !remainingTargets.isEmpty
     }
 
-    var completedTargets: [RouteWaypoint] {
-        guard guided, !targets.isEmpty else { return [] }
-        let count = min(targets.count, tracker.activeLeg + (holdsForWaypoint ? 1 : 0))
-        return Array(targets.prefix(count))
-    }
-
     @discardableResult
     func addStopQuick(_ waypoint: RouteWaypoint, before index: Int) -> Bool {
         guard canQuickEdit else {
@@ -407,8 +513,12 @@ final class NavigationSession {
             return false
         }
         var remaining = remainingTargets
-        guard !remaining.isEmpty else { return false }
+        guard !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else {
+            message = .limits
+            return false
+        }
         remaining.insert(waypoint, at: max(0, min(index, remaining.count - 1)))
+        insertionGeneration = UUID()
         requestRoute(to: remaining, purpose: .edit, manual: true)
         return true
     }
@@ -467,13 +577,78 @@ final class NavigationSession {
                                                      geometry: geometry)
     }
 
+    /// Updates visit/schedule metadata for a remaining stop. This does not recalculate the route;
+    /// it only changes the projected schedule and is therefore safe for a stopped or paused vehicle.
+    @discardableResult
+    func updateRemainingWaypoint(_ waypoint: RouteWaypoint) -> Bool {
+        guard canModify,
+              let index = targets.firstIndex(where: { $0.id == waypoint.id }),
+              index >= targets.count - remainingTargets.count else { return false }
+        targets[index] = waypoint
+        persist(force: true)
+        return true
+    }
+
+    /// Best insertion uses one directed matrix when the active provider (or explicit Apple
+    /// cross-provider consent) permits it. Otherwise it returns a local route-position suggestion
+    /// validated by one real route calculation. It never labels the fallback as time-optimal.
+    func bestInsertion(for waypoint: RouteWaypoint) async -> NavigationInsertionRecommendation? {
+        guard canQuickEdit, let candidate = waypoint.point,
+              let origin = latestReliable()?.raw.point ?? frame?.position else { return nil }
+        let remaining = remainingTargets
+        guard !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else { return nil }
+        let routeToken = routeID
+        let identity = targetIdentity(remaining)
+        let generation = insertionGeneration
+
+        if let provider = insertionMatrixProvider(),
+           let points = matrixPoints(origin: origin, remaining: remaining, candidate: waypoint),
+           points.count <= 10 {
+            do {
+                let matrix = try await provider.matrix(for: points, mode: mode,
+                                                       preferences: preferences)
+                try Task.checkCancellation()
+                guard routeToken == routeID, identity == targetIdentity(remainingTargets),
+                      generation == insertionGeneration else { return nil }
+                if let recommendation = NavigationInsertionPlanner.bestMatrixInsertion(
+                    candidate: waypoint, remaining: remaining, matrix: matrix,
+                    departure: Date()
+                ) {
+                    log.note(state: state, progress: progress, event: "insertionMatrix")
+                    return recommendation
+                }
+            } catch is CancellationError {
+                return nil
+            } catch {
+                // Fall through to the permitted route-position suggestion.
+            }
+        }
+
+        guard let geometry else { return nil }
+        let index = NavigationInsertionPlanner.bestIndex(for: candidate, remaining: remaining,
+                                                         geometry: geometry)
+        guard let additional = await estimateInsertionDelay(for: waypoint, before: index) else {
+            return nil
+        }
+        guard routeToken == routeID, identity == targetIdentity(remainingTargets),
+              generation == insertionGeneration else { return nil }
+        return NavigationInsertionRecommendation(
+            index: index,
+            additionalDrivingTime: additional,
+            additionalDistance: nil,
+            finalArrival: nil,
+            waiting: 0,
+            method: .routePosition
+        )
+    }
+
     /// Estimates the additional remaining driving time using the selected routing provider and all
     /// remaining stops. Returns nil rather than a fabricated estimate when the route is unavailable.
     func estimateInsertionDelay(for waypoint: RouteWaypoint, before index: Int) async -> TimeInterval? {
-        guard canQuickEdit,
+        guard canQuickEdit, let progress,
               let origin = latestReliable()?.raw.point ?? frame?.position else { return nil }
         var remaining = remainingTargets
-        guard !remaining.isEmpty else { return nil }
+        guard !remaining.isEmpty, remaining.count <= RouteDraft.maxStops else { return nil }
         remaining.insert(waypoint, at: max(0, min(index, remaining.count - 1)))
         guard let final = remaining.last else { return nil }
         let draft = RouteDraft(start: .coordinate(origin), destination: final,
@@ -481,20 +656,192 @@ final class NavigationSession {
                                preferences: preferences)
         guard let plan = try? await router.calculate(draft),
               let duration = plan.selected?.duration else { return nil }
-        let current = progress?.remainingTime ?? 0
-        return max(0, duration - current)
+        return max(0, duration - progress.remainingTime)
     }
 
+    private func insertionMatrixProvider() -> (any TravelTimeMatrixProviding)? {
+        switch activeProvider {
+        case .osrm:
+            return OSRMMatrixProvider()
+        case .valhalla, .automatic:
+            return ValhallaMatrixProvider()
+        case .apple:
+            return OptimizationSettings.crossProviderConsent() ? ValhallaMatrixProvider() : nil
+        case .transitous:
+            return nil
+        }
+    }
 
-    func chooseParking(_ place: PlaceResult, finishThere: Bool) {
+    private func matrixPoints(origin: GeoPoint, remaining: [RouteWaypoint],
+                              candidate: RouteWaypoint) -> [GeoPoint]? {
+        var points = [origin]
+        for waypoint in remaining {
+            guard let point = waypoint.point,
+                  point.latitude.isFinite, point.longitude.isFinite else { return nil }
+            points.append(point)
+        }
+        guard let candidatePoint = candidate.point,
+              candidatePoint.latitude.isFinite, candidatePoint.longitude.isFinite else { return nil }
+        points.append(candidatePoint)
+        return points
+    }
+
+    func chooseParking(_ suggestion: ParkingSuggestion, finishThere: Bool) {
         guard canModify, let destination, !remainingTargets.isEmpty else { return }
-        let parking = RouteWaypoint(place: place)
+        let parking = RouteWaypoint(place: suggestion.place)
         if finishThere {
             let modified = Array(remainingTargets.dropLast()) + [parking]
             requestRoute(to: modified, purpose: .park(destination), manual: true)
         } else {
             addStop(parking, before: remainingTargets.count - 1)
         }
+    }
+
+    /// Explicit remaining-trip optimization. One matrix request is followed by one full-route
+    /// validation before any comparison is shown. The accepted route is replaced only on Apply.
+    func previewRemainingOptimization() {
+        guard canOptimizeRemaining, routeTask == nil, !needsRefresh,
+              let origin = latestReliable()?.raw.point ?? frame?.position else { return }
+        let remaining = remainingTargets
+        guard remaining.count >= 3, remaining.count <= RouteDraft.maxStops + 1,
+              let final = remaining.last else { return }
+        let provider: any TravelTimeMatrixProviding
+        switch activeProvider {
+        case .osrm:
+            provider = OSRMMatrixProvider()
+        case .valhalla, .automatic:
+            provider = ValhallaMatrixProvider()
+        case .apple:
+            guard OptimizationSettings.crossProviderConsent() else {
+                remainingOptimization = .consentRequired
+                return
+            }
+            provider = ValhallaMatrixProvider()
+        case .transitous:
+            remainingOptimization = .failed(.unsupportedProvider)
+            return
+        }
+        var points = [origin]
+        for waypoint in remaining {
+            guard let point = waypoint.point,
+                  point.latitude.isFinite, point.longitude.isFinite else {
+                remainingOptimization = .failed(.missingLocation)
+                return
+            }
+            points.append(point)
+        }
+        guard points.count <= 10 else {
+            remainingOptimization = .failed(.tooManyLocations)
+            return
+        }
+        var draft = RouteDraft(start: .coordinate(origin), destination: final,
+                               stops: Array(remaining.dropLast()), mode: mode,
+                               preferences: preferences)
+        draft.fixOrigin = true
+        draft.fixDestination = true
+        let routeToken = routeID
+        let identity = targetIdentity(remaining)
+        optimizationTask?.cancel()
+        remainingOptimization = .loading
+        let matrixProvider = provider
+        optimizationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let matrix = try await matrixProvider.matrix(for: points, mode: self.mode,
+                                                             preferences: self.preferences)
+                try Task.checkCancellation()
+                guard routeToken == self.routeID,
+                      identity == self.targetIdentity(self.remainingTargets) else { return }
+                let result = try ItineraryOptimizer.optimize(draft: draft, matrix: matrix,
+                                                              now: Date())
+                guard result.isMeaningful, result.hardConstraintsSatisfied else {
+                    self.remainingOptimization = .noImprovement
+                    return
+                }
+                let byID = Dictionary(uniqueKeysWithValues: remaining.map { ($0.id, $0) })
+                let reordered = result.order.compactMap { byID[$0] }
+                guard reordered.count == remaining.count, let newFinal = reordered.last else {
+                    self.remainingOptimization = .failed(.invalidMatrix)
+                    return
+                }
+                var candidate = RouteDraft(start: .coordinate(origin), destination: newFinal,
+                                           stops: Array(reordered.dropLast()), mode: self.mode,
+                                           preferences: self.preferences)
+                candidate.fixOrigin = true
+                candidate.fixDestination = true
+                let plan = try await self.router.calculate(candidate)
+                try Task.checkCancellation()
+                guard routeToken == self.routeID,
+                      identity == self.targetIdentity(self.remainingTargets) else { return }
+                guard let selected = plan.selected,
+                      plan.itinerarySchedule?.hasHardConflicts != true else {
+                    self.remainingOptimization = .failed(.noFeasibleOrder)
+                    return
+                }
+                self.pendingOptimizationRoute = selected
+                self.pendingOptimizationTargets = reordered
+                self.pendingOptimizationOrigin = origin
+                self.remainingOptimization = .preview(RemainingOptimizationPreview(
+                    order: reordered.map(\.id),
+                    titles: reordered.map(\.title),
+                    method: result.method,
+                    originalDuration: result.originalMatrixDuration,
+                    optimizedDuration: result.matrixDuration,
+                    estimatedSavings: result.estimatedSavings,
+                    matrixProvider: matrix.provider,
+                    finalArrival: plan.itinerarySchedule?.finalArrival,
+                    distanceChange: nil
+                ))
+                self.log.note(state: self.state, progress: self.progress,
+                              event: "remainingOptimizationPreview")
+            } catch is CancellationError {
+                return
+            } catch let error as ItineraryOptimizationError {
+                self.remainingOptimization = .failed(error)
+            } catch {
+                self.remainingOptimization = .failed(.providerUnavailable)
+            }
+        }
+    }
+
+    func applyRemainingOptimization() {
+        guard case .preview = remainingOptimization,
+              let route = pendingOptimizationRoute,
+              targetIdentity(pendingOptimizationTargets) == targetIdentity(remainingTargets) else {
+            cancelRemainingOptimization()
+            return
+        }
+        let targets = pendingOptimizationTargets
+        let current = latestReliable()?.raw
+        let connects = current.flatMap { RouteSpatial.nearest(to: $0.point, on: route)?.distance }
+        let corridor = max(90, (current?.accuracy ?? 0) * 2.2)
+        let drift = current.flatMap { fix in
+            pendingOptimizationOrigin.map { fix.point.distance(to: $0) }
+        } ?? .infinity
+        cancelRouteTask()
+        remainingOptimization = .idle
+        pendingOptimizationRoute = nil
+        pendingOptimizationTargets = []
+        pendingOptimizationOrigin = nil
+        if let current, let connects, connects <= corridor, drift <= 1_500 {
+            install(route, targets: targets, with: current)
+        } else {
+            requestRoute(to: targets, purpose: .edit, manual: true)
+        }
+    }
+
+    func cancelRemainingOptimization() {
+        optimizationTask?.cancel()
+        optimizationTask = nil
+        pendingOptimizationRoute = nil
+        pendingOptimizationTargets = []
+        pendingOptimizationOrigin = nil
+        remainingOptimization = .idle
+    }
+
+    func allowCrossProviderRemainingOptimization() {
+        OptimizationSettings.setCrossProviderConsent(true)
+        previewRemainingOptimization()
     }
 
     func alternativePreview() {
@@ -519,23 +866,41 @@ final class NavigationSession {
         nextAlternative = Date().addingTimeInterval(max(settings.value.alternativeInterval, 180))
     }
 
-    func corridorSearch(_ category: PlaceCategory) {
-        guard canModify, !simulated, let geometry else { return }
-        let offset = geometryOffset
-        let paths = geometry.paths(from: offset, through: geometry.length)
-        let remaining = geometry.legs.filter { $0.to > offset }
-        let legs = zip(remaining, paths).enumerated().map { index, pair in
-            let original = pair.0.route
-            let option = LegOption(name: original.option.name, distance: original.option.distance,
-                                   duration: original.option.duration, geometry: pair.1, steps: [],
-                                   notices: [], tolls: .unavailable, highways: .unavailable)
-            return RouteLeg(index: index, option: option, departure: original.departure, arrival: original.arrival)
+    func corridorSearch(_ category: PlaceCategory,
+                        scope: NavigationSearchScope = .ahead) {
+        guard !simulated else { return }
+        switch scope {
+        case .ahead:
+            guard guided, canModify, supportsAheadSearch, let geometry else { return }
+            let offset = geometryOffset
+            let paths = geometry.paths(from: offset, through: geometry.length)
+            let remaining = geometry.legs.filter { $0.to > offset }
+            let legs = zip(remaining, paths).enumerated().map { index, pair in
+                let original = pair.0.route
+                let option = LegOption(name: original.option.name, distance: original.option.distance,
+                                       duration: original.option.duration, geometry: pair.1, steps: [],
+                                       notices: [], tolls: .unavailable, highways: .unavailable)
+                return RouteLeg(index: index, option: option, departure: original.departure,
+                                arrival: original.arrival)
+            }
+            along.find(category, along: RouteAlternative(legs: legs))
+        case .nearby:
+            guard canSearchNearby, let center = frame?.position else { return }
+            along.findNearby(category, center: center, radius: 5_000)
+        case .nextStop:
+            guard guided, canSearchNearby,
+                  let center = remainingTargets.first?.point ?? destination?.point else { return }
+            along.findNearby(category, center: center, radius: 5_000)
+        case .destination:
+            guard guided, canSearchNearby, let center = destination?.point else { return }
+            along.findNearby(category, center: center, radius: 5_000)
         }
-        along.find(category, along: RouteAlternative(legs: legs))
     }
 
     func beginSimulation(_ route: NavigationRoute) {
         prepare(mode: route.mode, guided: true, simulated: true)
+        completedTargets = []
+        skippedTargets = []
         preferences = route.preferences
         install(route.alternative, targets: Array(route.waypoints.dropFirst()), with: nil)
     }
@@ -891,6 +1256,10 @@ final class NavigationSession {
     }
 
     private func install(_ route: RouteAlternative, targets: [RouteWaypoint], with seed: NavigationFix?) {
+        insertionGeneration = UUID()
+        optimizationTask?.cancel()
+        optimizationTask = nil
+        remainingOptimization = .idle
         guard let index = RouteGeometryIndex(route), index.legs.count == targets.count else {
             message = .rerouteFailed
             state = geometry == nil ? .startMismatch : (holdsForWaypoint ? .stoppedAtWaypoint : .navigating)
@@ -1011,6 +1380,7 @@ final class NavigationSession {
         road.invalidateFix()
         switch arrival {
         case .destination:
+            if let destination { recordCompletion(destination) }
             state = .arrived
             waypointReached = destination?.title
             location.stop()
@@ -1022,6 +1392,7 @@ final class NavigationSession {
             recovery = nil
             speak(String(localized: "You have arrived."))
         case let .stop(index):
+            if targets.indices.contains(index) { recordCompletion(targets[index]) }
             holdsForWaypoint = true
             state = .stoppedAtWaypoint
             waypointReached = targets.indices.contains(index) ? targets[index].title : nil
@@ -1062,6 +1433,9 @@ final class NavigationSession {
         let plannedDistance = activeRoute?.distance ?? geometry?.length ?? 0
         let destinationTitle = targets.last?.title ?? originalDestination?.title
         let average = observedTripDistance > 20 ? observedTripDistance / duration : nil
+        let plannedVisit = completedTargets
+            .filter { $0.id != destination?.id }
+            .reduce(0) { $0 + $1.plannedVisit }
         return TripSummary(
             id: UUID(),
             startedAt: startedAt,
@@ -1069,6 +1443,7 @@ final class NavigationSession {
             plannedArrival: activeRoute?.arrival,
             plannedDistance: plannedDistance,
             observedDistance: observedTripDistance,
+            plannedVisitSeconds: plannedVisit > 0 ? plannedVisit : nil,
             completedStops: completed,
             skippedStops: skipped,
             averageSpeedMetersPerSecond: average,
@@ -1081,7 +1456,10 @@ final class NavigationSession {
         guard guided, !simulated, geometry != nil, state != .arrived,
               force || now.timeIntervalSince(lastPersist) >= 60 else { return }
         lastPersist = now
-        store.store(remainingTargets, mode: mode, preferences: preferences, stoppedAtWaypoint: holdsForWaypoint, now: now)
+        store.store(remainingTargets, completed: completedTargets, skipped: skippedTargets,
+                    mode: mode, preferences: preferences, stoppedAtWaypoint: holdsForWaypoint,
+                    stayedAtWaypoint: stayedAtWaypoint, tripStartedAt: tripStartedAt,
+                    observedDistance: observedTripDistance, now: now)
         recovery = store.read(now: now)
     }
 
@@ -1091,6 +1469,27 @@ final class NavigationSession {
 
     private func targetIdentity(_ targets: [RouteWaypoint]) -> [UUID] {
         targets.map(\.id)
+    }
+
+    private func recordCompletion(_ waypoint: RouteWaypoint) {
+        guard !completedTargets.contains(where: { $0.id == waypoint.id }) else { return }
+        completedTargets.append(waypoint)
+        persist(force: true)
+    }
+
+    private func displayWaypoint(_ waypoint: RouteItinerary.Waypoint) -> RouteWaypoint {
+        RouteWaypoint(
+            reference: waypoint.reference,
+            point: nil,
+            title: waypoint.publicTitle ?? waypoint.customName ?? String(localized: "Stop"),
+            customName: waypoint.customName,
+            plannedVisitSeconds: waypoint.plannedVisitSeconds,
+            timeWindow: waypoint.timeWindow,
+            isLocked: waypoint.locked,
+            notes: waypoint.notes,
+            openingHoursRequirement: waypoint.openingHoursRequirement ?? .none,
+            verifiedOpeningHours: waypoint.verifiedOpeningHours
+        )
     }
 
     private func cancelRouteTask() {
@@ -1161,6 +1560,15 @@ private extension NavigationSession {
 
     func requestRoute(to newTargets: [RouteWaypoint], purpose: Purpose, manual: Bool) {
         guard guided, !simulated, !newTargets.isEmpty, state != .arrived else { return }
+        insertionGeneration = UUID()
+        if !purpose.isAlternative {
+            optimizationTask?.cancel()
+            optimizationTask = nil
+            remainingOptimization = .idle
+            pendingOptimizationRoute = nil
+            pendingOptimizationTargets = []
+            pendingOptimizationOrigin = nil
+        }
         let now = Date()
         if !manual && !purpose.isAlternative {
             recentAutomatic.removeAll { now.timeIntervalSince($0) > 180 }
@@ -1347,11 +1755,23 @@ private extension NavigationSession {
         parkingRequested = true
         parkingTask = Task { [weak self] in
             guard let self else { return }
-            let results = try? await self.parkingProvider.nearby(.parking, center: point, radius: 1_500)
-            guard !Task.isCancelled, self.targets.last?.id == destination.id, self.state != .arrived else { return }
-            self.parkingResults = Array((results ?? []).sorted {
-                $0.point.distance(to: point) < $1.point.distance(to: point)
-            }.prefix(5))
+            // Apple POIs provide discovery. Photon/OSM results are kept as a separate source so an
+            // Apple place is never fuzzy-matched to an OSM entity for fee/height/opening details.
+            let apple = (try? await self.parkingProvider.nearby(.parking, center: point,
+                                                                 radius: 1_500)) ?? []
+            guard !Task.isCancelled else { return }
+            let osm = (try? await self.osmParkingProvider.nearby(.parking, center: point,
+                                                                  radius: 1_500)) ?? []
+            guard !Task.isCancelled, self.targets.last?.id == destination.id,
+                  self.state != .arrived else { return }
+            let suggestions = (apple + osm).map {
+                ParkingSuggestionBuilder.make(place: $0, destination: point)
+            }
+            self.parkingResults = ParkingSuggestionBuilder.rank(suggestions)
+            if !self.parkingResults.isEmpty {
+                self.log.note(state: self.state, progress: self.progress,
+                              event: "parkingSuggestions")
+            }
         }
     }
 }

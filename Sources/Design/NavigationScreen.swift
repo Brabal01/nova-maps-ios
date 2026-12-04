@@ -25,6 +25,7 @@ struct NavigationScreen: View {
     let favorites: [SavedPin]
     let offline: Bool
     let planWalk: (RouteWaypoint) -> Void
+    let planDrive: () -> Void
 
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
@@ -87,7 +88,7 @@ struct NavigationScreen: View {
                 MapCanvas(engine: map, settings: mapSettings, showLocation: false,
                           planningRoute: false, selectingRoutePoint: false,
                           routeContent: drawingWithRoadMarker, routeCamera: fit,
-                          awaitingRoutingFix: false, onRoutingFix: {}, onDrop: { _ in },
+                          awaitingRoutingFix: false, onRoutingFix: {}, onDrop: selectDroppedPin,
                           onFeature: selectMapFeature,
                           onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
                           navigationActive: true, forceTraffic: session.guided,
@@ -259,7 +260,11 @@ struct NavigationScreen: View {
             case .parkedCar:
                 ParkedCarView(store: parkedCar,
                               currentPoint: { session.frame?.position },
-                              onWalk: planWalk)
+                              onWalk: { waypoint in
+                                  sheet = nil
+                                  session.end()
+                                  planWalk(waypoint)
+                              })
             case .tripSummary:
                 TripSummaryView(summary: session.currentTripSummary, store: tripHistory,
                                 units: mapSettings.units, locale: locale)
@@ -313,6 +318,11 @@ struct NavigationScreen: View {
                     title: previewStep.presentationInstruction,
                     kind: .maneuverPreview(kind: previewStep.kind, exitNumber: previewStep.exitNumber)
                 )
+            )
+        }
+        if let parked = parkedCar.location {
+            content.markers.append(
+                RouteMapMarker(point: parked.point, title: parked.title, kind: .parkedCar)
             )
         }
         return content
@@ -456,6 +466,15 @@ struct NavigationScreen: View {
                               locale: locale,
                               speed: session.state == .gpsUnavailable ? nil : session.frame?.speed,
                               navigation: session.settings)
+            }
+
+            if presentationMode == .advanced, session.mode == .driving,
+               session.state != .arrived {
+                MotorwayAssistantView(session: session, units: mapSettings.units, locale: locale) { category in
+                    sheet = .waypoints
+                    session.corridorSearch(category,
+                                           scope: session.supportsAheadSearch ? .ahead : .nearby)
+                }
             }
 
             if session.log.showLiveOverlay, let progress = session.progress {
@@ -697,7 +716,8 @@ struct NavigationScreen: View {
             }
 
             // Seamlessly attached "Then ..." secondary maneuver strip (shown in live mode only)
-            if showsDarkHUD, let next = session.progress?.following,
+            if showsDarkHUD, presentationMode != .minimal,
+               let next = session.progress?.following,
                let current = session.progress?.current, next.offset - current.offset <= 500 {
                 HStack(spacing: 8) {
                     if let details = next.roundabout {
@@ -982,6 +1002,13 @@ struct NavigationScreen: View {
                             }
                         }
                         Spacer(minLength: 4)
+                        Button("Navigate") {
+                            session.end()
+                            planDrive()
+                        }
+                        .font(.caption.weight(.bold))
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("freeDriveNavigate")
                     } else {
                         Text(stateLabel).font(.headline.weight(.bold))
                         Spacer(minLength: 4)
@@ -1056,9 +1083,16 @@ struct NavigationScreen: View {
                     .foregroundStyle(NovaPalette.warning)
             }
             #endif
-            if progress.remainingStops > 0 {
+            if presentationMode == .advanced, progress.remainingStops > 0 {
                 Text("Next stop \(progress.waypoint.title) · \(RouteText.duration(progress.waypointTime, locale: locale))")
                     .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if presentationMode == .advanced, let schedule = session.remainingSchedule,
+               schedule.stops.count > 1 {
+                Text("Final arrival \(RouteText.clock(schedule.finalArrival, locale: locale)) · \(schedule.stops.count) remaining")
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -1682,6 +1716,17 @@ struct NavigationScreen: View {
                 // The placeholder remains usable even when richer MapKit metadata is unavailable.
             }
         }
+    }
+
+    private func selectDroppedPin(_ point: GeoPoint) {
+        let waypoint = RouteWaypoint.coordinate(point,
+                                                title: String(localized: "Dropped pin"))
+        sheet = .mapPlace(NavigationPlaceCandidate(
+            waypoint: waypoint,
+            subtitle: point.copyText,
+            category: nil,
+            isResolved: true
+        ))
     }
 
     private func gesture(_ active: Bool) {
