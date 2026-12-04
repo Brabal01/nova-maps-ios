@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.8.0 build 34 - V6.6 Checkpoint 2: Global Road Intelligence 2.0 (in progress)
+
+- **Typed road attributes:** road class, surface, access, toll, advisory limit, layer, lanes, bridge/tunnel, destination and height/width/weight/length restrictions are parsed from the existing independent OSM tile. Conditional, implausible or ambiguous values are omitted instead of guessed.
+- **Canonical road signs:** typed restrictions and direction-verified mapped STOP, give-way and railway-crossing objects now form one presentation model. Give-way is fetched, matched, counted and rendered with a distinct marker.
+- **Upcoming limits:** the independent OSM forward-corridor prediction now runs during guided navigation as well as Free Drive; side roads, junctions and conditional changes remain excluded.
+- **Presentation and settings:** critical height/weight/access restrictions and unpaved surfaces appear in the road context; a new toggle controls them; current-road attributes and give-way counts appear in diagnostics.
+- **Toll and vignette catalog:** verified official-source entries for Czechia, Slovakia, Austria, Germany, Poland and Hungary, with vehicle category, requirement type, official link and last-verification date. No prices, no reseller links and no country-level claim presented as a route requirement. A route toll hint names traversed countries with verified entries.
+- **Tests:** `V66RoadIntelligenceTests` covers attribute parsing, conditional omission, direction-aware access, imperial conversion, the canonical sign model and the fee catalog.
+- **Verification:** build 33 Fast IPA [47306541936](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936) succeeded at `d4274b3`. Build 34 compile/package is pending; automated tests remain `NOT RUN` until manual Full Verification.
+
+## 1.8.0 build 33 - V6.6 Checkpoint 1: Category Search & Valhalla Recovery
+
+- **Category search root cause:** the main-panel category tap is executed while the search field is focused. The programmatic `search.query` assignment re-entered `SearchEngine.queryChanged`, cancelled the committed category request and started a 260 ms autocomplete. The upper strip worked because it is only visible while unfocused.
+- **One committed search action:** the upper strip, main panel, typed category, category suggestion and history all resolve through `SearchEngine.submitCategory`. Programmatic display text is assigned inside the engine and is isolated from the TextField's user-typing binding; no arbitrary delay is used.
+- **State ownership:** monotonic request generations and autocomplete cancellation counters reject late callbacks; a committed category batch cannot be replaced by a stale suggestion. Focus changes and provider switches no longer clear a committed result.
+- **Local relevance:** category and local-chain searches use `clamp(1.25 x visible radius, 10 km, 35 km)` around the manual map context. Distant results are removed from the batch, list, markers, counts and camera targets. Explicit locality, remote and international searches are not filtered; `Search wider area` bypasses the local radius; an empty local result shows the honest empty state.
+- **Photon categories:** category retrieval now uses q-less `include=osm.*` filters with `bbox`, `lat/lon` and a bounded limit. Apple POI search remains primary and is augmented below six local results. Verified Olomouc examples such as Kikiriki, Hi5h and La Boca Grande remain eligible without the category word in their names.
+- **Valhalla metadata:** `street_names`/`begin_street_names` are split into human names, aliases and verified references. `exit_name_elements` are interchange names, never road numbers; `exit_number_elements` remain exit identifiers; `exit_branch_elements` feed verified branch references; `exit_toward_elements` remain destinations. Bare numeric references require motorway/ramp/continuation evidence. Approach and departure roads are separate, unknown maneuver types stay unknown, and `RouteValidator` preserves the typed metadata.
+- **Valhalla limits:** the configured deployment returned no `lanes` with `turn_lanes: true`; lane guidance remains `false`. The selected Valhalla preference is preserved.
+- **Tests:** `V66SearchRecoveryTests`, `V66ValhallaMetadataTests` and `V66CategorySearchUITests`.
+- **Verification:** Fast IPA [47306541936](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936) succeeded at `d4274b3` (4m 19s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936/artifacts/15826684339) is `3,991,449` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
+
 ## 1.7.0 build 32 - V6.5 Final: Road Alerts, Radar Polish & Handoff
 
 - **Canonical alert store:** the OSM enforcement index now feeds the provider-independent `RoadAlertStore`, which deduplicates by source/id, merges across providers only with an authorised canonical id, expires stale entries, and reports canonical/expired/duplicate counts in diagnostics. No synthetic Waze, mobile or Czech live data is added.

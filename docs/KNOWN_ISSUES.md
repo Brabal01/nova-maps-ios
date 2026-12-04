@@ -1,5 +1,33 @@
 # Known issues & verified limitations
 
+## V6.6 (`1.8.0` builds `33`/`34`)
+
+- **Build 33 compiled and packaged only.** Automated XCTest and UI journeys have not been executed
+  on this Windows host. The targeted `Full Verification` workflow and physical iPhone 14 checklist
+  remain mandatory before claiming runtime acceptance.
+- **Category-search fix is compile-verified, not device-verified.** The delayed SwiftUI callback
+  and local-filter regressions are covered by unit tests and a deterministic UI journey, but the
+  results require a Full Verification run and a real-device confirmation.
+- **Local eligibility can produce an honest empty state.** Sparse rural areas may need the explicit
+  “Search wider area” action. The filter never expands silently to distant cities.
+- **Photon category coverage depends on the public demo instance.** The q-less `include=osm.*`
+  path is verified against `photon.komoot.io`; another Photon deployment may expose different
+  categories or limits. Apple POI search remains the primary provider and fallback.
+- **Valhalla metadata depends on the configured deployment.** The tested public endpoint exposes
+  `text`/`consecutive_count` sign elements and no `is_route_number`; some ambiguous numeric
+  references are deliberately omitted instead of guessed. Lane guidance is unavailable because
+  no `lanes` array was returned even with `turn_lanes: true`.
+- **Road attributes depend on OSM tagging.** Conditional or implausible height, width, weight,
+  length and access values are omitted. A missing attribute is unknown, not a claim that no
+  restriction exists. Mapped signs never represent live signal, gate or enforcement state.
+- **Road-fee catalog is country-level.** It contains verified official-source entries for Czechia,
+  Slovakia, Austria, Germany, Poland and Hungary, no prices and no reseller links. It does not
+  prove that a specific route requires a vignette; countries outside the catalog are unknown, not
+  toll-free.
+- **No new regional traffic provider was added.** Waze, Google Places, live Czech NDIC/ŘSD and
+  mobile enforcement remain unavailable under the existing constraints.
+- **No local Xcode; Fast IPA compiles/packages only.** Manual `Full Verification` is required.
+
 ## V6.5 (`1.7.0` build `29`/`31`)
 
 - **Waze is unavailable.** No authorised keyless read source exists. Vela's PR #861 is closed and

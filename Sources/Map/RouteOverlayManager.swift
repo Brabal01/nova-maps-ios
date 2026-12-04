@@ -1033,6 +1033,10 @@ final class RoadObjectAnnotationView: MKAnnotationView {
             badge.backgroundColor = UIColor(red: 0.85, green: 0.11, blue: 0.14, alpha: 0.96)
             iconView.image = UIImage(systemName: "octagon.fill")
             iconView.tintColor = .white
+        case .giveWay:
+            badge.backgroundColor = UIColor(red: 0.86, green: 0.58, blue: 0.12, alpha: 0.96)
+            iconView.image = UIImage(systemName: "yieldsign.fill") ?? UIImage(systemName: "triangle.fill")
+            iconView.tintColor = .white
         }
         alpha = passed ? 0.38 : 1.0
     }

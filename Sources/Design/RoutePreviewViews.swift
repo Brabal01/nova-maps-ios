@@ -217,6 +217,18 @@ struct RoutePreviewContents: View {
                                   icon: "arrow.triangle.branch", tint: .secondary)
                     }
                 }
+                if session.draft.mode == .driving, route.tolls == .present {
+                    let countries = GlobalRegionEngine.traversedCountries(
+                        along: route.legs.flatMap(\.option.geometry)
+                    ).filter { RoadFeeCatalog.hasVerifiedRequirement(for: $0) }
+                    if !countries.isEmpty {
+                        Text(String(format: String(localized: "Toll route. Check official vignette and toll rules for %@."),
+                                    countries.joined(separator: ", ")))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("routeTollFeeHint")
+                    }
+                }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)

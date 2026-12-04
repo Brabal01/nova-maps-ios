@@ -12,11 +12,13 @@ struct RoadObject: Equatable, Identifiable, Sendable {
         case trafficSignal
         case railwayCrossing(CrossingProtection)
         case stopSign
+        case giveWay
 
         var title: String {
             switch self {
             case .trafficSignal: String(localized: "Traffic signal")
             case .stopSign: String(localized: "Stop sign")
+            case .giveWay: String(localized: "Give way")
             case let .railwayCrossing(protection):
                 switch protection {
                 case .barrier: String(localized: "Railway crossing with barriers")
@@ -185,9 +187,9 @@ enum RoadObjectsEngine {
             )
         }
 
-        // 3. STOP sign (strictly directional — never show side-road STOP as obligation on main road)
-        if includeStops, tags["highway"] == "stop" {
-            let appliesToAll = tags["stop"] == "all"
+        // 3. STOP / give-way sign (strictly directional — never show a side-road obligation on the main road)
+        if includeStops, (tags["highway"] == "stop" || tags["highway"] == "give_way") {
+            let appliesToAll = tags["stop"] == "all" || tags["give_way"] == "all"
             let sharedJunction = graph.edges(at: nodeID).contains { $0.wayID != way.id }
             let stopDirection = tags["stop:direction"] ?? tags["direction"]
             guard (appliesToAll || !sharedJunction), matchesDirection(stopDirection, travel: direction),
@@ -195,10 +197,10 @@ enum RoadObjectsEngine {
                 return nil
             }
             return RoadObject(
-                id: "stop-\(nodeID)",
+                id: "\(tags["highway"] == "give_way" ? "give-way" : "stop")-\(nodeID)",
                 nodeID: nodeID,
                 wayID: way.id,
-                kind: .stopSign,
+                kind: tags["highway"] == "give_way" ? .giveWay : .stopSign,
                 point: point,
                 distanceMeters: distanceMeters,
                 isPassed: isPassed

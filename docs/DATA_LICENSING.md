@@ -1,5 +1,29 @@
 # Data licensing
 
+## V6.6 search, Valhalla and road-intelligence boundary
+
+Review date **2026-12-04**.
+
+- Apple MapKit remains the primary category-search provider. Photon category requests use the
+  public `photon.komoot.io` demo with `include=osm.*` filters, a bounding box, a bounded result
+  limit and the existing request pacing. Photon's public demo provides no availability guarantee;
+  Apple remains the fallback. No Google Places or Waze data is fetched.
+- Valhalla responses come from the configured public `valhalla1.openstreetmap.de` demo endpoint.
+  The new decoding separates provider fields but does not persist private route data. Regression
+  fixtures contain trimmed structural fields from representative routes only; no user query,
+  account or exact private journey is stored.
+- OSM road attributes, restrictions, mapped signs and enforcement objects remain ODbL data fetched
+  through the existing independent Overpass tile pipeline. The repository and IPA ship no OSM
+  database. Attribution stays visible. A missing or conditional OSM attribute is never converted
+  into a positive restriction.
+- The road-fee/vignette catalog stores only country-level requirement summaries, official-source
+  links and a last-verification date. It stores no prices and no reseller links. It is not a copy
+  of an official database and is not legal advice. A country entry never proves that a selected
+  route requires a fee; a missing entry is unknown, not toll-free.
+- Give-way signs come from the same direction-verified OSM road-object path as STOP signs and
+  railway crossings. They represent mapped infrastructure only, never live signal, gate or
+  enforcement state.
+
 ## V6.5 radar, alerts and Waze boundary
 
 Review date **2026-12-04**.

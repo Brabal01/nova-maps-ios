@@ -78,7 +78,7 @@ struct RoadOrigin: Equatable, Sendable {
     let direction: RoadDirection
 }
 
-enum RoadDirection: String, Sendable {
+enum RoadDirection: String, Equatable, Hashable, Codable, Sendable {
     case forward, backward
 }
 

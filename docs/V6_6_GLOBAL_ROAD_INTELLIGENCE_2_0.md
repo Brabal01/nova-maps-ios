@@ -143,6 +143,27 @@ Olomouc -> Brno.
   `signpost.exitNumber`; approach/current names are separated; unknown maneuver types are honest.
 - `RouteValidator` preserves the new metadata through provider normalization.
 - Added `V66SearchRecoveryTests`, `V66ValhallaMetadataTests` and `V66CategorySearchUITests`.
-- Build 33 compile/package is pending; automated tests are `NOT RUN` until manual Full Verification.
-- **Next step:** push the branch, allow `Fast IPA Build` to finish, record the run and artifact, then
-  start Checkpoint 2 for build 34.
+- **Build 33 Fast IPA:** [run 47306541936](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936)
+  succeeded at `d4274b3`. Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936/artifacts/15826684339),
+  `3,991,449` bytes, digest
+  `sha256:30249ddb41ab0f5182eca500e2016e6ee6653b9ecef6008c9f9a3daeaa32ba78`, tests `NOT RUN`.
+- **Next step:** finish Checkpoint 2, update documentation, commit, produce build 34.
+
+### 2026-12-04 - Checkpoint 2 implementation
+
+- Added typed `RoadAttributes` and `RoadRestriction` parsing for road class, surface, access,
+  toll, advisory limit, layer, lanes, bridge/tunnel, destination, height, width, weight and length.
+  Conditional or implausible values are omitted rather than guessed.
+- Added the canonical `RoadSign` model built only from typed restrictions and direction-verified
+  mapped objects, plus give-way support in the Overpass query, `RoadObjectsEngine`, diagnostics
+  and map annotation rendering.
+- Upcoming limits now use the independent OSM forward corridor during guidance as well as Free
+  Drive; side roads, junctions and conditional limit changes remain excluded.
+- Added critical restriction and unpaved-surface presentation to the road context, a settings
+  toggle, current-road attribute diagnostics and a route toll hint with traversed-country names.
+- Added `RoadFeeCatalog` with verified official-source entries for CZ, SK, AT, DE, PL and HU,
+  no prices and no reseller links, plus a settings catalog view. A country-level entry is never
+  presented as a route-specific requirement; a missing entry is unknown, not toll-free.
+- Added `V66RoadIntelligenceTests`. Build 34 compile/package is pending.
+- **Next step:** run the final documentation update, commit, push checkpoint 2 and record build 34.

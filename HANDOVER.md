@@ -1,28 +1,39 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.6 (`1.8.0` build `33` in progress) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
+## V6.6 (`1.8.0` build `33` verified, build `34` in progress) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
 
 - **Branch:** `feature/v6-6-search-valhalla-global-road-intelligence`, branched from V6.5 at
   `c2bce9731b8d3743dab9f10d25ae16d17368c096`. Tracking document:
   [docs/V6_6_GLOBAL_ROAD_INTELLIGENCE_2_0.md](docs/V6_6_GLOBAL_ROAD_INTELLIGENCE_2_0.md).
   Grill Me is closed; the nine approved decisions must not be re-opened without new evidence.
-- **Checkpoint 1 (build 33, implementation complete, compile pending):** programmatic search text
-  is separated from user typing; category submission is one committed action used by the upper
-  strip, main panel, typed category, suggestion and history; autocomplete cancellation and stale
-  request generations are authoritative; local category eligibility is
-  `clamp(1.25 x visible radius, 10 km, 35 km)` and applies to the list, markers, counts and camera;
-  Photon uses q-less `include=osm.*` category filters with a bounding box; Valhalla splits street
-  names from verified references, keeps interchange names separate, preserves real exit numbers,
-  and no longer maps `exit_name_elements` into `roadNumbers`.
+- **Checkpoint 1 (build 33, verified compile/package):** programmatic search text is separated from
+  user typing; category submission is one committed action used by the upper strip, main panel,
+  typed category, suggestion and history; autocomplete cancellation and stale request generations
+  are authoritative; local category eligibility is `clamp(1.25 x visible radius, 10 km, 35 km)`
+  and applies to the list, markers, counts and camera; Photon uses q-less `include=osm.*` category
+  filters with a bounding box; Valhalla splits street names from verified references, keeps
+  interchange names separate, preserves real exit numbers, and no longer maps
+  `exit_name_elements` into `roadNumbers`.
+- **Build 33 Fast IPA:** [run 47306541936](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936)
+  **succeeded** at `d4274b3` (4m 19s). Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936/artifacts/15826684339),
+  `3,991,449` bytes, artifact digest
+  `sha256:30249ddb41ab0f5182eca500e2016e6ee6653b9ecef6008c9f9a3daeaa32ba78`,
+  `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
 - **Valhalla findings:** live `exit_name_elements` were `Brno-západ`/`Brno-východ`; `street_names`
   began with `23`, `D46`, `D1` or `50`; sign elements expose only `text`/`consecutive_count`; no
   `lanes` were returned with `turn_lanes: true`. Valhalla lane guidance remains `false`.
-- **Tests:** new `V66SearchRecoveryTests`, `V66ValhallaMetadataTests` and
-  `V66CategorySearchUITests`; existing V6.5 suites are unchanged.
-- **Verification:** no local Xcode. Build 33 must compile/package through `Fast IPA Build`; the
+- **Checkpoint 2 (build 34, in progress):** typed `RoadAttributes` (surface, access, toll,
+  advisory limit, layer, lanes, bridge/tunnel, dimensions, destination, restrictions), canonical
+  `RoadSign`, give-way objects, direction-aware upcoming limits during guidance, critical
+  restriction presentation, verified CZ/SK/AT/DE/PL/HU official-source fee catalog, settings and
+  diagnostics. No new network engine and no fabricated signs.
+- **Tests:** new `V66SearchRecoveryTests`, `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`
+  and `V66CategorySearchUITests`; existing V6.5 suites are unchanged.
+- **Verification:** no local Xcode. Build 33 compiled/packaged through `Fast IPA Build`; the
   targeted `Full Verification` filters and the iPhone 14 checklist remain manual.
-- **Next step:** push build 33, record the Fast IPA run and artifact, then implement Checkpoint 2
-  (Global Road Intelligence 2.0) for build 34.
+- **Next step:** finish Checkpoint 2, update documentation, commit, produce build 34 and record its
+  Fast IPA artifact.
 
 ## V6.5 (`1.7.0` build `32`) - Navigation Engine 2.0 & Radar Intelligence 2.0 (Final)
 

@@ -13,13 +13,28 @@ struct RoadDrivingInfo: Equatable {
     let structure: RoadStructure?
     let limit: RoadSpeedLimit?
     let upcoming: UpcomingLimit?
-    let toll: Bool
+    let attributes: RoadAttributes
+    let toll: RoadTollStatus
     let overspeed: Bool
     let camera: SpeedCameraEncounter?
     let average: AverageSpeedZoneTracker.Reading?
     let enforcementMarkers: [SpeedEnforcementMarker]
     let lanes: LaneGuidance?
     let roadObjects: [RoadObject]
+
+    /// Canonical signs derived only from typed restrictions and direction-verified mapped objects.
+    var signs: [RoadSign] {
+        var result = attributes.restrictions.map(RoadSign.restriction)
+        for object in roadObjects {
+            switch object.kind {
+            case .stopSign: result.append(.stop)
+            case .giveWay: result.append(.giveWay)
+            case let .railwayCrossing(protection): result.append(.railwayCrossing(protection))
+            case .trafficSignal: break
+            }
+        }
+        return result
+    }
 }
 
 @MainActor @Observable
@@ -38,10 +53,12 @@ final class NavigationRoadIntelligence {
         var nodes = 0
         var signals = 0
         var stops = 0
+        var giveWay = 0
         var crossings = 0
         var matched = 0
         var matchedSignals = 0
         var matchedStops = 0
+        var matchedGiveWay = 0
         var matchedCrossings = 0
         var passed = 0
         let queryVersion = OverpassClient.queryVersion
@@ -50,10 +67,12 @@ final class NavigationRoadIntelligence {
             nodes = graph.indexedNodeCount
             signals = 0
             stops = 0
+            giveWay = 0
             crossings = 0
             for node in graph.nodes.values {
                 if node.tags?["highway"] == "traffic_signals" { signals += 1 }
                 if node.tags?["highway"] == "stop" { stops += 1 }
+                if node.tags?["highway"] == "give_way" { giveWay += 1 }
                 if node.tags?["railway"] == "level_crossing" { crossings += 1 }
             }
         }
@@ -202,8 +221,9 @@ final class NavigationRoadIntelligence {
         }
         let alert = alerts.update(speed: options.warnOverspeed ? reliableSpeed : nil,
                                   limit: limit, tolerance: options.tolerance, now: now)
-        let upcoming = options.upcomingLimit && !guided ? upcomingLimit(graph: graph, match: match, way: way,
-                                                                       current: limit, at: fix.time, zone: zone) : nil
+        let upcoming = options.upcomingLimit ? upcomingLimit(graph: graph, match: match, way: way,
+                                                             current: limit, at: fix.time, zone: zone) : nil
+        let attributes = RoadAttributes.parse(way, direction: match.direction)
         let origin = RoadOrigin(wayID: way.id, fetchedAt: graph.fetchedAt, osmBase: graph.osmBase,
                                 tile: graph.tile, direction: match.direction)
         let enforcementEvent = cameraEvents(graph: graph, match: match, way: way, options: options,
@@ -236,7 +256,7 @@ final class NavigationRoadIntelligence {
         recordObjects(phase: .matched, matched: roadObjects.count, objects: roadObjects)
         details = RoadDrivingInfo(origin: origin, roadName: way.displayName(language: locale), roadRef: roadRef,
                                   structure: way.structure(),
-                                  limit: limit, upcoming: upcoming, toll: toll(on: way, direction: match.direction),
+                                  limit: limit, upcoming: upcoming, attributes: attributes, toll: attributes.toll,
                                   overspeed: alerts.overspeed, camera: enforcementEvent.camera,
                                   average: enforcementEvent.average, enforcementMarkers: enforcementMarkers,
                                   lanes: osmLanes, roadObjects: roadObjects)
@@ -300,18 +320,21 @@ final class NavigationRoadIntelligence {
                                objects: [RoadObject] = [], httpStatus: Int? = nil) {
         let signals = objects.count { if case .trafficSignal = $0.kind { return true }; return false }
         let stops = objects.count { if case .stopSign = $0.kind { return true }; return false }
+        let giveWay = objects.count { if case .giveWay = $0.kind { return true }; return false }
         let crossings = objects.count { if case .railwayCrossing = $0.kind { return true }; return false }
         let passed = objects.count { $0.isPassed }
         guard objectDiagnostics.phase != phase || objectDiagnostics.matched != matched
                 || objectDiagnostics.httpStatus != httpStatus
                 || objectDiagnostics.matchedSignals != signals
                 || objectDiagnostics.matchedStops != stops
+                || objectDiagnostics.matchedGiveWay != giveWay
                 || objectDiagnostics.matchedCrossings != crossings
                 || objectDiagnostics.passed != passed else { return }
         objectDiagnostics.phase = phase
         objectDiagnostics.matched = matched
         objectDiagnostics.matchedSignals = signals
         objectDiagnostics.matchedStops = stops
+        objectDiagnostics.matchedGiveWay = giveWay
         objectDiagnostics.matchedCrossings = crossings
         objectDiagnostics.passed = passed
         objectDiagnostics.httpStatus = httpStatus
@@ -477,8 +500,7 @@ final class NavigationRoadIntelligence {
     }
 
     private func upcomingLimit(graph: RoadGraph, match: RoadMatch, way: RoadWay, current: RoadSpeedLimit?,
-                               at date: Date, zone: TimeZone?) -> RoadDrivingInfo.UpcomingLimit? {
-        guard let current, current.numeric != nil, let corridor = way.tags["ref"] ?? way.tags["name"] else { return nil }
+                               at date: Date, zone: TimeZone?) -> RoadDrivingInfo.UpcomingLimit? {        guard let current, current.numeric != nil, let corridor = way.tags["ref"] ?? way.tags["name"] else { return nil }
         var cursor = match
         var distance = (1 - cursor.travelFraction) * cursor.edge.start.distance(to: cursor.edge.end)
         for _ in 0..<32 {
@@ -499,12 +521,6 @@ final class NavigationRoadIntelligence {
             distance += next.start.distance(to: next.end)
         }
         return nil
-    }
-
-    private func toll(on way: RoadWay, direction: RoadDirection) -> Bool {
-        let suffix = direction.rawValue
-        guard !way.tags.keys.contains(where: { $0.hasPrefix("toll") && $0.contains(":conditional") }) else { return false }
-        return (way.tags["toll:motorcar:\(suffix)"] ?? way.tags["toll:motorcar"] ?? way.tags["toll:\(suffix)"] ?? way.tags["toll"]) == "yes"
     }
 }
 

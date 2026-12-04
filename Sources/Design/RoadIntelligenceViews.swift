@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 struct RoadSpeedSign: View {
@@ -39,8 +40,21 @@ struct RoadContextView: View {
     private var hasDetails: Bool {
         (includeRoadName && options.showRoadName && info.roadName != nil) ||
             (options.showStructures && info.structure != nil) ||
-            (options.showToll && info.toll) ||
+            (options.showToll && info.toll == .yes) ||
+            (options.showRestrictions && info.attributes.mostImportantRestriction != nil) ||
+            (options.showRestrictions && info.attributes.surface?.isUnpaved == true) ||
             (options.upcomingLimit && info.upcoming != nil)
+    }
+
+    private func restrictionText(_ restriction: RoadRestriction) -> String? {
+        switch restriction.value {
+        case let .meters(meters):
+            return units.navigationDistance(meters: meters, locale: locale)
+        case let .tonnes(tonnes):
+            return String(format: "%.1f t", tonnes)
+        case let .text(text):
+            return text
+        }
     }
 
     var body: some View {
@@ -57,10 +71,28 @@ struct RoadContextView: View {
                           systemImage: structure == .tunnel ? "car.tunnel" : "road.lanes")
                         .font(.caption.weight(.semibold))
                 }
-                if options.showToll && info.toll {
+                if options.showToll && info.toll == .yes {
                     Label("Toll road", systemImage: "banknote")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.orange)
+                }
+                if options.showRestrictions, let restriction = info.attributes.mostImportantRestriction,
+                   let value = restrictionText(restriction) {
+                    Label {
+                        Text(verbatim: "\(restriction.title): \(value)")
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                    .accessibilityIdentifier("roadRestriction")
+                }
+                if options.showRestrictions, info.attributes.surface?.isUnpaved == true {
+                    Label("Unpaved road", systemImage: "road.lanes.curved.left")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .accessibilityIdentifier("roadSurface")
                 }
                 if options.upcomingLimit, let next = info.upcoming, let limit = next.limit.numeric {
                     let distance = units.navigationDistance(meters: next.distance, locale: locale)
@@ -236,7 +268,7 @@ struct RoadIntelligenceSettingsView: View {
                     Text("Tolerance affects when warnings begin. Always follow the posted limit.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
-                Toggle("Show upcoming limit in Free Drive", isOn: $settings.road.upcomingLimit)
+                Toggle("Show upcoming speed limits", isOn: $settings.road.upcomingLimit)
             }
             Section("Enforcement cameras") {
                 Toggle("Fixed speed cameras", isOn: $settings.road.fixedCameras)
@@ -279,11 +311,23 @@ struct RoadIntelligenceSettingsView: View {
                 Toggle("Show road name or number", isOn: $settings.road.showRoadName)
                 Toggle("Advanced lane guidance", isOn: $settings.road.showLaneGuidance)
                 Toggle("Show traffic signals", isOn: $settings.road.showTrafficSignals)
-                Toggle("Show stop signs", isOn: $settings.road.showStopSigns)
+                Toggle("Show stop and give-way signs", isOn: $settings.road.showStopSigns)
                 Toggle("Show railway crossings", isOn: $settings.road.showRailwayCrossings)
                 Toggle("Show tunnels and bridges", isOn: $settings.road.showStructures)
                 Toggle("Show toll roads", isOn: $settings.road.showToll)
+                Toggle("Show height, weight and access restrictions", isOn: $settings.road.showRestrictions)
                 Toggle("Show mapped camera markers", isOn: $settings.road.showCameraMarkers)
+            }
+            Section("Road fees") {
+                NavigationLink {
+                    RoadFeeCatalogView()
+                } label: {
+                    Label("Tolls and vignettes", systemImage: "eurosign.circle")
+                }
+                .accessibilityIdentifier("openRoadFeeCatalog")
+                Text("Verified official-source information for Czechia, Slovakia, Austria, Germany, Poland and Hungary. No prices are stored.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Section("Cache and attribution") {
                 LabeledContent("Road data status") { Text(status) }

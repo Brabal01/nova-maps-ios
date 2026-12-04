@@ -44,6 +44,7 @@ struct OverpassClient: Sendable {
         node(w.roads)(\(tile.bounds.overpass))->.roadNodes;
         (node.roadNodes[highway=traffic_signals];
          node.roadNodes[highway=stop];
+         node.roadNodes[highway=give_way];
          node.roadNodes[highway=mini_roundabout];
          node.roadNodes[railway=level_crossing];); out body;
         """

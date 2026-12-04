@@ -1,5 +1,30 @@
 # Project status
 
+## V6.6 (`1.8.0` builds `33`/`34`) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
+
+- Branch `feature/v6-6-search-valhalla-global-road-intelligence` from `c2bce97`. Tracking:
+  [V6.6](V6_6_GLOBAL_ROAD_INTELLIGENCE_2_0.md), Grill Me decisions closed.
+- **Checkpoint 1 (build 33, verified compile):** committed category action shared by every entry
+  point; programmatic display text separated from user typing; generation-based stale autocomplete
+  protection; adaptive local eligibility (`clamp(1.25 x visible radius, 10 km, 35 km)`) applied to
+  list, markers, counts and camera; q-less Photon `include=osm.*` category retrieval; typed
+  Valhalla street/ref/signpost metadata; approach/departure separation; honest unknown maneuver
+  types; selected Valhalla preference preserved.
+- **Build 33 Fast IPA:** [run 47306541936](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936)
+  succeeded at `d4274b3` (4m 19s). Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936/artifacts/15826684339)
+  (`3,991,449` bytes), `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
+- **Checkpoint 2 (build 34, implementation):** typed road attributes/restrictions, advisory limit,
+  surface/access/toll/layer/lanes/bridge/tunnel/dimensions, canonical road-sign model, give-way
+  support, guided upcoming limits, critical-restriction HUD, verified CZ/SK/AT/DE/PL/HU official
+  fee catalog, route toll hint, settings and diagnostics. No new network engine, no fabricated
+  signs, no prices.
+- **Tests:** `V66SearchRecoveryTests`, `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`,
+  `V66CategorySearchUITests`. No local Xcode; manual `Full Verification` required.
+- **Provider limits:** Waze, Google Places, live Czech NDIC/ŘSD and mobile enforcement remain
+  unavailable. Valhalla lane guidance remains unverified/disabled.
+- **Physical iPhone 14:** build 33 installation and the V6.6 checklist pending.
+
 ## V6.5 (`1.7.0` builds `29`/`31`/`32`) - Navigation Engine 2.0, Radar Intelligence 2.0 & Road Alerts
 
 - Branch `feature/v6-5-navigation-radar-waze-intelligence` from `0072e1b`. Tracking:

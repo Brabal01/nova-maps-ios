@@ -168,12 +168,34 @@ struct NavigationDiagnosticsView: View {
                 LabeledContent("Road graph nodes", value: objects.nodes.formatted())
                 LabeledContent("Loaded traffic signals", value: objects.signals.formatted())
                 LabeledContent("Loaded stop signs", value: objects.stops.formatted())
+                LabeledContent("Loaded give-way signs", value: objects.giveWay.formatted())
                 LabeledContent("Loaded railway crossings", value: objects.crossings.formatted())
                 LabeledContent("Matched road objects", value: objects.matched.formatted())
-                LabeledContent("Matched signals / stops / crossings",
-                               value: "\(objects.matchedSignals) / \(objects.matchedStops) / \(objects.matchedCrossings)")
+                LabeledContent("Matched signals / stops / give-way / crossings",
+                               value: "\(objects.matchedSignals) / \(objects.matchedStops) / \(objects.matchedGiveWay) / \(objects.matchedCrossings)")
                 LabeledContent("Recently passed objects", value: objects.passed.formatted())
                 LabeledContent("Road object map annotations", value: log.renderDiagnostics.roadObjectAnnotationCount.formatted())
+                if let attributes = road.details?.attributes {
+                    LabeledContent("Current road class", value: attributes.roadClass ?? "—")
+                    LabeledContent("Surface", value: attributes.surface?.rawValue ?? "unknown")
+                    LabeledContent("Access", value: attributes.access.rawValue)
+                    LabeledContent("Toll attribute", value: attributes.toll.rawValue)
+                    LabeledContent("Advisory limit") {
+                        if let numeric = attributes.advisoryLimit?.numeric {
+                            Text(verbatim: "\(numeric.value) \(numeric.symbol)")
+                        } else {
+                            Text(verbatim: "—")
+                        }
+                    }
+                    LabeledContent("Layer / lanes",
+                                   value: "\(attributes.layer.map { String($0) } ?? "—") / \(attributes.lanes.map { String($0) } ?? "—")")
+                    LabeledContent("Verified restrictions", value: attributes.restrictions.count.formatted())
+                    if let restriction = attributes.mostImportantRestriction {
+                        LabeledContent("Primary restriction") {
+                            Text(verbatim: "\(restriction.title) (\(restriction.raw))")
+                        }
+                    }
+                }
             }
 
             Section("Enforcement and cameras") {
