@@ -439,6 +439,10 @@ struct LayersView: View {
                         }
                         Toggle("Terrain relief", isOn: $settings.terrain)
                             .padding(.horizontal, 14).frame(minHeight: 50)
+                        Divider().padding(.leading, 14)
+                        Toggle("Transit stops", isOn: $settings.transitLayer)
+                            .padding(.horizontal, 14).frame(minHeight: 50)
+                            .accessibilityIdentifier("transitLayerToggle")
                         if settings.style != .satellite {
                             Divider().padding(.leading, 14)
                             Toggle("Points of Interest", isOn: $settings.showPOIs)

@@ -20,6 +20,10 @@ struct ExplorerView: View {
     @State private var radar = RadarLayerStore()
     @State private var radarSelection: RadarEnforcementMarker?
     @State private var showRadarSettings = false
+    @State private var transit = TransitLayerStore()
+    @State private var transitService = TransitousService()
+    @State private var favoriteTransitStops = FavoriteTransitStopStore()
+    @State private var transitSelection: TransitStopSummary?
     @State private var searchCameraDecision: SearchCameraDecision?
     @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
@@ -103,6 +107,10 @@ struct ExplorerView: View {
             Text("Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.")
         }
         .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
+        .onChange(of: settings.transitLayer) { _, enabled in
+            transit.configure(enabled: enabled)
+            if !navigation.visible, let viewport = radarViewport() { transit.update(viewport) }
+        }
         .onChange(of: navigation.settings.road) { _, value in
             radar.configure(options: value, hasConsent: value.enabled)
             if !navigation.visible, let viewport = radarViewport() { radar.update(viewport) }
@@ -111,10 +119,16 @@ struct ExplorerView: View {
             guard !active, let viewport = radarViewport() else { return }
             radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.enabled)
             radar.update(viewport)
+            transit.configure(enabled: settings.transitLayer)
+            transit.update(viewport)
         }
         .task {
             radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.enabled)
-            if let viewport = radarViewport() { radar.update(viewport) }
+            transit.configure(enabled: settings.transitLayer)
+            if let viewport = radarViewport() {
+                radar.update(viewport)
+                transit.update(viewport)
+            }
             await radar.loadCacheBytes()
         }
         .onChange(of: settings.searchProvider) { _, _ in search.providerPreferenceChanged() }
@@ -160,13 +174,11 @@ struct ExplorerView: View {
 
     private var mapContentWithRadar: RouteMapContent {
         var content = routes.mapContent(settings: settings)
-        guard navigation.settings.road.radarMapEnabled else { return content }
-        let existing = Set(content.markers.compactMap { marker -> String? in
-            if case let .radar(radar) = marker.kind { return radar.id }
-            return nil
-        })
-        for marker in radar.visibleMarkers where !existing.contains(marker.id) {
-            content.markers.append(.init(point: marker.point, title: marker.title, kind: .radar(marker)))
+        if navigation.settings.road.radarMapEnabled {
+            content = RadarMapComposer.appending(radar.visibleMarkers, to: content)
+        }
+        if settings.transitLayer {
+            content = RadarMapComposer.appending(stops: transit.visibleStops, to: content)
         }
         return content
     }
@@ -212,6 +224,7 @@ struct ExplorerView: View {
                           },
                           onRoutePlaceTap: focusRoutePlace,
                           onRadarMarker: { radarSelection = $0 },
+                          onTransitStop: { transitSelection = $0 },
                           onManualMapMove: mapWillMoveManually, onViewportSettled: mapViewportSettled,
                           topOverlayInset: effectiveTopInset,
                           bottomOverlayInset: effectiveBottomInset,
@@ -245,6 +258,9 @@ struct ExplorerView: View {
                             statusBanners
                             if navigation.settings.road.radarMapEnabled {
                                 RadarLayerStatusPill(store: radar) { showRadarSettings = true }
+                            }
+                            if settings.transitLayer {
+                                TransitLayerStatusPill(store: transit)
                             }
                             if let availability = routes.trafficAvailability(settings: settings) {
                                 TrafficCoverageLabel(availability: availability)
@@ -445,6 +461,16 @@ struct ExplorerView: View {
                 RadarSettingsView(settings: navigation.settings, road: navigation.road,
                                   radar: radar, session: navigation, units: settings.units)
             }
+        }
+        .sheet(item: $transitSelection) { stop in
+            NavigationStack {
+                TransitStopDetailView(stop: stop, service: transitService, favorites: favoriteTransitStops,
+                                      onDirections: { selected in
+                                          transitSelection = nil
+                                          openRoutePlanner(destination: .coordinate(selected.point, title: selected.name))
+                                      })
+            }
+            .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showRecovery) {
             NavigationRecoveryView(
@@ -1329,7 +1355,10 @@ struct ExplorerView: View {
     }
 
     private func mapViewportSettled(_ region: MKCoordinateRegion, manual: Bool) {
-        if !navigation.visible, let viewport = radarViewport(region) { radar.update(viewport) }
+        if !navigation.visible, let viewport = radarViewport(region) {
+            radar.update(viewport)
+            transit.update(viewport)
+        }
         guard presentation.context == .search, !searchFocused, !routes.isOpen, search.canSearchArea else { return }
         if manual, let searchAnchor {
             offersAreaSearch = SearchViewport.changedMeaningfully(from: searchAnchor, to: region)

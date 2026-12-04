@@ -155,6 +155,8 @@ final class MapSettings {
     var style: MapStyle { didSet { defaults.set(style.rawValue, forKey: "map.style") } }
     /// Controls traffic display on surrounding roads outside the planned/active route.
     var traffic: Bool { didSet { defaults.set(traffic, forKey: "map.traffic") } }
+    /// Independent public-transport stop layer. Off by default; it never requests stops while hidden.
+    var transitLayer: Bool { didSet { defaults.set(transitLayer, forKey: "map.transit.layer") } }
     /// Controls integrated traffic visualization directly on the planned and active route (independent of `traffic`).
     var integrateTrafficIntoRoute: Bool { didSet { defaults.set(integrateTrafficIntoRoute, forKey: "map.traffic.routeIntegrated") } }
     var showTrafficIncidents: Bool { didSet { defaults.set(showTrafficIncidents, forKey: "map.traffic.incidents") } }
@@ -198,6 +200,7 @@ final class MapSettings {
         self.defaults = defaults
         style = defaults.string(forKey: "map.style").flatMap(MapStyle.init(rawValue:)) ?? .standard
         traffic = defaults.object(forKey: "map.traffic") as? Bool ?? false
+        transitLayer = defaults.object(forKey: "map.transit.layer") as? Bool ?? false
         integrateTrafficIntoRoute = defaults.object(forKey: "map.traffic.routeIntegrated") as? Bool ?? true
         showTrafficIncidents = defaults.object(forKey: "map.traffic.incidents") as? Bool ?? true
         showTrafficDelays = defaults.object(forKey: "map.traffic.delays") as? Bool ?? true

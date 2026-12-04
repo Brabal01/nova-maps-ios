@@ -34,6 +34,7 @@ struct MapCanvas: UIViewRepresentable {
     var onRouteTap: (UUID) -> Void
     var onRoutePlaceTap: (UUID) -> Void
     var onRadarMarker: ((RadarEnforcementMarker) -> Void)? = nil
+    var onTransitStop: ((TransitStopSummary) -> Void)? = nil
     var onManualMapMove: () -> Void
     var onViewportSettled: ((MKCoordinateRegion, Bool) -> Void)?
     var navigationActive = false
@@ -497,6 +498,11 @@ struct MapCanvas: UIViewRepresentable {
                     mapView.showAnnotations(cluster.memberAnnotations, animated: !UIAccessibility.isReduceMotionEnabled)
                     return
                 }
+                if memberPlaces.isEmpty,
+                   cluster.memberAnnotations.contains(where: { ($0 as? RouteMarkerAnnotation)?.descriptor.kind.isTransitPlace == true }) {
+                    mapView.showAnnotations(cluster.memberAnnotations, animated: !UIAccessibility.isReduceMotionEnabled)
+                    return
+                }
                 let points = cluster.memberAnnotations.compactMap { GeoPoint(coordinate: $0.coordinate) }
                 switch SearchMapMarkerLayout.clusterTapAction(memberPoints: points, currentRegion: mapView.region) {
                 case let .zoom(targetRegion):
@@ -521,6 +527,9 @@ struct MapCanvas: UIViewRepresentable {
                 case let .radar(radar):
                     mapView.deselectAnnotation(marker, animated: false)
                     parent.onRadarMarker?(radar)
+                case let .transitPlace(stop):
+                    mapView.deselectAnnotation(marker, animated: false)
+                    parent.onTransitStop?(stop)
                 default:
                     break
                 }

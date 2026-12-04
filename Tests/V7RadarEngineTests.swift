@@ -65,6 +65,7 @@ final class V7RadarEngineTests: XCTestCase {
     }
 
     @MainActor
+    @MainActor
     func testRadarLayerShowsMarkersWithoutNavigationAndRequiresConsent() async throws {
         let provider = FakeRadarProvider(result: Self.fetchResult(point: try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.247))))
         let store = RadarLayerStore(provider: provider)
@@ -174,6 +175,24 @@ final class V7RadarEngineTests: XCTestCase {
         XCTAssertEqual(reading.relationID, 950)
         XCTAssertFalse(reading.isPartial)
         XCTAssertGreaterThan(reading.observedDistance, 50)
+    }
+
+    func testProductionMapComposerAddsRadarMarkersWithoutAroute() throws {
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.247))
+        let marker = RadarEnforcementMarker(
+            id: "node-33335745", kind: .fixedSpeed, role: .device, point: point,
+            limit: nil, directionDegrees: nil, directionRaw: nil, osmType: "node",
+            osmID: 33335745, relationID: nil, sourceUpdatedAt: Date(),
+            evidence: .mappedNode, sectionLength: nil
+        )
+        let content = RadarMapComposer.appending([marker], to: RouteMapContent())
+        XCTAssertTrue(content.paths.isEmpty)
+        XCTAssertEqual(content.markers.count, 1)
+        XCTAssertEqual(content.markers.first?.point, point)
+        guard case let .radar(composed)? = content.markers.first?.kind else {
+            return XCTFail("Expected radar marker")
+        }
+        XCTAssertEqual(composed.id, marker.id)
     }
 
     private static func roadGraph(nodes overrides: String, oneWay: Bool) throws -> RoadGraph {

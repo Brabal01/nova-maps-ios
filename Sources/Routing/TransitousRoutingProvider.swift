@@ -17,7 +17,7 @@ final class TransitousRoutingProvider: RoutingProvider {
         let arriveBy: Bool
     }
 
-    init(endpoint: URL = URL(string: "https://api.transitous.org/api/v1/plan")!, session: URLSession = .shared) {
+    init(endpoint: URL = URL(string: "https://api.transitous.org/api/v6/plan")!, session: URLSession = .shared) {
         self.endpoint = endpoint
         self.session = session
     }
@@ -40,7 +40,7 @@ final class TransitousRoutingProvider: RoutingProvider {
         let url = try Self.makeURL(endpoint: endpoint, leg: leg, targetDate: targetDate)
         var request = URLRequest(url: url)
         request.timeoutInterval = 14
-        request.setValue("NovaMaps-iOS/1.4 (transit)", forHTTPHeaderField: "User-Agent")
+        request.setValue("NovaMaps-iOS/3.0 (https://github.com/Brabal01/nova-maps-ios)", forHTTPHeaderField: "User-Agent")
 
         do {
             try Task.checkCancellation()

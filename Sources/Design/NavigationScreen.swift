@@ -329,14 +329,7 @@ struct NavigationScreen: View {
             }
         }
         if radar.isEnabled {
-            let existing = Set(content.markers.compactMap { marker -> String? in
-                if case let .radar(radar) = marker.kind { return radar.id }
-                if case let .enforcement(id, _, _, _) = marker.kind { return id }
-                return nil
-            })
-            for marker in radar.visibleMarkers where !existing.contains(marker.id) {
-                content.markers.append(.init(point: marker.point, title: marker.title, kind: .radar(marker)))
-            }
+            content = RadarMapComposer.appending(radar.visibleMarkers, to: content)
         }
         // V6.2 Milestone 10: Road objects (traffic signals, railway crossings, STOP signs) are shown
         // strictly during active driving navigation and Free Drive (never during route planning).
