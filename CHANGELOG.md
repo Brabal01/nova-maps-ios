@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0 build 38 - V6.8 Checkpoint 0: Maneuver Preview Recovery (in development, no artifact yet)
+
+- **Manual camera ownership:** a dedicated `maneuverPreviewManual` state keeps the selected maneuver, preview marker and instruction while the user pinch-zooms, pans or rotates. Gesture completion no longer restores automatic preview framing.
+- **Gesture correctness:** a pure multi-recognizer tracker begins ownership on the first gesture and releases it only when every simultaneous or cancelled recognizer has ended.
+- **Zoom retention:** the user's preview zoom factor is preserved across ordinary swipes, recentered on the new junction and clamped only when the junction would otherwise be unreadable. `Vycentrovat pokyn` restores automatic framing without leaving preview.
+- **Latest selection wins:** monotonic preview generations reject stale camera frames; a delayed frame from the gesture's starting generation cannot reclaim manual ownership. Nearby transitions use 0.26 s, far transitions and Reduce Motion reposition immediately.
+- **Latency:** `ManeuverPreviewIndex` caches the resolved upcoming sequence and a bounded camera-target window. Ordinary GPS/SwiftUI updates no longer rebuild the full maneuver list, and preview browsing issues no routing requests or route-overlay rebuilds.
+- **Verification:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests` and the `--ui-test-preview-68` debug fixture added. Not compiled or executed yet; Fast IPA and manual Full Verification remain mandatory.
+
 ## 1.9.0 build 37 - V6.7 Complete: Straight-Through, Signboards & Lane Voice
 
 - **Straight-through guidance:** contextual lane guidance is attached to a verified straight-through junction without creating a synthetic navigation maneuver. A nearer straight-through context outranks a farther canonical maneuver; native/provider lanes win on ties.

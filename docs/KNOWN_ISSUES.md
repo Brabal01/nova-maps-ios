@@ -1,5 +1,21 @@
 # Known issues & verified limitations
 
+## V6.8 (`2.0.0` builds `38`/`39` planned)
+
+- **Checkpoint 0 is implemented locally but not compiled.** No local Xcode or Swift toolchain is
+  available on the Windows host. Fast IPA compilation, targeted Full Verification and the physical
+  iPhone 14 checklist remain mandatory.
+- **Preview latency separation is instrumented, not measured on a device.** The local snapshot
+  index, target-cache hits/misses and rebuild time are exposed in the existing live diagnostics
+  overlay. MapKit base-map tile loading and uncached remote imagery remain outside application
+  control and are not claimed to be instant.
+- **Camera zoom retention is clamped.** Extremely close or extremely wide manual zoom is limited
+  when the junction and its approach/exit legs would become unreadable. This is intentional.
+- **Reduce Motion and physical gesture behavior are compile/test pending.** The transition policy
+  and multi-recognizer ownership are covered by deterministic tests; real-device pinch, pan,
+  rotation and combined-gesture behavior must be confirmed.
+- **V6.8 planner, active-navigation and premium-driving features are not implemented yet.**
+
 ## V6.7 (`1.9.0` builds `36`/`37`)
 
 - **Build 36 compiled and packaged only.** Build 37 remains the final candidate; automated XCTest,

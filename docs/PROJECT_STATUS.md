@@ -1,5 +1,19 @@
 # Project status
 
+## V6.8 (`2.0.0` builds `38`/`39` planned) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
+
+- Branch `feature/v6-8-smart-trip-planner-premium-driving` from V6.7 at `8496eae`. Tracking:
+  [V6.8](V6_8_SMART_TRIP_PLANNER_PREMIUM_DRIVING.md), Grill Me Round 1 closed.
+- **Checkpoint 0 (implemented locally, not compiled):** `.maneuverPreviewManual` ownership,
+  multi-recognizer gesture tracking, no automatic camera reset after gesture completion, preserved
+  preview zoom factor, `Vycentrovat pokyn`, monotonic preview generations, bounded snapshot/target
+  cache, nearby/far/Reduce Motion transition policy, live diagnostics counters, and overlay-identity
+  regression coverage.
+- **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`, and the
+  `--ui-test-preview-68` debug fixture. Not executed yet.
+- **Next:** Checkpoint 1 (canonical itinerary, all-waypoint reorder, locks, visit durations, time
+  windows, optimization comparison, saved trips, migration), then `2.0.0` build `38` Fast IPA.
+
 ## V6.7 (`1.9.0` builds `36`/`37`) - Advanced Lane Guidance
 
 - Branch `feature/v6-7-advanced-lane-guidance` from V6.6 at `08c14f3`. Tracking:

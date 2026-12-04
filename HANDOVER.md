@@ -1,5 +1,26 @@
 # Nova Maps — Cross-AI Handover
 
+## V6.8 (`2.0.0` build `38`/`39` planned) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
+
+- **Branch:** `feature/v6-8-smart-trip-planner-premium-driving`, branched from V6.7 at
+  `8496eae72362dad940e157da852413824bfe200d`. Tracking document:
+  [docs/V6_8_SMART_TRIP_PLANNER_PREMIUM_DRIVING.md](docs/V6_8_SMART_TRIP_PLANNER_PREMIUM_DRIVING.md).
+- **Grill Me Round 1:** closed. Twelve approved decisions are recorded in the tracking document.
+- **Checkpoint 0 (implemented locally, not compiled):** separate `.maneuverPreviewManual` camera
+  ownership, multi-recognizer gesture tracking, no automatic reframing after gesture end, preserved
+  preview zoom factor with junction-readable clamping, explicit `Vycentrovat pokyn`, latest-
+  generation stale-camera rejection, bounded `ManeuverPreviewIndex` snapshots and camera-target
+  cache, nearby/far/reduce-motion transition policy, and overlay-identity protection tests.
+- **Root causes confirmed by source inspection:** gesture end unconditionally restored
+  `.maneuverPreview`; `lastPreviewManeuverID` had been cleared by
+  `interruptForManualGesture()`, so the next frame re-applied automatic framing; and preview
+  geometry/presented maneuvers were recomputed several times per body evaluation.
+- **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests` and the
+  `--ui-test-preview-68` debug fixture. None executed yet (no local Xcode/Swift toolchain).
+- **Next step:** Checkpoint 1 (canonical itinerary, all-waypoint reorder, locks, visit durations,
+  time windows, optimization comparison, saved trips, migration), then bump to `2.0.0` build `38`
+  and request the first V6.8 Fast IPA. Do not treat compilation as runtime acceptance.
+
 ## V6.7 (`1.9.0` build `36` checkpoint / build `37` final) — Advanced Lane Guidance
 
 - **Branch:** `feature/v6-7-advanced-lane-guidance`, branched from V6.6 at

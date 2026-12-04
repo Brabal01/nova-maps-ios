@@ -1,0 +1,372 @@
+# V6.8 - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
+
+Status: **Grill Me open. Checkpoint 0 investigation complete. No implementation started.**
+
+## 1. Verified baseline
+
+- Repository: `https://github.com/Brabal01/nova-maps-ios`
+- Baseline branch: `feature/v6-7-advanced-lane-guidance`
+- Baseline commit: `8496eae72362dad940e157da852413824bfe200d`
+  (`docs(v6.7): record build 37 artifact digest and final handoff`)
+- Working tree at baseline: clean. Local and remote V6.7 HEAD matched before branching.
+- Development branch: `feature/v6-8-smart-trip-planner-premium-driving`, created from `8496eae`.
+- Application version: `1.9.0`, build `37` (`project.yml`: `MARKETING_VERSION 1.9.0`,
+  `CURRENT_PROJECT_VERSION 37`).
+- Target version: `2.0.0`. First planned build: `38`. Final planned build: `39`.
+- Distribution: SideStore / LiveContainer, arm64, minimum iOS 18, Apple MapKit basemap.
+- Latest V6.7 compiled commit: `5ce08f1`. Latest V6.7 Fast IPA:
+  [run 47323615169](https://github.com/Brabal01/nova-maps-ios/actions/runs/47323615169),
+  `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`.
+- No local Xcode on the Windows host. Compilation and XCTest execution must go through GitHub
+  Actions. Do not treat compilation as runtime acceptance.
+
+## 2. Physical-device feedback (highest priority)
+
+The owner reports two related defects in Maneuver Preview after release of build 37:
+
+1. **Manual camera control is lost.** After swiping to a future maneuver, pinch-zoom, pan and
+   rotation are reported as "buggy"; the map appears to fight the gesture and returns to the
+   automatically selected preview framing after release.
+2. **Preview transitions are sometimes slow.** The instruction and the map can take noticeably
+   long to reflect a new selection, especially when swiping quickly.
+
+Build 37 is otherwise reported as excellent and must be preserved.
+
+## 3. Confirmed source-level root causes (not yet runtime-verified)
+
+The following is confirmed by reading the exact production path at `8496eae`. Runtime verification
+on a device remains pending because no local Xcode/simulator is available.
+
+### RC-1 - Gesture end unconditionally returns the camera to automatic preview
+
+`Sources/Design/NavigationScreen.swift`:
+
+```swift
+private func gesture(_ active: Bool) {
+    guard camera != .routeOverview else { return }
+    recentre?.cancel()
+    if maneuverPreview.isPreviewing {
+        maneuverPreview.setInteracting(active)
+        camera = active ? .freeExploration : .maneuverPreview
+        return
+    }
+    ...
+}
+```
+
+On `UIGestureRecognizer` end, `MapCanvas.handleNavigationGesture` calls
+`onNavigationGesture(false)`. That sets `camera = .maneuverPreview` immediately. The next
+`NavigationCameraController.update(on:frame:)` sees `cameraState == .maneuverPreview` and
+`lastPreviewManeuverID == nil` (cleared by `interruptForManualGesture()`), so it re-applies
+`applyManeuverPreview(...)`. The user's manual zoom/pan/rotation is therefore overwritten.
+
+This explains both the "fight" during release and the return to the default preview scale.
+
+### RC-2 - Preview selection owns camera mode
+
+`ManeuverPreviewState` stores only the selected maneuver and interaction flag. Camera ownership is
+encoded separately in `NavigationScreen.camera` and in `NavigationCameraController.state`. There is
+no `maneuverPreviewManual` state, so selecting a maneuver and manually exploring the map cannot be
+represented independently.
+
+### RC-3 - Preview geometry is recomputed repeatedly during ordinary renders
+
+`NavigationScreen.upcomingManeuvers` rebuilds the complete upcoming maneuver list on every body
+evaluation, including `session.presentedManeuver` for every maneuver. `previewCameraTarget` then
+recomputes approach/exit geometry and bearing for the selected maneuver. `activePreviewStep` is
+evaluated by the top panel, the route marker builder and the instruction panel. The same work is
+therefore repeated several times per GPS/UI frame, and the full sequence is rebuilt even though the
+validated route has not changed.
+
+### RC-4 - Camera transitions use one fixed animation
+
+`NavigationCameraController.applyManeuverPreview` always uses a `0.36 s` `UIView.animate` camera
+change. There is no nearby/far distinction, no explicit transition duration budget and no
+generation identity on the preview request. Fast repeated swipes rely only on
+`lastPreviewManeuverID` and `.beginFromCurrentState`.
+
+These are hypotheses confirmed from code structure; threshold values and perceived latency must be
+validated on the physical iPhone 14.
+
+## 4. Existing architecture inventory
+
+### Camera
+
+- `MapCameraAuthority` (`browse`...`maneuverPreview`) and `MapCameraCoordinator` exist and rotate a
+  generation token on every authority change. `NavigationScreen` does not currently use this
+  coordinator for its preview camera; the navigation camera is a separate
+  `NavigationCameraController` owned by `MapCanvas.Coordinator`.
+- `MapCameraState`: `following`, `freeExploration`, `recentering`, `routeOverview`,
+  `maneuverPreview`.
+- `NavigationCameraFrame.cameraState` carries the mode into the controller.
+- `MapCanvas.handleNavigationGesture` already tracks a `Set<ObjectIdentifier>` of active recognizers
+  and only reports gesture completion when the last recognizer ends. This is correct and should be
+  preserved.
+- `ManeuverPreviewCameraTarget` carries maneuver identity, focus point, approach bearing and
+  framing points.
+
+### Maneuver preview
+
+- `ManeuverPreviewController` is a pure `Equatable, Sendable` value type with swipe stepping,
+  approach confirmation, auto-return policy and camera-target calculation.
+- `ManeuverPreviewAutoReturnPolicy` already implements adaptive, speed/complexity-based imminent
+  maneuver return, route invalidation, maneuver passage and 30 s driving inactivity.
+- `ManeuverSwipe` reports interaction begin/end and commits a step only when the swipe is valid.
+- `RouteOverlayManager` owns the preview marker; route overlays are not rebuilt by selection.
+
+### Itinerary and route planning
+
+- `RouteWaypoint` already has a stable `UUID`, optional `RouteReference`, coordinate, title, custom
+  name and parking flag.
+- `RouteDraft` currently stores `start`, `destination`, `[stops]`, `mode`, `preferences`,
+  `schedule`; `maxStops = 5`; `moveStop` only reorders intermediates. `swapEndpoints()` exists.
+- `RoutePlanningSession` owns draft, generation, calculation task, resolved waypoints, camera and
+  state. It already has `moveStop`, `addAlongRoute`, `swapEndpoints`, `setSchedule`,
+  `setPreferences` and `replaceDraft`.
+- `RoutePlanningEngine` calculates pairwise legs sequentially, requests alternatives only on the
+  longest/pivot leg, supports depart/arrive schedules and validates every leg through
+  `RouteValidator`.
+- `RouteLibrary` persists `RouteRecord` / `RouteItinerary` in a versioned, backed-up store
+  (schema v2), with legacy v1 migration, quarantine and write protection. `RouteItinerary` stores
+  waypoint references and custom names only.
+- `RoutePlannerPanel`, `RouteWaypointEditor` and `RouteFlow` form the existing map-first planner.
+  Intermediate stops already have long-press drag-and-drop and up/down accessibility actions.
+
+### Active navigation
+
+- `NavigationSession` already has `remainingTargets`, `addStop(before:)`, `skipWaypoint`,
+  `replanFromHere`, `continueFromWaypoint`, `chooseParking`, `restore`, `dismissRecovery`, corridor
+  search and recovery persistence.
+- `NavigationStopEditor` already provides along-route search, favorites, parking results and an
+  insertion index.
+- `NavigationRecovery` persists remaining waypoints, mode and preferences for restoration.
+- `NavigationSession.canModify` restricts editing while driving above ~1.2 m/s unless paused or
+  stopped at a waypoint.
+- Atomic replacement, stale-response protection and route generations already exist in the
+  navigation session.
+
+### Existing gaps relevant to V6.8
+
+- No all-waypoint reorder (origin/destination cannot move).
+- No visit duration, time window, locked position or notes in the itinerary model.
+- No optimizer, matrix client, optimization comparison or saved-trip metadata beyond name/dates.
+- No trip preview/summary.
+- No three presentation modes.
+- No parked-car record.
+- No motorway assistant surface.
+- Opening hours exist only as display parsing for place details (`ParsedOpeningHours`), not as a
+  schedule constraint engine.
+
+## 5. Provider capability probes (executed 2026-12-04)
+
+The configured public Valhalla deployment is `https://valhalla1.openstreetmap.de/route`. Live
+authorized probes were executed from this host.
+
+| Capability | Result | Evidence |
+| --- | --- | --- |
+| Valhalla `/route` | Available | Existing production path, V6.7 |
+| Valhalla `/sources_to_targets` | **Available** | HTTP 200, 8x8 matrix returned |
+| Directed asymmetry | **Observed** | 0->1 = 500 s, 1->0 = 250 s for the same pair |
+| Valhalla `/optimized_route` | **Available** | HTTP 200, trip with 3 locations |
+| Valhalla `date_time` | Accepted | HTTP 200, `has_time_restrictions: false` |
+| Valhalla time-dependent traffic | **Not provided** | Response has no traffic prediction; static estimate |
+| OSRM `/table` | Available | HTTP 200, asymmetric durations |
+| OSRM `/trip` | Responds, requires closer validation | HTTP 200; permutation fields need correct decoding before use |
+
+Confirmed limitations:
+
+- The public Valhalla deployment is a routing service, not a live-traffic predictor. Future
+  departure estimates are static unless a provider explicitly returns time-dependent data.
+- Matrix/optimized-route availability and limits are deployment-dependent; no universal limit is
+  claimed. Upstream Valhalla documents a default matrix limit (50 locations) but this specific
+  deployment's limit was not exhaustively probed.
+- Apple `MKDirections` has no public matrix/optimization endpoint. Using Valhalla/OSRM matrix data
+  alongside an Apple final route is a mixed-provider operation and must be explicit.
+
+## 6. Planned checkpoints
+
+1. **Checkpoint 0 - Maneuver Preview Recovery.** Camera ownership separation, manual zoom/pan/
+   rotate persistence, preview recenter, snapshot/index cache, bounded camera-target precompute,
+   latest-selection cancellation, transition strategy, regression tests.
+2. **Checkpoint 1 - Smart Trip Planner Foundation.** Canonical itinerary extension, all-waypoint
+   drag reorder, locks, visit durations, time windows, departure planning, optimization with
+   comparison, saved/favorite/duplicate/round trips, undo, migration, tests. Build 38 Fast IPA.
+3. **Checkpoint 2 - Active Navigation Experience.** Remaining-itinerary overview, map place
+   selection, next/best insertion, destination replacement, search along route, detours,
+   intermediate arrival, draft recovery.
+4. **Checkpoint 3 - Premium Driving.** Parking assistant 2.0, parked car, Free Drive 3.0, motorway
+   assistant, Smart Alternatives 2.0, trip preview/summary.
+5. **Checkpoint 4 - Nova Maps 2.0.** UI consistency, display modes, panel/camera polish,
+   performance, safety, regression verification, final documentation. Build 39 Fast IPA.
+
+## 7. Grill Me decisions
+
+Round 1 is approved. These decisions are closed and must not be re-opened without new evidence.
+
+1. **Preview zoom retention.** After a manual preview adjustment, swiping to another maneuver
+   preserves the user's zoom factor, recenters on the new junction, resets orientation to the
+   approach direction (respecting North Up / Heading Up / Course Up preference), and preserves the
+   existing 2D/3D pitch preference. Zoom is adjusted only when the junction would otherwise be
+   unreadable. Manual camera ownership survives GPS, SwiftUI, traffic, lane and signboard updates,
+   and gesture completion. It ends on a new maneuver selection, explicit preview recenter, return
+   to navigation, genuine safety auto-return, route replacement or invalid preview.
+2. **Preview actions.** Two distinct contextual actions: `Vycentrovat pokyn` (center selected
+   maneuver, stay in preview) and `Zpět k navigaci` (return to live guidance). Both live in the
+   existing preview interface without increasing HUD height. The compass keeps its orientation
+   role. The floating location arrow explicitly means return to live navigation while previewing.
+3. **Itinerary size.** Ten positions: origin, up to eight intermediate stops, destination. Maximum
+   10x10 directed matrix. Exact Held-Karp-style search only for fixed endpoints and ordinary static
+   travel times. Time windows, opening hours, waiting times, unlocked endpoints and time-dependent
+   costs require a constraint-aware or bounded search. Exact and heuristic results are labelled
+   distinctly. Provider matrix limits are enforced and explained. The model must remain extensible.
+4. **Optimization with Apple/Automatic.** Explicit, optional, revocable consent to use a Valhalla
+   matrix for a candidate order. Only permitted waypoint coordinates are transmitted. Apple route
+   geometry, maneuver text, route identifiers and restricted Apple-derived content are never sent.
+   The final ordered route is calculated and validated with the selected routing provider. Matrix
+   savings are never presented as confirmed Apple route savings. Declining consent does not block
+   ordinary planning.
+5. **Time windows.** Soft preferences by default, with an explicit per-stop hard toggle. Support
+   arrive before, arrive after, arrive within an interval and preferred arrival. Soft conflicts
+   warn. Hard conflicts prevent applying an infeasible order and identify the stop, constraint,
+   estimated arrival and reason. Required stops are never silently dropped. Driving time, visit
+   duration and waiting time are included.
+6. **Opening hours.** Only already-authorized reliable hours for itinerary stops are used. No
+   enrichment request is launched for every stop during optimization. `Prefer places that are open
+   on arrival` is an optional soft preference. A per-stop hard requirement is allowed only when
+   reliable hours exist. Unknown is neither open nor closed and creates no implicit constraint. An
+   unverifiable hard requirement is explained and the itinerary is not marked feasible. Local time
+   zones, overnight hours, multiple daily intervals, planned visit duration and verified exceptions
+   are handled; unsupported holiday schedules remain unknown. Whole-visit validation is used when
+   required.
+7. **Arrive-by.** Computed from static estimated leg durations, planned visits, waiting time, hard
+   time windows and the final deadline. Clearly labelled as an estimate without verified future
+   congestion prediction. `date_time` acceptance and `has_time_restrictions` are not proof of
+   traffic prediction. Local time zones, cross-border trips, DST and ambiguous/nonexistent local
+   times are handled. No alarms or background actions without explicit request.
+8. **Display modes.** One presentation mode: Minimal, Standard (default), Advanced. The mode defines
+   a maximum information density; existing individual toggles remain authoritative within it and
+   are never silently re-enabled. Safety warnings stay accessible in every mode. All modes share
+   one navigation state and presentation architecture; there are not three screens or engines.
+9. **Planner surface.** Extend the existing `RoutePlannerPanel` and `RouteWaypointEditor`. One
+   authoritative ordered itinerary list with origin, intermediates and destination. Drag reorder
+   of every waypoint during planning, stable identities, numbered map markers, locks, visit
+   durations, time windows, additional stop actions, optimization preview, undo and expandable
+   details. Single-destination planning stays simple. No route recalculation during drag; one
+   recalculation after the accepted reorder. The previous valid route stays available until its
+   replacement succeeds.
+10. **Editing during navigation.** Compact quick actions (add as next stop, insert at best position,
+    replace destination) are allowed during active navigation with confirmation, preserving the
+    visible route, live guidance, completed stops and remaining required stops. Full drag reorder
+    and detailed scheduling require the existing stopped/paused state. `canModify` is not removed
+    globally; a separate quick-action capability is added. Nonessential interaction is minimized
+    during imminent critical maneuvers. The reliable physical location is the routing origin. On
+    failure or cancellation the active route and itinerary are preserved.
+11. **Search along route.** Preserve and improve authorized corridor search for Valhalla/OSRM.
+    Scopes: ahead along route, nearby, near next stop, near destination. Apple routes support
+    nearby, next stop, destination and permitted native detour calculations only. Apple route
+    geometry, sampled points and restricted metadata are never transmitted. Nearby search is never
+    labelled as verified along-route search. Actual additional driving-time estimates are used for a
+    bounded shortlist; accessibility and direction of travel are considered; opposite-carriageway
+    service areas are not assumed accessible.
+12. **History and sharing.** Trip history is opt-in and off by default, stored locally, with
+    individual and bulk deletion. A temporary end-of-trip summary may be shown without permanent
+    storage. No continuous precise location traces by default. Sharing includes public names,
+    addresses, order and planned schedule; private labels, notes, unnecessary precise locations and
+    restricted provider data are excluded by default. A sharing preview precedes the native share
+    sheet, optional private details require explicit inclusion, and no mandatory third-party upload
+    exists.
+
+## 8. Checkpoint 0 implementation notes
+
+Status: implemented locally; compile and runtime verification pending.
+
+Checkpoint 0 local commit: `40af102` (implementation and tests). Documentation checkpoint follows.
+
+### Camera ownership
+
+- Added `MapCameraState.maneuverPreviewManual`. The selected maneuver, preview marker and
+  instruction remain active while the camera belongs to the user.
+- `NavigationScreen.gesture(_:)` now enters `.maneuverPreviewManual` on the first map gesture and
+  deliberately leaves it unchanged when the last gesture ends. It no longer restores
+  `.maneuverPreview` on gesture completion.
+- `MapCanvas` now uses the pure `NavigationGestureOwnership` tracker. Manual ownership begins on the
+  first recognizer and ends only when every simultaneous pan/pinch/rotation recognizer has finished
+  or been cancelled.
+- `NavigationCameraController` early-returns for `.maneuverPreviewManual` before any camera write.
+  GPS, traffic, lane, signboard and ordinary SwiftUI updates cannot move the camera in that state.
+- A delayed automatic frame from the gesture's starting generation is rejected by
+  `manualPreviewGeneration`. A newer selection, pitch/orientation change or explicit recenter
+  increments the preview generation and is accepted.
+- Monotonic `maneuverPreviewGeneration` rejects stale preview requests. The latest selection wins.
+
+### Preview scale retention
+
+- `ManeuverPreviewScaleState` captures the user's zoom factor relative to the automatic preview
+  distance and applies it to subsequent junction targets. The factor is clamped to 0.40x-2.50x and
+  to a readable radius around the junction.
+- A new maneuver selection recenters on the junction, resets orientation to the approach direction
+  (respecting North Up), preserves the 2D/3D pitch preference and preserves the user's zoom factor.
+- `Vycentrovat pokyn` (`previewRecenter`) restores the automatic preview framing for the same
+  selected maneuver. It does not exit preview.
+- `Zpět k navigaci` (`backToNavigationButton`) and the floating location arrow return to live
+  guidance. The floating arrow's accessibility label changes to `Back to navigation` while
+  previewing.
+- The compass keeps its orientation role and does not act as a preview recenter. During automatic
+  preview it reapplies the requested orientation; during manual preview it leaves the camera alone.
+- The 2D/3D control reapplies the preview camera with the preserved zoom when previewing.
+
+### Transition strategy
+
+- `ManeuverPreviewTransition.resolve` uses a 0.26 s eased transition for nearby maneuvers and an
+  immediate reposition beyond 2,500 m. Reduce Motion always repositions immediately.
+- Transitions use `.beginFromCurrentState` and never queue stale animations.
+
+### Snapshot index and latency
+
+- Added `ManeuverPreviewIndex`: the resolved upcoming sequence is rebuilt only when the route,
+  active leg/current maneuver, coarse offset (when no current maneuver exists) or road topology
+  stamp changes. Ordinary GPS and SwiftUI body evaluations reuse it.
+- Camera targets are computed from existing route geometry and held in a bounded 12-entry cache.
+  The first four upcoming targets are precomputed; a swipe warms the selected maneuver and the next
+  entries.
+- The instruction card reads the selected snapshot by stable maneuver ID in O(1).
+- Diagnostics bars now expose index rebuilds, target-cache hits/misses and the last rebuild time in
+  the existing live diagnostics overlay.
+- No routing provider, network request or route-overlay rebuild is involved in preview browsing.
+  A regression test verifies that a preview-marker change preserves overlay identities.
+
+### Tests added
+
+- `Tests/V68ManeuverPreviewRecoveryTests.swift`: simultaneous and cancelled recognizers, manual
+  ownership across unrelated frames, stale generation rejection, newer-generation selection,
+  zoom-factor retention and clamping, walking bounds, transition policy, camera distance math,
+  ten forward selections plus backward exit, route/passage invalidation, index rebuild identity,
+  late lane/signboard enrichment, roundabout target framing, bounded target cache, overlay identity.
+- `UITests/V68ManeuverPreviewUITests.swift`: production-path simulation journey that swipes to a
+  future maneuver, pinches out, releases, asserts the span remains manual and stable, pans, asserts
+  the instruction is unchanged, recenters without exiting preview, then selects the next maneuver
+  and asserts an immediate update and return to automatic framing.
+- Added the `--ui-test-preview-68` debug simulation fixture with four resolved maneuvers.
+
+### Executed tests
+
+- None. No local Xcode or Swift toolchain is available on the Windows host.
+
+### Remaining verification
+
+- Compile through `Fast IPA Build`.
+- Run `NovaMapsTests/V68ManeuverPreviewRecoveryTests` and
+  `NovaMapsUITests/V68ManeuverPreviewUITests` through manual `Full Verification`.
+- Physical iPhone 14 journeys 1-15 from the acceptance checklist.
+
+### Next implementation step
+
+Checkpoint 1: canonical itinerary extension, all-waypoint reorder, locks, visit durations, time
+windows, departure planning, optimization with comparison, saved trips and migration. The first
+installable V6.8 Fast IPA remains build 38.
+
+## 9. Change log
+
+- 2026-12-04: Baseline verified, branch created, source investigation and live provider probes
+  recorded. Grill Me opened.
+- 2026-12-04: Grill Me Round 1 approved. Twelve decisions recorded. Checkpoint 0 started.
