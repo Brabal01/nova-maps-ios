@@ -233,6 +233,7 @@ struct FloatingLayersPanel: View {
     var showsTrafficControl = true
     var navigation: NavigationSettings?
     let onClose: () -> Void
+    @State private var showRadarConsent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -275,10 +276,21 @@ struct FloatingLayersPanel: View {
                 if settings.style == .standard {
                     layerToggleRow(title: "Muted map", icon: "circle.lefthalf.filled", tint: .indigo, isOn: $settings.mutedMap)
                 }
-                if let navigation, navigation.road.camerasEnabled {
+                if let navigation {
                     @Bindable var navigation = navigation
-                    layerToggleRow(title: "Show mapped camera markers", icon: "camera.fill", tint: .red,
-                                   isOn: $navigation.road.showCameraMarkers)
+                    layerToggleRow(title: "Radar layer", icon: "camera.fill", tint: .red,
+                                   isOn: Binding(get: { navigation.road.radarMapEnabled },
+                                                 set: { enabled in
+                                                     if enabled && !navigation.road.enabled {
+                                                         showRadarConsent = true
+                                                     } else {
+                                                         navigation.road.radarMapEnabled = enabled
+                                                     }
+                                                 }))
+                    if navigation.road.camerasEnabled {
+                        layerToggleRow(title: "Show mapped camera markers", icon: "camera.viewfinder", tint: .orange,
+                                       isOn: $navigation.road.showCameraMarkers)
+                    }
                 }
             }
         }
@@ -287,6 +299,15 @@ struct FloatingLayersPanel: View {
         .novaGlassSheet(topCornersOnly: false, radius: 26)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("floatingLayersPanel")
+        .alert("Radar map data", isPresented: $showRadarConsent) {
+            Button("Allow OpenStreetMap radar data") {
+                navigation?.road.enabled = true
+                navigation?.road.radarMapEnabled = true
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Nova Maps sends a small map area to the OpenStreetMap Overpass service. No route geometry, sampled route points or account data are sent.")
+        }
     }
 
     private func layerToggleRow(title: LocalizedStringKey, icon: String, tint: Color, isOn: Binding<Bool>) -> some View {

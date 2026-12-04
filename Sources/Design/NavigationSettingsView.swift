@@ -5,6 +5,7 @@ struct NavigationSettingsView: View {
     @Bindable var settings: NavigationSettings
     let appearance: MapSettings
     var road: NavigationRoadIntelligence? = nil
+    var radar: RadarLayerStore? = nil
     var voiceOnly = false
     @State private var voices: [NavigationVoice.VoiceChoice] = []
     @AppStorage(TripHistoryStore.enabledKey) private var tripHistoryEnabled = false
@@ -55,7 +56,7 @@ struct NavigationSettingsView: View {
             if !voiceOnly {
                 if let road {
                     NavigationLink("Road intelligence") {
-                        RoadIntelligenceSettingsView(settings: settings, road: road)
+                        RoadIntelligenceSettingsView(settings: settings, road: road, radar: radar)
                     }
                     .accessibilityIdentifier("roadIntelligenceSettings")
                 }

@@ -25,6 +25,7 @@ struct NavigationScreen: View {
     let session: NavigationSession
     let mapSettings: MapSettings
     let favorites: [SavedPin]
+    let radar: RadarLayerStore
     let offline: Bool
     let planWalk: (RouteWaypoint) -> Void
     let planDrive: () -> Void
@@ -64,6 +65,7 @@ struct NavigationScreen: View {
     @State private var mapFeatureTask: Task<Void, Never>?
     @State private var parkedCar = ParkedCarStore()
     @State private var tripHistory = TripHistoryStore()
+    @State private var radarSelection: RadarEnforcementMarker?
     #if DEBUG
     @State private var simulator = NavigationSimulation()
     #endif
@@ -81,6 +83,13 @@ struct NavigationScreen: View {
         return nil
     }
 
+    private func configureRadar() {
+        radar.configure(options: session.roadOptions, hasConsent: session.roadOptions.enabled)
+        guard let point = session.frame?.position,
+              let viewport = RadarViewport(center: point, radiusMeters: 1_800) else { return }
+        radar.update(viewport)
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let bottomInset = max(0, bottomBarHeight - geometry.safeAreaInsets.bottom)
@@ -92,7 +101,9 @@ struct NavigationScreen: View {
                           routeContent: drawingWithRoadMarker, routeCamera: fit,
                           awaitingRoutingFix: false, onRoutingFix: {}, onDrop: selectDroppedPin,
                           onFeature: selectMapFeature,
-                          onRouteTap: { _ in }, onRoutePlaceTap: { _ in }, onManualMapMove: {},
+                          onRouteTap: { _ in }, onRoutePlaceTap: { _ in },
+                          onRadarMarker: { radarSelection = $0 },
+                          onManualMapMove: {},
                           navigationActive: true, forceTraffic: session.guided,
                           navigationFrame: cameraFrame, onNavigationGesture: gesture,
                           onRecenterCompleted: {
@@ -260,7 +271,8 @@ struct NavigationScreen: View {
                 LayersView(settings: mapSettings, showsTrafficControl: !session.guided, navigation: session.settings)
             case .configuration:
                 NavigationStack {
-                    NavigationSettingsView(settings: session.settings, appearance: mapSettings, road: session.road)
+                    NavigationSettingsView(settings: session.settings, appearance: mapSettings,
+                                           road: session.road, radar: radar)
                         .toolbar { dismissToolbar }
                 }
             case .waypoints:
@@ -286,6 +298,18 @@ struct NavigationScreen: View {
                 ServiceAreaListView(session: session, units: mapSettings.units, locale: locale)
             }
         }
+        .sheet(item: $radarSelection) { marker in
+            NavigationStack {
+                RadarCameraDetailView(marker: marker)
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .task {
+            configureRadar()
+        }
+        .onChange(of: session.frame?.position) { _, _ in
+            configureRadar()
+        }
         #if DEBUG
         .task {
             if session.simulated { simulator.start(on: session) }
@@ -302,6 +326,16 @@ struct NavigationScreen: View {
                     title: marker.title,
                     kind: .enforcement(id: marker.id, kind: marker.kind, role: marker.role, passed: marker.passed)
                 ))
+            }
+        }
+        if radar.isEnabled {
+            let existing = Set(content.markers.compactMap { marker -> String? in
+                if case let .radar(radar) = marker.kind { return radar.id }
+                if case let .enforcement(id, _, _, _) = marker.kind { return id }
+                return nil
+            })
+            for marker in radar.visibleMarkers where !existing.contains(marker.id) {
+                content.markers.append(.init(point: marker.point, title: marker.title, kind: .radar(marker)))
             }
         }
         // V6.2 Milestone 10: Road objects (traffic signals, railway crossings, STOP signs) are shown

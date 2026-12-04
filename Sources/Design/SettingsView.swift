@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Bindable var routes: RouteLibrary
     let navigation: NavigationSettings
     let road: NavigationRoadIntelligence
+    let radar: RadarLayerStore
     let session: NavigationSession
     let log: NavigationEventLog
     let search: SearchEngine
@@ -66,7 +67,7 @@ struct SettingsView: View {
 
                     sectionGroup("Routes and navigation") {
                         NavigationLink {
-                            NavigationSettingsView(settings: navigation, appearance: settings, road: road)
+                            NavigationSettingsView(settings: navigation, appearance: settings, road: road, radar: radar)
                         } label: {
                             dashboardRow("Navigation settings", icon: "location.north.circle.fill", tint: .blue,
                                          value: Text(navigation.value.startsIn3D ? "3D" : "2D"))
@@ -80,7 +81,7 @@ struct SettingsView: View {
                         }
                         Divider().padding(.leading, 56)
                         NavigationLink {
-                            RoadIntelligenceSettingsView(settings: navigation, road: road)
+                            RoadIntelligenceSettingsView(settings: navigation, road: road, radar: radar)
                         } label: {
                             dashboardRow("Road intelligence", icon: "road.lanes", tint: .cyan,
                                          value: Text(LocalizedStringKey(navigation.road.enabled ? "On" : "Off")))
@@ -387,6 +388,7 @@ struct LayersView: View {
     var showsTrafficControl = true
     var embedded = false
     var navigation: NavigationSettings?
+    @State private var showRadarConsent = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -447,11 +449,33 @@ struct LayersView: View {
                             Toggle("Muted map", isOn: $settings.mutedMap)
                                 .padding(.horizontal, 14).frame(minHeight: 50)
                         }
-                        if let navigation, navigation.road.camerasEnabled {
+                        if let navigation {
                             @Bindable var navigation = navigation
                             Divider().padding(.leading, 14)
-                            Toggle("Show mapped camera markers", isOn: $navigation.road.showCameraMarkers)
-                                .padding(.horizontal, 14).frame(minHeight: 50)
+                            Toggle("Radar layer", isOn: Binding(
+                                get: { navigation.road.radarMapEnabled },
+                                set: { enabled in
+                                    if enabled && !navigation.road.enabled {
+                                        showRadarConsent = true
+                                    } else {
+                                        navigation.road.radarMapEnabled = enabled
+                                    }
+                                }
+                            ))
+                            .padding(.horizontal, 14).frame(minHeight: 50)
+                            .accessibilityIdentifier("radarLayerToggle")
+                            if navigation.road.radarMapEnabled && !navigation.road.enabled {
+                                Text("OpenStreetMap radar data consent is required. Open Radar settings to allow it.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.bottom, 8)
+                            }
+                            if navigation.road.camerasEnabled {
+                                Divider().padding(.leading, 14)
+                                Toggle("Show mapped camera markers", isOn: $navigation.road.showCameraMarkers)
+                                    .padding(.horizontal, 14).frame(minHeight: 50)
+                            }
                         }
                     }
                     .font(.subheadline.weight(.semibold))
@@ -465,6 +489,15 @@ struct LayersView: View {
             .padding(NovaLayout.gutter)
         }
         .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .alert("Radar map data", isPresented: $showRadarConsent) {
+            Button("Allow OpenStreetMap radar data") {
+                navigation?.road.enabled = true
+                navigation?.road.radarMapEnabled = true
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Nova Maps sends a small map area to the OpenStreetMap Overpass service. No route geometry, sampled route points or account data are sent.")
+        }
     }
 }
 

@@ -11,7 +11,7 @@ enum RoadDataError: Error, Equatable {
 }
 
 struct OverpassClient: Sendable {
-    static let queryVersion = 2
+    static let queryVersion = 3
     static let maxBytes = 4 * 1_024 * 1_024
     static let endpoint = URL(string: "https://overpass-api.de/api/interpreter")!
 
@@ -37,7 +37,7 @@ struct OverpassClient: Sendable {
 
     static func query(_ tile: RoadTile) -> String {
         let base = """
-        [out:json][timeout:12][maxsize:33554432];
+        [out:json][timeout:20][maxsize:33554432];
         way[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|track|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"](\(tile.bounds.overpass))->.roads;
         .roads out body geom;
         rel(bw.roads)[type=restriction]; out body;
@@ -51,10 +51,18 @@ struct OverpassClient: Sendable {
         guard tile.includesEnforcement else { return base }
         return base + """
 
-        (rel(bn.roadNodes)[type=enforcement][enforcement~"^(maxspeed|average_speed|traffic_signals)$"];
-         rel(bw.roads)[type=enforcement][enforcement=average_speed];)->.enforcement;
+        node[highway=speed_camera](\(tile.bounds.overpass))->.speedCameras;
+        .speedCameras out body;
+        (
+          rel(bn.roadNodes)[type=enforcement][enforcement~"^(maxspeed|average_speed|traffic_signals|red_light_camera)$"];
+          rel(bn.speedCameras)[type=enforcement][enforcement~"^(maxspeed|average_speed|traffic_signals|red_light_camera)$"];
+          rel(bw.roads)[type=enforcement][enforcement=average_speed];
+        )->.enforcement;
         .enforcement out body;
         node(r.enforcement:"device"); out body;
+        node(r.enforcement:"from"); out body;
+        node(r.enforcement:"to"); out body;
+        way(r.enforcement:"section"); out geom;
         """
     }
 
@@ -63,16 +71,16 @@ struct OverpassClient: Sendable {
     }
 
     func fetch(query: String) async throws -> (Data, HTTPURLResponse) {
-        guard var form = URLComponents(url: Self.endpoint, resolvingAgainstBaseURL: false) else {
+        guard let encoded = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
             throw RoadDataError.invalidData
         }
-        form.queryItems = [URLQueryItem(name: "data", value: query)]
-        guard let encoded = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B"),
-              encoded.utf8.count < 2_048 else { throw RoadDataError.oversized }
-        form.percentEncodedQuery = encoded
-        guard let url = form.url else { throw RoadDataError.invalidData }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.setValue("NovaMaps/1.3 road data (+https://github.com/Brabal01/nova-maps-ios)", forHTTPHeaderField: "User-Agent")
+        var request = URLRequest(url: Self.endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("NovaMaps/3.0 road data (+https://github.com/Brabal01/nova-maps-ios)",
+                         forHTTPHeaderField: "User-Agent")
+        request.httpBody = Data("data=\(encoded)".utf8)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
         guard let http = response as? HTTPURLResponse else { throw RoadDataError.invalidData }
         guard http.statusCode == 200 else { return (Data(), http) }

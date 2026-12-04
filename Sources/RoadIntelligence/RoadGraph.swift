@@ -192,19 +192,19 @@ struct RoadGraph: Sendable {
         for item in result.elements {
             switch item.type {
             case "node": nodes[item.id] = item
-            case "relation": relations.append(item)
+            case "relation":
+                if !relations.contains(where: { $0.id == item.id }) { relations.append(item) }
             case "way":
-                guard let tags = item.tags, tags["highway"] != nil,
+                guard ways[item.id] == nil,
+                      let tags = item.tags, tags["highway"] != nil,
                       let ids = item.nodes, let geometry = item.geometry,
-                      ids.count == geometry.count, ids.count >= 2, ways[item.id] == nil else {
-                    throw RoadDataError.invalidData
-                }
+                      ids.count == geometry.count, ids.count >= 2 else { continue }
                 vertexCount += ids.count
                 guard vertexCount <= 90_000 else { throw RoadDataError.invalidData }
                 let points = geometry.compactMap { position in
                     position.flatMap { GeoPoint(latitude: $0.lat, longitude: $0.lon) }
                 }
-                guard points.count == ids.count else { throw RoadDataError.invalidData }
+                guard points.count == ids.count else { continue }
                 ways[item.id] = RoadWay(id: item.id, nodes: ids, positions: points, tags: tags)
                 for offset in 0..<(ids.count - 1) {
                     let a = points[offset], b = points[offset + 1]

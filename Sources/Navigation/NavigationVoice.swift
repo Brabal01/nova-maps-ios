@@ -17,6 +17,14 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         let name: String
     }
 
+    enum RoadAlertAcceptance: String, Equatable, Sendable {
+        case toneStarted
+        case speechStarted
+        case busy
+        case unavailable
+        case disabled
+    }
+
     private struct QueuedSpeech {
         let text: String
         let settings: NavigationSettings.Values
@@ -132,8 +140,12 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
         incoming > current
     }
 
-    func roadAlert(_ message: String, settings: NavigationSettings.Values, tone: Bool, spoken: Bool) {
-        guard current == nil, player == nil, settings.voice != .muted, !interrupted else { return }
+    /// Road warnings are accepted only when an audible output actually starts. A busy synthesizer
+    /// or player is not delivery; the navigation session keeps the event pending and retries.
+    @discardableResult
+    func roadAlert(_ message: String, settings: NavigationSettings.Values, tone: Bool, spoken: Bool) -> RoadAlertAcceptance {
+        guard settings.voice != .muted, !interrupted else { return .disabled }
+        guard current == nil, player == nil else { return .busy }
         if tone, let url = Bundle.main.url(forResource: "RoadSpeedWarning", withExtension: "wav") {
             do {
                 let player = try AVAudioPlayer(contentsOf: url)
@@ -141,17 +153,23 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                 player.delegate = self
                 self.player = player
                 speechAfterTone = spoken ? (message, settings) : nil
-                if player.play() { return }
+                if player.play() { return .toneStarted }
                 stopTone()
                 releaseAudio()
             } catch {
                 releaseAudio()
             }
         }
-        if spoken { speakNow(message, settings: settings, replayable: false) }
+        if spoken {
+            return speakNow(message, settings: settings, replayable: false) ? .speechStarted : .unavailable
+        }
+        return .unavailable
     }
 
-    private func speakNow(_ text: String, settings: NavigationSettings.Values, replayable: Bool) {
+    var isBusy: Bool { current != nil || player != nil }
+
+    @discardableResult
+    private func speakNow(_ text: String, settings: NavigationSettings.Values, replayable: Bool) -> Bool {
         let utterance = AVSpeechUtterance(string: text)
         let preferred = settings.voiceIdentifier.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: settings.voiceIdentifier)
         if let preferred, preferred.language.hasPrefix(Self.languagePrefix(settings.language)) {
@@ -165,9 +183,11 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
             current = utterance
             currentReplayable = replayable
             synthesizer.speak(utterance)
+            return true
         } catch {
             releaseAudio()
             Diagnostics.map.notice("Navigation audio session unavailable")
+            return false
         }
     }
 

@@ -17,6 +17,9 @@ struct ExplorerView: View {
     @State private var presentation = ExplorerPresentation()
     @State private var selectionCoordinator = PlaceSelectionCoordinator()
     @State private var cameraCoordinator = MapCameraCoordinator()
+    @State private var radar = RadarLayerStore()
+    @State private var radarSelection: RadarEnforcementMarker?
+    @State private var showRadarSettings = false
     @State private var searchCameraDecision: SearchCameraDecision?
     @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
@@ -84,6 +87,7 @@ struct ExplorerView: View {
         Group {
             if navigation.visible {
                 NavigationScreen(session: navigation, mapSettings: settings, favorites: library.pins,
+                                 radar: radar,
                                  offline: connectivity.isOffline,
                                  planWalk: { openRoutePlanner(destination: $0, mode: .walking) },
                                  planDrive: { openRoutePlanner() })
@@ -99,6 +103,20 @@ struct ExplorerView: View {
             Text("Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.")
         }
         .onChange(of: settings.units, initial: true) { _, value in navigation.distanceUnits = value }
+        .onChange(of: navigation.road) { _, value in
+            radar.configure(options: value, hasConsent: value.enabled)
+            if !navigation.visible, let viewport = radarViewport() { radar.update(viewport) }
+        }
+        .onChange(of: navigation.visible) { _, active in
+            guard !active, let viewport = radarViewport() else { return }
+            radar.configure(options: navigation.road, hasConsent: navigation.road.enabled)
+            radar.update(viewport)
+        }
+        .task {
+            radar.configure(options: navigation.road, hasConsent: navigation.road.enabled)
+            if let viewport = radarViewport() { radar.update(viewport) }
+            await radar.loadCacheBytes()
+        }
         .onChange(of: settings.searchProvider) { _, _ in search.providerPreferenceChanged() }
         .onChange(of: routes.session.alternatives.map(\.id)) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
         .onChange(of: settings.integrateTrafficIntoRoute) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
@@ -140,6 +158,19 @@ struct ExplorerView: View {
                                      showsAppleFallback: routes.trafficState(settings: settings) == .appleCorridorFallback)
     }
 
+    private var mapContentWithRadar: RouteMapContent {
+        var content = routes.mapContent(settings: settings)
+        guard navigation.road.radarMapEnabled else { return content }
+        let existing = Set(content.markers.compactMap { marker -> String? in
+            if case let .radar(radar) = marker.kind { return radar.id }
+            return nil
+        })
+        for marker in radar.visibleMarkers where !existing.contains(marker.id) {
+            content.markers.append(.init(point: marker.point, title: marker.title, kind: .radar(marker)))
+        }
+        return content
+    }
+
     private var explorer: some View {
         GeometryReader { geometry in
             let safeBottom = geometry.safeAreaInsets.bottom
@@ -149,7 +180,7 @@ struct ExplorerView: View {
             ZStack(alignment: .bottom) {
                 MapCanvas(engine: map, settings: settings, locationEngine: location, showLocation: location.access == .allowed,
                           planningRoute: routes.isOpen, selectingRoutePoint: routes.isPickingOnMap,
-                          routeContent: routes.mapContent(settings: settings), routeCamera: routes.isOpen ? routes.session.camera : nil,
+                          routeContent: mapContentWithRadar, routeCamera: routes.isOpen ? routes.session.camera : nil,
                           searchCameraDecision: routes.isOpen ? nil : searchCameraDecision,
                           awaitingRoutingFix: routes.isOpen && routes.session.state == .waitingForLocation,
                           searchPlaces: searchPlaces, searchBatchID: search.batch?.id,
@@ -180,6 +211,7 @@ struct ExplorerView: View {
                               }
                           },
                           onRoutePlaceTap: focusRoutePlace,
+                          onRadarMarker: { radarSelection = $0 },
                           onManualMapMove: mapWillMoveManually, onViewportSettled: mapViewportSettled,
                           topOverlayInset: effectiveTopInset,
                           bottomOverlayInset: effectiveBottomInset,
@@ -211,6 +243,9 @@ struct ExplorerView: View {
                     HStack(alignment: .top, spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             statusBanners
+                            if navigation.road.radarMapEnabled {
+                                RadarLayerStatusPill(store: radar) { showRadarSettings = true }
+                            }
                             if let availability = routes.trafficAvailability(settings: settings) {
                                 TrafficCoverageLabel(availability: availability)
                             }
@@ -380,6 +415,7 @@ struct ExplorerView: View {
             case .settings:
                 SettingsView(settings: settings, library: library, routes: routes.session.library,
                              navigation: navigation.settings, road: navigation.road,
+                             radar: radar,
                              session: navigation, log: navigation.log,
                              search: search, onSimulation: prepareSimulation)
             case .layers:
@@ -396,6 +432,18 @@ struct ExplorerView: View {
                         navigateToSavedPin(pin)
                     }
                 )
+            }
+        }
+        .sheet(item: $radarSelection) { marker in
+            NavigationStack {
+                RadarCameraDetailView(marker: marker)
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showRadarSettings) {
+            NavigationStack {
+                RadarSettingsView(settings: navigation.settings, road: navigation.road,
+                                  radar: radar, session: navigation, units: settings.units)
             }
         }
         .sheet(isPresented: $showRecovery) {
@@ -1271,7 +1319,17 @@ struct ExplorerView: View {
         searchCameraDecision = nil
     }
 
+    private func radarViewport(_ region: MKCoordinateRegion? = nil) -> RadarViewport? {
+        let region = region ?? map.region
+        guard let center = GeoPoint(coordinate: region.center),
+              region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite,
+              region.span.latitudeDelta > 0, region.span.longitudeDelta > 0 else { return nil }
+        return RadarViewport(center: center, latitudeSpan: region.span.latitudeDelta,
+                             longitudeSpan: region.span.longitudeDelta)
+    }
+
     private func mapViewportSettled(_ region: MKCoordinateRegion, manual: Bool) {
+        if !navigation.visible, let viewport = radarViewport(region) { radar.update(viewport) }
         guard presentation.context == .search, !searchFocused, !routes.isOpen, search.canSearchArea else { return }
         if manual, let searchAnchor {
             offersAreaSearch = SearchViewport.changedMeaningfully(from: searchAnchor, to: region)

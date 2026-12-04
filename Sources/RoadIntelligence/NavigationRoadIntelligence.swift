@@ -89,9 +89,9 @@ final class NavigationRoadIntelligence {
 
     enum Alert {
         case overspeed
-        case camera(SpeedCameraEncounter.Kind)
-        case averageSpeedEntered
-        case averageSpeedCompleted
+        case camera(SpeedCameraEncounter)
+        case averageSpeedEntered(Int64)
+        case averageSpeedCompleted(Int64)
     }
 
     struct LaneDiagnostics: Equatable {
@@ -119,6 +119,10 @@ final class NavigationRoadIntelligence {
         var fixed = 0
         var redLight = 0
         var average = 0
+        var devices = 0
+        var standaloneDevices = 0
+        var relationDevices = 0
+        var visibleMarkers = 0
         var activeAverageID: Int64?
         var activeAveragePartial = false
         var activeAverageConfidence = 0.0
@@ -140,6 +144,10 @@ final class NavigationRoadIntelligence {
         result.policy = JurisdictionPolicy.decision(in: cameraCountry).rawValue
         if let enforcement {
             result.sections = enforcement.sections.count
+            result.devices = enforcement.devices.count
+            result.standaloneDevices = enforcement.standaloneDeviceCount
+            result.relationDevices = enforcement.relationDeviceCount
+            result.visibleMarkers = details?.enforcementMarkers.count ?? 0
             for section in enforcement.sections {
                 switch section.kind {
                 case .fixedSpeed: result.fixed += 1
@@ -174,7 +182,6 @@ final class NavigationRoadIntelligence {
     @ObservationIgnored private var enforcement: SpeedCameraProvider?
     @ObservationIgnored private var roadAlerts = RoadAlertStore()
     @ObservationIgnored private var averageSpeed = AverageSpeedZoneTracker()
-    @ObservationIgnored private var alertedCameras = [Int64: ContinuousClock.Instant]()
     @ObservationIgnored private var matcher = RoadNetworkMatcher()
     @ObservationIgnored private var alerts = RoadAlertCoordinator()
     @ObservationIgnored private var graph: RoadGraph?
@@ -212,7 +219,6 @@ final class NavigationRoadIntelligence {
         let country = country(at: fix.point)
         if cameraCountry != country {
             averageSpeed.clear()
-            alertedCameras.removeAll()
             if let graph { installEnforcement(graph, now: now) }
         }
         cameraCountry = country
@@ -457,6 +463,9 @@ final class NavigationRoadIntelligence {
     func prefetchTopology(for maneuvers: [NavigationManeuver], includesEnforcement: Bool = false,
                           now: Date = Date()) {
         guard !maneuvers.isEmpty else { return }
+        // Predictive prefetch is topology-only. Enforcement acquisition is applied only to the
+        // current independently observed fix, where consent and jurisdiction are authoritative.
+        _ = includesEnforcement
         var tiles: [RoadTile] = []
         var seen = Set<RoadTile>()
         for maneuver in maneuvers {
@@ -530,7 +539,6 @@ final class NavigationRoadIntelligence {
 
     func invalidateFix() {
         lastReliableFix = nil
-        cameraCountry = nil
         matcher = RoadNetworkMatcher()
         straightLaneCache.removeAll()
         invalidateDetails()
@@ -558,9 +566,9 @@ final class NavigationRoadIntelligence {
         enforcement = nil
         roadAlerts = RoadAlertStore()
         averageSpeed.clear()
-        alertedCameras.removeAll()
         recentRegion = nil
         tryAfter = .distantPast
+        cameraCountry = nil
         coverage = .idle
     }
 
@@ -586,7 +594,6 @@ final class NavigationRoadIntelligence {
         laneDiagnostics = LaneDiagnostics()
         laneDiagnostics.rejectionReason = "topologyUnavailableOrUnmatched"
         alerts.clear()
-        averageSpeed.clear()
     }
 
     private func country(at point: GeoPoint) -> String? {
@@ -596,7 +603,10 @@ final class NavigationRoadIntelligence {
         return code
     }
 
-    func resetZone() { invalidateFix() }
+    func resetZone() {
+        averageSpeed.clear()
+        invalidateFix()
+    }
 
     private func cameraEvents(graph: RoadGraph, match: RoadMatch, way: RoadWay, options: NavigationSettings.RoadValues,
                               permitted: Bool, speed: Double?)
@@ -621,39 +631,20 @@ final class NavigationRoadIntelligence {
         let active = activeZones.count == 1 ? activeZones.first : nil
         let reading = averageSpeed.update(section: active?.section, offset: active?.offset, time: instant)
         if let reading, reading.completed {
-            return (nil, reading, .averageSpeedCompleted)
+            return (nil, reading, .averageSpeedCompleted(reading.relationID))
         }
         if let reading, reading.entered {
-            return (nil, reading, .averageSpeedEntered)
+            return (nil, reading, .averageSpeedEntered(reading.relationID))
         }
 
-        // GPS-derived current-road approach. Apple route geometry is never involved: the section
-        // is selected only by the independently matched OSM way, direction and observed offset.
-        let approach = positioned.compactMap { entry -> SpeedCameraEncounter? in
-            let lead = options.cameraLeadDistance(speedMetersPerSecond: speed, kind: entry.section.kind)
-            let remaining = entry.section.kind == .averageSpeed
-                ? -entry.offset
-                : entry.section.markerOffset - entry.offset
-            guard remaining >= 6, remaining <= lead else { return nil }
-            if entry.section.kind == .averageSpeed, entry.offset >= 0 { return nil }
-            return SpeedCameraEncounter(
-                relationID: entry.section.id,
-                kind: entry.section.kind,
-                point: entry.section.kind == .averageSpeed ? entry.section.entryPoint : entry.section.marker,
-                distance: remaining,
-                limit: entry.section.limit
-            )
-        }.min { $0.distance < $1.distance }
-
-        let alert: Alert?
-        alertedCameras = alertedCameras.filter { $0.value.duration(to: instant) < .seconds(300) }
-        if let approach, alertedCameras[approach.relationID] == nil {
-            alertedCameras[approach.relationID] = instant
-            alert = .camera(approach.kind)
-        } else {
-            alert = nil
-        }
-        return (approach, reading, alert)
+        // Independent current-road and unambiguous forward-corridor approach. Apple route
+        // geometry is never involved: the provider uses only the matched OSM way, direction,
+        // observed offset, documented one-way/direction evidence and standalone camera nodes.
+        let approach = enforcement.approach(
+            for: match, speed: speed, graph: graph,
+            lead: { kind in options.cameraLeadDistance(speedMetersPerSecond: speed, kind: kind) }
+        ).flatMap { options.cameraEnabled($0.kind) ? $0 : nil }
+        return (approach, reading, approach.map { .camera($0) })
     }
 
     private func requestTile(_ tile: RoadTile, now: Date) {
@@ -682,7 +673,6 @@ final class NavigationRoadIntelligence {
                 self.objectDiagnostics.record(tileGraph)
                 self.recordObjects(phase: .roadUnmatched)
                 self.installEnforcement(tileGraph, now: Date())
-                self.averageSpeed.clear()
                 self.coverage = .available
                 self.request = nil
             } catch {

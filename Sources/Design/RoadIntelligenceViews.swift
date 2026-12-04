@@ -247,6 +247,7 @@ struct OSMAttribution: View {
 struct RoadIntelligenceSettingsView: View {
     @Bindable var settings: NavigationSettings
     let road: NavigationRoadIntelligence
+    var radar: RadarLayerStore? = nil
     @State private var bytes: Int?
 
     var body: some View {
@@ -270,40 +271,21 @@ struct RoadIntelligenceSettingsView: View {
                 }
                 Toggle("Show upcoming speed limits", isOn: $settings.road.upcomingLimit)
             }
-            Section("Enforcement cameras") {
-                Toggle("Fixed speed cameras", isOn: $settings.road.fixedCameras)
-                    .accessibilityIdentifier("roadFixedCameras")
-                Toggle("Red-light cameras", isOn: $settings.road.redLightCameras)
-                Toggle("Average speed zones", isOn: $settings.road.averageSpeedZones)
-                Toggle("Reported mobile enforcement", isOn: $settings.road.mobileCameras)
-                    .disabled(true)
-                    .accessibilityIdentifier("roadMobileCameras")
-                Text("No authorised live mobile-enforcement source is available in this build. The category is ready for a future provider and does not show invented reports.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                if settings.road.camerasEnabled {
-                    Toggle("Show camera alerts", isOn: $settings.road.cameraVisual)
-                    if settings.road.averageSpeedZones {
-                        Toggle("Show estimated average speed", isOn: $settings.road.showAverageSpeed)
+            Section("Radar and road alerts") {
+                if let radar {
+                    NavigationLink {
+                        RadarSettingsView(settings: settings, road: road, radar: radar)
+                    } label: {
+                        Label("Radar, camera warnings and average speed", systemImage: "camera.fill")
                     }
-                    Toggle("Play camera warning sound", isOn: $settings.road.cameraSound)
-                    Toggle("Speak camera warnings", isOn: $settings.road.cameraVoice)
-                    Picker("Warning distance", selection: $settings.road.cameraWarningMode) {
-                        ForEach(NavigationSettings.CameraWarningMode.allCases, id: \.self) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    if settings.road.cameraWarningMode == .adaptive {
-                        Picker("Warning lead", selection: $settings.road.cameraWarningPreference) {
-                            ForEach(NavigationSettings.CameraWarningPreference.allCases, id: \.self) { preference in
-                                Text(preference.title).tag(preference)
-                            }
-                        }
-                        Text("Adaptive uses about 10 seconds of travel, clamped to 150–600 m, then applies the selected lead. Average-section entry is warned slightly earlier. The final bound is 700 m.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        Stepper("Camera warning distance \(Int(settings.road.cameraDistance)) m",
-                                value: $settings.road.cameraDistance, in: 75...300, step: 25)
-                    }
+                    .accessibilityIdentifier("radarSettings")
+                    Text(verificationSummary(radar: radar))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Radar settings are available in the main map settings.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
                 Text(verbatim: cameraPolicy).font(.footnote).foregroundStyle(.secondary)
             }
@@ -378,6 +360,13 @@ struct RoadIntelligenceSettingsView: View {
             return String(localized: "Mapped camera alerts are permitted here. Coverage varies and mapped data does not certify active equipment.") + " (\(country))"
         }
         return String(localized: "Camera alerts are disabled for this location by the regional policy.") + " (\(country))"
+    }
+
+    private func verificationSummary(radar: RadarLayerStore) -> String {
+        guard radar.isEnabled else {
+            return String(localized: "Radar layer off. Enable it to display independently mapped cameras.")
+        }
+        return radar.statusTitle + " · " + String(localized: "\(radar.visibleMarkers.count) visible markers")
     }
 
     private var status: LocalizedStringKey {

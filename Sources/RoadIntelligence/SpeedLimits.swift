@@ -1,6 +1,6 @@
 import Foundation
 
-enum RoadSpeedLimit: Equatable, Sendable {
+enum RoadSpeedLimit: Codable, Equatable, Sendable {
     case kilometers(Int), miles(Int), unlimited, electronic, variable, walking, unsupported
 
     var numeric: (value: Int, symbol: String)? {

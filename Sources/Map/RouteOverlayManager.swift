@@ -10,6 +10,7 @@ struct RouteMapMarker: Equatable {
         case maneuverStreetLabel(name: String, roadRef: String?)
         case roadObject(RoadObject.Kind, passed: Bool)
         case enforcement(id: String, kind: SpeedCameraEncounter.Kind, role: SpeedEnforcementMarker.Role, passed: Bool)
+        case radar(RadarEnforcementMarker)
         case maneuverPreview(kind: NavigationManeuver.Kind, exitNumber: Int?)
         case parkedCar
     }
@@ -17,6 +18,13 @@ struct RouteMapMarker: Equatable {
     let point: GeoPoint
     let title: String
     let kind: Kind
+}
+
+extension RouteMapMarker.Kind {
+    var isRadar: Bool {
+        if case .radar = self { return true }
+        return false
+    }
 }
 
 struct RouteMapContent: Equatable {
@@ -571,6 +579,25 @@ final class RouteOverlayManager {
         return UIColor(red: r, green: g, blue: b, alpha: 1.0)
     }
 
+    func view(for cluster: MKClusterAnnotation, in map: MKMapView) -> MKAnnotationView? {
+        guard cluster.memberAnnotations.allSatisfy({ ($0 as? RouteMarkerAnnotation)?.descriptor.kind.isRadar == true }) else {
+            return nil
+        }
+        let reuse = "NovaRadarCluster"
+        let marker = map.dequeueReusableAnnotationView(withIdentifier: reuse) as? MKMarkerAnnotationView
+            ?? MKMarkerAnnotationView(annotation: cluster, reuseIdentifier: reuse)
+        marker.annotation = cluster
+        marker.markerTintColor = .systemOrange
+        marker.glyphImage = nil
+        marker.glyphText = "\(cluster.memberAnnotations.count)"
+        marker.clusteringIdentifier = nil
+        marker.displayPriority = .required
+        marker.titleVisibility = .hidden
+        marker.accessibilityLabel = String(localized: "\(cluster.memberAnnotations.count) mapped cameras")
+        marker.accessibilityIdentifier = "radarCluster"
+        return marker
+    }
+
     func view(for annotation: RouteMarkerAnnotation, in map: MKMapView) -> MKAnnotationView {
         if case let .routeBubble(_, duration, subtitle, isSelected) = annotation.descriptor.kind {
             let reuse = "NovaRouteBubble"
@@ -613,6 +640,7 @@ final class RouteOverlayManager {
         marker.titleVisibility = .adaptive
         marker.alpha = 1
         marker.markerTintColor = .systemBlue
+        marker.clusteringIdentifier = nil
         switch annotation.descriptor.kind {
         case .start:
             marker.glyphImage = UIImage(systemName: "location.fill")
@@ -650,6 +678,17 @@ final class RouteOverlayManager {
             marker.alpha = passed ? 0.52 : 1
             marker.displayPriority = .defaultHigh
             marker.titleVisibility = .adaptive
+        case let .radar(radar):
+            marker.markerTintColor = RadarMarkerStyle.tint(for: radar.kind)
+            marker.glyphImage = UIImage(systemName: RadarMarkerStyle.symbol(for: radar))
+            marker.clusteringIdentifier = "nova-radar"
+            marker.collisionMode = .circle
+            marker.displayPriority = .defaultHigh
+            marker.titleVisibility = .adaptive
+            marker.alpha = 1
+            marker.accessibilityLabel = radar.title
+            marker.accessibilityIdentifier = "radarMarker"
+            marker.accessibilityTraits = .button
         case .nearby:
             marker.markerTintColor = .systemTeal
             marker.glyphImage = UIImage(systemName: "mappin")
@@ -680,7 +719,7 @@ final class RouteOverlayManager {
             marker.glyphImage = UIImage(systemName: "car.fill")
             marker.displayPriority = .defaultHigh
             marker.titleVisibility = .adaptive
-        case .routeBubble, .maneuverStreetLabel, .roadObject, .enforcement:
+        case .routeBubble, .maneuverStreetLabel, .roadObject, .enforcement, .radar:
             break
         }
         marker.accessibilityLabel = annotation.title

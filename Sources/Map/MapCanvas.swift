@@ -33,6 +33,7 @@ struct MapCanvas: UIViewRepresentable {
     var onFeature: (MKMapFeatureAnnotation) -> Void
     var onRouteTap: (UUID) -> Void
     var onRoutePlaceTap: (UUID) -> Void
+    var onRadarMarker: ((RadarEnforcementMarker) -> Void)? = nil
     var onManualMapMove: () -> Void
     var onViewportSettled: ((MKCoordinateRegion, Bool) -> Void)?
     var navigationActive = false
@@ -491,6 +492,11 @@ struct MapCanvas: UIViewRepresentable {
             if let cluster = annotation as? MKClusterAnnotation {
                 mapView.deselectAnnotation(cluster, animated: false)
                 let memberPlaces = cluster.memberAnnotations.compactMap { ($0 as? SearchResultAnnotation)?.place }
+                if memberPlaces.isEmpty,
+                   cluster.memberAnnotations.contains(where: { ($0 as? RouteMarkerAnnotation)?.descriptor.kind.isRadar == true }) {
+                    mapView.showAnnotations(cluster.memberAnnotations, animated: !UIAccessibility.isReduceMotionEnabled)
+                    return
+                }
                 let points = cluster.memberAnnotations.compactMap { GeoPoint(coordinate: $0.coordinate) }
                 switch SearchMapMarkerLayout.clusterTapAction(memberPoints: points, currentRegion: mapView.region) {
                 case let .zoom(targetRegion):
@@ -512,6 +518,9 @@ struct MapCanvas: UIViewRepresentable {
                 case let .routeBubble(routeID, _, _, _):
                     mapView.deselectAnnotation(marker, animated: false)
                     parent.onRouteTap(routeID)
+                case let .radar(radar):
+                    mapView.deselectAnnotation(marker, animated: false)
+                    parent.onRadarMarker?(radar)
                 default:
                     break
                 }
@@ -545,6 +554,7 @@ struct MapCanvas: UIViewRepresentable {
                 return savedMarkers.view(for: saved, on: mapView)
             }
             if let cluster = annotation as? MKClusterAnnotation {
+                if let radarView = routeOverlays.view(for: cluster, in: mapView) { return radarView }
                 return searchMarkers.view(for: cluster, on: mapView)
             }
             if let marker = annotation as? RouteMarkerAnnotation { return routeOverlays.view(for: marker, in: mapView) }
