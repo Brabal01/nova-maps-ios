@@ -306,12 +306,19 @@ Completed locally:
   evidence semantics.
 - Version moved to `1.9.0` build `36`.
 
+Build 36 Fast IPA (verified compile/package):
+
+- [Run 47319967435](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435) succeeded at
+  `ff3fa9f` in 1m 58s. Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435/artifacts/15833935227),
+  `4,102,673` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
+
 Not yet executed:
 
 - `V67LaneGuidanceTests` and the full existing unit/UI suite.
 - Release Smoke.
-- Fast IPA build 36.
 - Any iPhone 14 journey.
 
-Next step: commit, push the build 36 checkpoint, wait for Fast IPA, then dispatch targeted Full
-Verification for `NovaMapsTests/V67LaneGuidanceTests` plus RoadReference and V6.6 suites.
+Next step: dispatch targeted Full Verification for `NovaMapsTests/V67LaneGuidanceTests` plus the
+V6.6 and routing suites, then continue Checkpoint 2 locally. Do not treat compilation as runtime
+acceptance.
