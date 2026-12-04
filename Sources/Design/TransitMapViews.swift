@@ -38,6 +38,46 @@ struct TransitLayerStatusPill: View {
 }
 
 @MainActor
+struct TransitFavoritesView: View {
+    let favorites: FavoriteTransitStopStore
+
+    var body: some View {
+        List {
+            if favorites.stops.isEmpty {
+                ContentUnavailableView("No favorite stops",
+                                       systemImage: "star",
+                                       description: Text("Open a transit stop and tap the star to save it here."))
+            } else {
+                ForEach(favorites.stops) { stop in
+                    HStack(spacing: 10) {
+                        Image(systemName: stop.primaryMode.symbol)
+                            .foregroundStyle(Color(uiColor: TransitMarkerStyle.tint(for: stop.primaryMode)))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(stop.name)
+                                .font(.subheadline.weight(.semibold))
+                            Text(stop.modeSummary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button {
+                            favorites.toggle(stop)
+                        } label: {
+                            Image(systemName: "star.fill")
+                                .foregroundStyle(NovaPalette.accent)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove favorite stop")
+                    }
+                }
+            }
+        }
+        .navigationTitle("Favorite transit stops")
+        .task { favorites.reload() }
+    }
+}
+
+@MainActor
 struct TransitStopDetailView: View {
     let stop: TransitStopSummary
     let service: TransitousService
@@ -88,10 +128,8 @@ struct TransitStopDetailView: View {
 
             if let board, !board.departures.isEmpty {
                 Section {
-                    TimelineView(.periodic(from: .now, by: 15)) { context in
-                        ForEach(board.departures) { departure in
-                            TransitDepartureRow(departure: departure, now: context.date)
-                        }
+                    ForEach(board.departures) { departure in
+                        TransitDepartureRow(departure: departure, now: Date())
                     }
                 } header: {
                     HStack {
@@ -156,7 +194,13 @@ struct TransitStopDetailView: View {
                 Button("Done") { dismiss() }
             }
         }
-        .task(id: stop.id) { await load() }
+        .task(id: stop.id) {
+            await load()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                await load()
+            }
+        }
         .refreshable { await load() }
         .accessibilityIdentifier("transitStopDetail")
     }

@@ -543,12 +543,18 @@ struct SpeedCameraProvider {
                 guard let latitude = node.lat, let longitude = node.lon else { return nil }
                 return GeoPoint(latitude: latitude, longitude: longitude)
             }
-            guard let nodePoint else { continue }
             let offset = sectionOffset(ofNode: device.ref, segments: segments, graph: graph,
                                        wayOffsets: wayOffsets)
-                ?? projectionOffset(of: nodePoint, segments: segments, graph: graph, wayOffsets: wayOffsets)
+                ?? nodePoint.flatMap {
+                    projectionOffset(of: $0, segments: segments, graph: graph, wayOffsets: wayOffsets)
+                }
+            let resolvedPoint = nodePoint ?? offset.flatMap {
+                sectionPoint(at: $0, segments: segments, wayOffsets: wayOffsets,
+                             graph: graph, fallback: entryPoint)
+            }
+            guard let resolvedPoint else { continue }
             if devicePoint == nil || (offset ?? -.infinity) > (deviceOffset ?? -.infinity) {
-                devicePoint = nodePoint
+                devicePoint = resolvedPoint
                 deviceOffset = offset
                 markerNodeID = device.ref
             }

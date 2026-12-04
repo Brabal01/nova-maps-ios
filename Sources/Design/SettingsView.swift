@@ -15,6 +15,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var preferredProvider: RoutingProviderKind = RoutingSettingsStore.preferredProvider()
     @State private var confirmingReset = false
+    @State private var transitFavorites = FavoriteTransitStopStore()
 
     private var versionText: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.0"
@@ -87,6 +88,14 @@ struct SettingsView: View {
                                          value: Text(LocalizedStringKey(navigation.road.enabled ? "On" : "Off")))
                         }
                         .accessibilityIdentifier("roadIntelligenceSettings")
+                        Divider().padding(.leading, 56)
+                        NavigationLink {
+                            TransitFavoritesView(favorites: transitFavorites)
+                        } label: {
+                            dashboardRow("Favorite transit stops", icon: "tram.fill", tint: .teal,
+                                         value: Text(verbatim: "\(transitFavorites.stops.count)"))
+                        }
+                        .accessibilityIdentifier("transitFavorites")
                         Divider().padding(.leading, 56)
                         NavigationLink {
                             Form {

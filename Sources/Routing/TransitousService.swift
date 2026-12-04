@@ -480,6 +480,11 @@ final class FavoriteTransitStopStore {
 
     func contains(_ id: String) -> Bool { stops.contains { $0.id == id } }
 
+    func reload() {
+        stops = defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode([TransitStopSummary].self, from: $0) } ?? []
+    }
+
     func toggle(_ stop: TransitStopSummary) {
         if let index = stops.firstIndex(where: { $0.id == stop.id }) {
             stops.remove(at: index)

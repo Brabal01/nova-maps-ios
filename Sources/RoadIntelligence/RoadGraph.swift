@@ -195,16 +195,21 @@ struct RoadGraph: Sendable {
             case "relation":
                 if !relations.contains(where: { $0.id == item.id }) { relations.append(item) }
             case "way":
-                guard ways[item.id] == nil,
-                      let tags = item.tags, tags["highway"] != nil,
-                      let ids = item.nodes, let geometry = item.geometry,
-                      ids.count == geometry.count, ids.count >= 2 else { continue }
+                guard ways[item.id] == nil else { continue }
+                // The enforcement query can return section ways that are not drivable roads.
+                // Non-road members are ignored; a drivable way with invalid geometry remains a
+                // hard data-integrity failure and must not be partially accepted.
+                guard let tags = item.tags, tags["highway"] != nil else { continue }
+                guard let ids = item.nodes, let geometry = item.geometry,
+                      ids.count == geometry.count, ids.count >= 2 else {
+                    throw RoadDataError.invalidData
+                }
                 vertexCount += ids.count
                 guard vertexCount <= 90_000 else { throw RoadDataError.invalidData }
                 let points = geometry.compactMap { position in
                     position.flatMap { GeoPoint(latitude: $0.lat, longitude: $0.lon) }
                 }
-                guard points.count == ids.count else { continue }
+                guard points.count == ids.count else { throw RoadDataError.invalidData }
                 ways[item.id] = RoadWay(id: item.id, nodes: ids, positions: points, tags: tags)
                 for offset in 0..<(ids.count - 1) {
                     let a = points[offset], b = points[offset + 1]
