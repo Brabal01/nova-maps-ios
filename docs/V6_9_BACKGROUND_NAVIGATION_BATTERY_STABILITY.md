@@ -2,10 +2,10 @@
 
 - **Branch:** `feature/v6-9-background-navigation-battery-stability`
 - **Branched from:** V6.8 `188b9c2269d5a68b63c8ebbad9f99b8bdea00e25` (verified local = remote, clean tree)
-- **Version:** `2.1.0` — build `43` (Checkpoint 1), build `44` (final)
+- **Version:** `2.1.0` — builds `43` and `44` (checkpoints), build `45` (release candidate)
 - **Distribution:** SideStore / LiveContainer, arm64, minimum iOS 18. Apple MapKit basemap.
-- **Status:** implementation in progress. Fast IPA artifacts remain
-  `UNVERIFIED - DEVICE TEST BUILD` until the established verification gates run.
+- **Status:** build 45 compiles and packages. Manual Full Verification failed at test compilation.
+  Physical iPhone 14 acceptance remains pending.
 
 ## 1. Verified baseline
 
@@ -224,25 +224,46 @@ Not verified yet: XCTest, UI tests, Release Smoke, Full Verification, physical d
   `NovaMaps-v2.1.0-SideStore.ipa`, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`. The IPA
   SHA-256 is inside the artifact manifest.
 
-## 9. Next implementation step
+## 9. Build 45 Full Verification result
 
-Finish build 44 documentation and physical-device checklist, push the final checkpoint, then run the
-manual Full Verification workflow with the exact inputs below.
+[Manual run 47411880567](https://github.com/Brabal01/nova-maps-ios/actions/runs/47411880567) completed with **failure** on Xcode 27.2 and the iPhone 14 simulator. The run `head_sha` and diagnostic artifact manifest `gitCommit` both equal `44ba880abdb6b6dd5711d0a9321435886c845e55`.
 
-## 10. Manual Full Verification inputs (build 44)
+| Gate | Result |
+| --- | --- |
+| arm64 SideStore Release, packaging and IPA validation | Passed |
+| Debug unit and UI | Blocked at test compilation. Zero test cases ran. |
+| SideStore Release Smoke | Blocked at compilation of the shared UI test target. Zero test cases ran. |
+| Result analysis | Zero recorded cases. Passed 0, failed 0, skipped 0, flaky 0. No executed-test evidence. |
+| Simulator screenshots | The exporter reported zero named screenshots. The screenshot artifact was absent. |
+| Distribution | `UNVERIFIED — DIAGNOSTIC BUILD`. The quality gate withheld the Verified IPA. |
+| Physical iPhone 14 | Pending separately for SideStore and LiveContainer. |
 
-`gh` is not installed locally, so dispatch from the GitHub UI. Current workflow behavior runs the
-targeted filter and Release Smoke together when both are selected; they are not mutually exclusive.
+Both test build logs identify `UITests/V66CategorySearchUITests.swift:27:68` in
+`V66CategorySearchUITests.testRestaurantsFromMainSearchPanelCommitAndRemainAfterDelayedCallback`.
+The compiler reports that `XCUIElement` has no member `count`. The identifier subscript selects
+one element. Use an `XCUIElementQuery` filtered by `searchResultRow` and keep the assertion that
+at least three matching buttons are present. Review the result before approving a further candidate
+and rerunning the complete suite.
+
+- [Diagnostic SideStore IPA 2.1.0 build 45](https://github.com/Brabal01/nova-maps-ios/actions/runs/47411880567/artifacts/15884222243)
+  - IPA SHA-256 `3c05dbcc37de61806dd47c8cf7c74df4789fd6197bd8675ea1a6412b879baa54`
+  - Artifact ZIP SHA-256 `75f6aab12e1180eb7e267e006a20fffc43bfb683c1e203f2e9e701239e3f4e45`
+- [Diagnostic logs, Debug result bundle and test report](https://github.com/Brabal01/nova-maps-ios/actions/runs/47411880567/artifacts/15885407334)
+  - Artifact ZIP SHA-256 `88cafd15488c2f517781b05e4da4544ab347d44d4159418dd0dc5bb79522671b`
+
+## 10. Manual Full Verification inputs
+
+Select the explicitly approved candidate on the V6.9 feature branch. Release Smoke also runs with
+a targeted filter when enabled.
 
 - Workflow: [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/workflows/full-verification.yml)
 - Branch: `feature/v6-9-background-navigation-battery-stability`
-- Commit: the final build 44 SHA recorded in HANDOVER after the push
+- Attempted candidate: `44ba880abdb6b6dd5711d0a9321435886c845e55`. Confirm approval for a repaired candidate before dispatch.
 - `run_unit_tests`: `true`
 - `run_ui_tests`: `true`
 - `run_release_smoke`: `true`
-- `test_filter`: empty for the complete suite. For a targeted first pass use
-  `NovaMapsTests/V69LifecycleRecoveryTests` and keep Release Smoke on.
-- `verify_full`: `false` unless the unsigned Full configuration is specifically needed
+- `test_filter`: empty for the complete suite
+- `verify_full`: `false`
 - `guidance_smoke_only`: `false`
 - `smoke_apple`: `false`
 - `smoke_osm`: `false`

@@ -32,8 +32,8 @@
   `5,107,627` bytes, ZIP digest
   `sha256:8ebb2b5a5a5f80159c1e5085f00c582bc0da53637d388d97d08c80e5241c153f`, version `2.1.0` build
   `45`, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
-- **Not verified:** XCTest, UI tests, Release Smoke and every physical iPhone 14 journey. Compilation
-  is not runtime acceptance.
+- **Full Verification:** [run 47411880567](https://github.com/Brabal01/nova-maps-ios/actions/runs/47411880567) failed at `44ba880abdb6b6dd5711d0a9321435886c845e55`. Debug and Release Smoke both stopped at `V66CategorySearchUITests.swift:27` before executing tests. The quality gate withheld the Verified IPA, and [the diagnostic IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47411880567/artifacts/15884222243) passed package validation. No screenshot artifact was generated. See the [verification record](docs/V6_9_BACKGROUND_NAVIGATION_BATTERY_STABILITY.md#9-build-45-full-verification-result).
+- **Next:** review this run, preserve the search-result count assertion while correcting its query, and approve a new exact SHA before a full rerun. Physical iPhone 14 acceptance remains pending.
 
 ## V6.8 (`2.0.0` build `42`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 

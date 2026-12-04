@@ -16,7 +16,8 @@
 - **Build 43:** Fast IPA [47361449170](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170) succeeded at `501bbe7`; artifact `5,039,073` bytes, ZIP SHA-256 `5d76fddfcc9c4e113d66e4ca7d5dbc79f4d394f5aa9b648df599b0c01c19f970`.
 - **Build 44 (intermediate):** [47363243398](https://github.com/Brabal01/nova-maps-ios/actions/runs/47363243398) succeeded at `79f80f7`; artifact `5,107,375` bytes, ZIP SHA-256 `df0a2b1d1eed2f0c07d60bce989a06d3fa3023c46febba9a17bd88da20019d4e`.
 - **Build 45 (final):** [47364402054](https://github.com/Brabal01/nova-maps-ios/actions/runs/47364402054) succeeded at `83a87ee`; [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47364402054/artifacts/15854899102), `5,107,627` bytes, ZIP SHA-256 `8ebb2b5a5a5f80159c1e5085f00c582bc0da53637d388d97d08c80e5241c153f`, expected IPA `NovaMaps-v2.1.0-SideStore.ipa`, `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The IPA SHA-256 is inside the artifact manifest.
-- **Not verified:** XCTest, UI tests, Release Smoke, Full Verification and every physical iPhone 14 check. Live Activities are deferred to V11. Google Places and Waze remain deferred.
+- **Manual verification:** [Full Verification 47411880567](https://github.com/Brabal01/nova-maps-ios/actions/runs/47411880567) failed at `44ba880`. The package passed validation. A UI test compilation error blocked Debug and Release Smoke before any test case ran. [Diagnostic IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47411880567/artifacts/15884222243).
+- **Open acceptance:** physical iPhone 14 checks for SideStore and LiveContainer. Live Activities are deferred to V11. Google Places and Waze remain deferred.
 
 ## 2.0.0 build 42 - V6.8 Checkpoints 2-4: Active Itinerary, Recovery, Parking & Premium Polish
 
