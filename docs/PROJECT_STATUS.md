@@ -1,6 +1,6 @@
 # Project status
 
-## V6.6 (`1.8.0` builds `33`/`34`) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
+## V6.6 (`1.8.0` builds `33`/`34`/`35`) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
 
 - Branch `feature/v6-6-search-valhalla-global-road-intelligence` from `c2bce97`. Tracking:
   [V6.6](V6_6_GLOBAL_ROAD_INTELLIGENCE_2_0.md), Grill Me decisions closed.
@@ -14,11 +14,17 @@
   succeeded at `d4274b3` (4m 19s). Artifact:
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936/artifacts/15826684339)
   (`3,991,449` bytes), `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
-- **Checkpoint 2 (build 34, implementation):** typed road attributes/restrictions, advisory limit,
+- **Checkpoint 2 (build 34, verified compile):** typed road attributes/restrictions, advisory limit,
   surface/access/toll/layer/lanes/bridge/tunnel/dimensions, canonical road-sign model, give-way
   support, guided upcoming limits, critical-restriction HUD, verified CZ/SK/AT/DE/PL/HU official
   fee catalog, route toll hint, settings and diagnostics. No new network engine, no fabricated
-  signs, no prices.
+  signs, no prices. Build 34 Fast IPA
+  [47309236734](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734) succeeded at
+  `7d31cb8`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734/artifacts/15828123494)
+  (`4,038,953` bytes), tests `NOT RUN`.
+- **Build 35 final (pending):** direction-specific STOP/give-way relevance at shared junctions plus
+  final documentation. This is the final V6.6 artifact.
 - **Tests:** `V66SearchRecoveryTests`, `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`,
   `V66CategorySearchUITests`. No local Xcode; manual `Full Verification` required.
 - **Provider limits:** Waze, Google Places, live Czech NDIC/ŘSD and mobile enforcement remain

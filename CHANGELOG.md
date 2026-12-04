@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.8.0 build 34 - V6.6 Checkpoint 2: Global Road Intelligence 2.0 (in progress)
+## 1.8.0 build 35 - V6.6 Final: Directional Road-Sign Relevance
+
+- **Final relevance fix:** STOP and give-way nodes carrying an explicit travel direction are accepted even at a shared junction; undirected shared-junction nodes remain suppressed. This preserves the conservative side-road protection while honoring direction-specific mapped signs.
+- **Final artifact:** build 35 is the V6.6 V6.6 SideStore IPA. Build 34 remains a verified checkpoint artifact.
+- **Verification:** Fast IPA compile/package only; targeted Full Verification and physical iPhone 14 acceptance remain mandatory.
+
+## 1.8.0 build 34 - V6.6 Checkpoint 2: Global Road Intelligence 2.0 (verified)
 
 - **Typed road attributes:** road class, surface, access, toll, advisory limit, layer, lanes, bridge/tunnel, destination and height/width/weight/length restrictions are parsed from the existing independent OSM tile. Conditional, implausible or ambiguous values are omitted instead of guessed.
 - **Canonical road signs:** typed restrictions and direction-verified mapped STOP, give-way and railway-crossing objects now form one presentation model. Give-way is fetched, matched, counted and rendered with a distinct marker.
@@ -8,7 +14,7 @@
 - **Presentation and settings:** critical height/weight/access restrictions and unpaved surfaces appear in the road context; a new toggle controls them; current-road attributes and give-way counts appear in diagnostics.
 - **Toll and vignette catalog:** verified official-source entries for Czechia, Slovakia, Austria, Germany, Poland and Hungary, with vehicle category, requirement type, official link and last-verification date. No prices, no reseller links and no country-level claim presented as a route requirement. A route toll hint names traversed countries with verified entries.
 - **Tests:** `V66RoadIntelligenceTests` covers attribute parsing, conditional omission, direction-aware access, imperial conversion, the canonical sign model and the fee catalog.
-- **Verification:** build 33 Fast IPA [47306541936](https://github.com/Brabal01/nova-maps-ios/actions/runs/47306541936) succeeded at `d4274b3`. Build 34 compile/package is pending; automated tests remain `NOT RUN` until manual Full Verification.
+- **Verification:** Fast IPA [47309236734](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734) **succeeded** at `7d31cb8` (4m 38s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734/artifacts/15828123494) is `4,038,953` bytes, `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
 
 ## 1.8.0 build 33 - V6.6 Checkpoint 1: Category Search & Valhalla Recovery
 

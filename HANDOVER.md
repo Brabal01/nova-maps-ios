@@ -1,6 +1,6 @@
 # Nova Maps — Cross-AI Handover
 
-## V6.6 (`1.8.0` build `33` verified, build `34` in progress) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
+## V6.6 (`1.8.0` builds `33`/`34`/`35` final) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
 
 - **Branch:** `feature/v6-6-search-valhalla-global-road-intelligence`, branched from V6.5 at
   `c2bce9731b8d3743dab9f10d25ae16d17368c096`. Tracking document:
@@ -23,17 +23,24 @@
 - **Valhalla findings:** live `exit_name_elements` were `Brno-západ`/`Brno-východ`; `street_names`
   began with `23`, `D46`, `D1` or `50`; sign elements expose only `text`/`consecutive_count`; no
   `lanes` were returned with `turn_lanes: true`. Valhalla lane guidance remains `false`.
-- **Checkpoint 2 (build 34, in progress):** typed `RoadAttributes` (surface, access, toll,
-  advisory limit, layer, lanes, bridge/tunnel, dimensions, destination, restrictions), canonical
-  `RoadSign`, give-way objects, direction-aware upcoming limits during guidance, critical
-  restriction presentation, verified CZ/SK/AT/DE/PL/HU official-source fee catalog, settings and
-  diagnostics. No new network engine and no fabricated signs.
+- **Checkpoint 2 (build 34, verified compile/package):** typed `RoadAttributes` (surface, access,
+  toll, advisory limit, layer, lanes, bridge/tunnel, dimensions, destination, restrictions),
+  canonical `RoadSign`, give-way objects, guided upcoming limits, critical restriction
+  presentation, verified CZ/SK/AT/DE/PL/HU official-source fee catalog, settings and diagnostics.
+  No new network engine and no fabricated signs. Build 34 Fast IPA
+  [47309236734](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734) **succeeded** at
+  `7d31cb8` (4m 38s). Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734/artifacts/15828123494),
+  `4,038,953` bytes, digest
+  `sha256:3630de1ec635f95735372fe0d31ab3c1d12dbc26cb0c6ca6fc361ae96f7fb4e7`, tests `NOT RUN`.
+- **Build 35 final (in progress):** includes the last direction-specific STOP/give-way relevance
+  fix at shared junctions and the final documentation. It is the final V6.6 artifact.
 - **Tests:** new `V66SearchRecoveryTests`, `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`
   and `V66CategorySearchUITests`; existing V6.5 suites are unchanged.
-- **Verification:** no local Xcode. Build 33 compiled/packaged through `Fast IPA Build`; the
-  targeted `Full Verification` filters and the iPhone 14 checklist remain manual.
-- **Next step:** finish Checkpoint 2, update documentation, commit, produce build 34 and record its
-  Fast IPA artifact.
+- **Verification:** no local Xcode. Builds 33 and 34 compiled/packaged through `Fast IPA Build`;
+  the targeted `Full Verification` filters and the iPhone 14 checklist remain manual.
+- **Next step:** finish build 35, record its artifact, then run the targeted Full Verification and
+  the physical iPhone 14 checklist.
 
 ## V6.5 (`1.7.0` build `32`) - Navigation Engine 2.0 & Radar Intelligence 2.0 (Final)
 

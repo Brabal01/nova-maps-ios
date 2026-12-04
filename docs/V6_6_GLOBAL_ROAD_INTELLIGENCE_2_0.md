@@ -165,8 +165,24 @@ Olomouc -> Brno.
 - Added `RoadFeeCatalog` with verified official-source entries for CZ, SK, AT, DE, PL and HU,
   no prices and no reseller links, plus a settings catalog view. A country-level entry is never
   presented as a route-specific requirement; a missing entry is unknown, not toll-free.
-- Added `V66RoadIntelligenceTests`. Build 34 compile/package is pending.
+- Added `V66RoadIntelligenceTests`. Build 34 was verified below.
 - **Next step:** run the final documentation update, commit, push checkpoint 2 and record build 34.
+
+### 2026-12-04 - Build 34 and final build 35
+
+- Build 34 Fast IPA [47309236734](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734)
+  **succeeded** at `7d31cb8` (4m 38s). Artifact:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47309236734/artifacts/15828123494),
+  `4,038,953` bytes, digest
+  `sha256:3630de1ec635f95735372fe0d31ab3c1d12dbc26cb0c6ca6fc361ae96f7fb4e7`, tests `NOT RUN`.
+- Final review added one relevance fix: a STOP or give-way node with an explicit direction is
+  accepted even at a shared junction, while undirected shared-junction nodes remain suppressed.
+  This is build 35, the final artifact.
+- Final documentation and the physical acceptance checklist are complete. Targeted Full
+  Verification and physical iPhone 14 testing remain pending.
+- **Next step:** push build 35, record its artifact, then dispatch the targeted Full Verification
+  runs and execute the iPhone 14 checklist.
+
 
 ## 10. Search entry-point comparison
 
@@ -368,7 +384,8 @@ Fast IPA compiles and packages only. Compilation is not runtime acceptance.
 - [x] Checkpoint 1 search and Valhalla implementation.
 - [x] Checkpoint 1 Fast IPA build 33 compiled/packaged.
 - [x] Checkpoint 2 road-intelligence implementation.
-- [ ] Checkpoint 2 Fast IPA build 34 compiled/packaged.
+- [x] Checkpoint 2 Fast IPA build 34 compiled/packaged.
+- [ ] Final Fast IPA build 35 compiled/packaged.
 - [ ] Targeted Full Verification executed.
 - [ ] Physical iPhone 14 checklist executed.
 - [ ] Final documentation links and artifact recorded.
