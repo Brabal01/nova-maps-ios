@@ -37,6 +37,26 @@ final class NavigationSettings {
         var background = true
     }
 
+    enum LaneAdvanceTiming: String, CaseIterable, Codable, Hashable, Sendable {
+        case early, normal, late
+
+        var multiplier: Double {
+            switch self {
+            case .early: 1.3
+            case .normal: 1.0
+            case .late: 0.8
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .early: String(localized: "Early")
+            case .normal: String(localized: "Normal")
+            case .late: String(localized: "Late")
+            }
+        }
+    }
+
     enum CameraWarningMode: String, CaseIterable, Codable, Hashable, Sendable {
         case adaptive, fixed
 
@@ -81,6 +101,10 @@ final class NavigationSettings {
         var showToll = true
         var showRestrictions = true
         var showLaneGuidance = true
+        var laneVoice = true
+        var laneAdvanceTiming: LaneAdvanceTiming = .normal
+        var showHighwaySignboards = true
+        var showMappedLaneLayout = true
         var showTrafficSignals = true
         var showStopSigns = true
         var showRailwayCrossings = true
@@ -104,7 +128,9 @@ final class NavigationSettings {
             case enabled, showLimit, warnOverspeed, tolerance, speakOverspeed, soundOverspeed
             case upcomingLimit, showRoadName, showStructures, showToll
             case showRestrictions
-            case showLaneGuidance, showTrafficSignals, showStopSigns, showRailwayCrossings
+            case showLaneGuidance, laneVoice, laneAdvanceTiming, showHighwaySignboards
+            case showMappedLaneLayout
+            case showTrafficSignals, showStopSigns, showRailwayCrossings
             case fixedCameras, redLightCameras, averageSpeedZones, mobileCameras, cameraVisual
             case showCameraMarkers, showAverageSpeed, cameraSound, cameraVoice
             case cameraWarningMode, cameraWarningPreference, cameraDistance
@@ -124,6 +150,10 @@ final class NavigationSettings {
             showToll = try c.decodeIfPresent(Bool.self, forKey: .showToll) ?? true
             showRestrictions = try c.decodeIfPresent(Bool.self, forKey: .showRestrictions) ?? true
             showLaneGuidance = try c.decodeIfPresent(Bool.self, forKey: .showLaneGuidance) ?? true
+            laneVoice = try c.decodeIfPresent(Bool.self, forKey: .laneVoice) ?? true
+            laneAdvanceTiming = try c.decodeIfPresent(LaneAdvanceTiming.self, forKey: .laneAdvanceTiming) ?? .normal
+            showHighwaySignboards = try c.decodeIfPresent(Bool.self, forKey: .showHighwaySignboards) ?? true
+            showMappedLaneLayout = try c.decodeIfPresent(Bool.self, forKey: .showMappedLaneLayout) ?? true
             showTrafficSignals = try c.decodeIfPresent(Bool.self, forKey: .showTrafficSignals) ?? true
             showStopSigns = try c.decodeIfPresent(Bool.self, forKey: .showStopSigns) ?? true
             showRailwayCrossings = try c.decodeIfPresent(Bool.self, forKey: .showRailwayCrossings) ?? true

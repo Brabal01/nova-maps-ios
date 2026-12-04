@@ -35,3 +35,15 @@ Planning adds no Overpass requests. Apple routes use their own structured and te
 3. **Exit Counting:** Prefers structured provider exit counts when present; `RoundaboutResolver.countExit(in:entryPoint:departurePoint:drivingSide:)` counts only usable drivable outgoing exits on OSM `RoadGraph` (ignoring incoming-only one-ways, service ways, and dual-carriageway entrance stubs within 12 m). If exit count cannot be reliably determined, displays the roundabout ring icon without fabricating a number.
 4. **Global LHD / RHD Vector Icon:** `RoundaboutIconView` renders the full ring, entry stem, bold directional travel arc (counter-clockwise for RHD, clockwise for LHD), dynamic exit arm & arrowhead aligned to `exitAngleDegrees`, and the **exit number directly inside the center of the ring**.
 5. **Unified Voice Synthesis:** `RoundaboutVoiceFormatter` produces canonical Czech (with proper accusative ordinal inflection: *první*, *druhý*, *třetí*, *čtvrtý*, *pátý*...) and English prompts directly from the same canonical `NavigationManeuver`.
+
+## V6.7 lane boundary
+
+The V6.7 lane resolver deliberately does not derive an approach lane from a roundabout exit ordinal.
+A verified ordinal alone is not proof that the first exit is the right lane or the third exit is the
+left lane. Independent OSM approach lanes are withheld until the exit association and directed
+connectivity are reliable; provider-native lanes attached to a roundabout step are preserved.
+
+Turbo roundabouts are recognised only from explicit reliable road data. V6.7 does not infer spiral
+internal trajectories, permitted internal lane changes or solid-marking crossings from geometry. When
+connectivity is unavailable, ordinary roundabout guidance and the verified exit ordinal remain, with
+no speculative lane recommendation. See [lane guidance](LANE_GUIDANCE.md).

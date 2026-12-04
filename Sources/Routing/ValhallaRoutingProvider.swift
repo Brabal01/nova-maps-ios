@@ -189,7 +189,8 @@ final class ValhallaRoutingProvider: RoutingProvider {
                     roadNumbers: branchReferences.map(\.display),
                     interchangeNames: (sign.exitNameElements ?? []).map(\.text),
                     exitNumbers: exitNumbers,
-                    roadReferences: branchReferences
+                    roadReferences: branchReferences,
+                    source: .valhalla
                 )
             }
             return RouteManeuver(

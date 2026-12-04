@@ -269,7 +269,8 @@ final class OSRMRoutingProvider: RoutingProvider {
         let roads = ref?.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } ?? []
         let exitNumber = exits?.isEmpty == false ? exits : nil
         guard exitNumber != nil || !toward.isEmpty || !roads.isEmpty else { return nil }
-        return RouteSignpost(exitNumber: exitNumber, branchNames: [], towardNames: toward, roadNumbers: roads)
+        return RouteSignpost(exitNumber: exitNumber, branchNames: [], towardNames: toward,
+                             roadNumbers: roads, source: .osrm)
     }
 }
 

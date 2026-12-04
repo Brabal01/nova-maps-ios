@@ -1,5 +1,31 @@
 # Known issues & verified limitations
 
+## V6.7 (`1.9.0` builds `36`/`37`)
+
+- **Build 36 compiled and packaged only.** Build 37 remains the final candidate; automated XCTest,
+  Release Smoke and physical iPhone 14 acceptance must run separately. Compilation is not runtime
+  acceptance.
+- **Native Valhalla lane availability is route/deployment-dependent.** The public `3.9.3` endpoint
+  returned `lanes` with top-level `turn_lanes: true`; a different deployment or an individual route
+  may return none. The UI handles absence honestly and never switches providers solely for lanes.
+- **The V6.6 “no Valhalla lanes” note is superseded.** The earlier probe used a request shape that
+  did not place `turn_lanes` at the top level. Native lanes are now verified for the tested
+  deployment.
+- **Independent OSM lanes require Road Intelligence consent.** The shared Overpass tile, cache-first
+  prefetch and graph connectivity are used; there are no per-junction or per-lane requests. OSM lane
+  coverage and tagging quality vary by region; missing or inconsistent arrays are withheld.
+- **Apple remains isolated.** Apple route geometry, step text and identifiers are never associated
+  with OSM lane topology. A current-road mapped layout can appear in Road Intelligence details only
+  and is not a route-specific recommendation.
+- **Roundabout and turbo limitations.** A verified exit ordinal alone never selects an approach
+  lane. Independent roundabout approach lanes are withheld until the exit association is verified.
+  Turbo internal trajectories, spiral lanes and solid-marking crossings are not inferred; no explicit
+  turbo tag/relation is implemented in V6.7.
+- **OSM connectivity relations are sparse.** V6.7 uses turn indications, access, counts and
+  destination arrays. It does not invent lane-to-lane connectivity.
+- **Lane voice, signboards and camera framing are compile-verified only.** Czech wording and
+  priorities require the physical checklist.
+
 ## V6.6 (`1.8.0` builds `33`/`34`/`35`)
 
 - **Builds 33, 34 and 35 compiled and packaged only.** Build 35 is the final V6.6 artifact.

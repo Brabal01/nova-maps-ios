@@ -407,6 +407,9 @@ struct LaneGuidance: Equatable, Sendable {
     var confidence: Double?
     var sourceKind: SourceKind = .unknown
     var maneuverID: UUID? = nil
+    /// Stable identity for a contextual straight-through junction that is not part of the
+    /// canonical maneuver sequence. Never used to advance route progress.
+    var contextID: String? = nil
     var approachWayID: Int64? = nil
     var departureWayID: Int64? = nil
     var approachRoadName: String? = nil
@@ -433,6 +436,10 @@ enum StructuredManeuverKind: String, Codable, Hashable, Sendable {
 }
 
 struct RouteSignpost: Equatable, Sendable {
+    enum Source: String, Equatable, Sendable {
+        case valhalla, osrm, openStreetMap, unknown
+    }
+
     let exitNumber: String?
     let branchNames: [String]
     let towardNames: [String]
@@ -444,6 +451,7 @@ struct RouteSignpost: Equatable, Sendable {
     var exitNumbers: [String] = []
     /// Typed references found in exit branch elements.
     var roadReferences: [RoadReference] = []
+    var source: Source = .unknown
 
     var primaryLabel: String? {
         if let toward = towardNames.first, !toward.isEmpty { return toward }
@@ -453,6 +461,17 @@ struct RouteSignpost: Equatable, Sendable {
 
     var primaryInterchangeName: String? {
         interchangeNames.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    var displayExitNumber: String? {
+        [exitNumber].compactMap { $0 }.first { !$0.isEmpty }
+            ?? exitNumbers.first { !$0.isEmpty }
+    }
+
+    var hasDisplayableContent: Bool {
+        displayExitNumber != nil || !towardNames.isEmpty || !branchNames.isEmpty ||
+            !roadNumbers.isEmpty || !roadReferences.isEmpty ||
+            primaryInterchangeName != nil
     }
 }
 

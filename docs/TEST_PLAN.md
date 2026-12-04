@@ -1,5 +1,20 @@
 # Test plan (V5)
 
+## V6.7 targeted verification
+
+- Run `NovaMapsTests/V67LaneGuidanceTests` first. It covers native Valhalla lane bitmasks, the
+  top-level `turn_lanes` request, OSRM string/absent `valid`, `none` as unknown, direction-aware OSM
+  arrays, count/access/destination validation, road-reference edge cases, independent graph
+  association, straight-through compatible lanes, HUD identity rejection and Czech lane voice.
+- Then run `V66ValhallaMetadataTests`, `V66RoadIntelligenceTests`, `RoutingArchitectureTests` and
+  the existing unit/UI suites.
+- In `Full Verification`, set `test_filter` and keep `run_release_smoke` enabled. The workflow now
+  runs the targeted Debug test and Release Smoke in the same dispatch; it still withholds the
+  Verified IPA because a test filter is not a complete verification run.
+- Physical iPhone 14: category search → place → Directions → Valhalla route → multi-lane approach →
+  signboard → preview → return → pass maneuver → recalculation. Confirm stale lanes disappear and
+  Czech lane speech is not repeated.
+
 ## V5.1
 
 Run RedesignJourneyTests with the existing UI suites. Inspect screenshots 40–45 for map styles, cycling, transit and structured driving guidance. Compare V5 and V5.1 at identical font size and orientation, verify 44 pt touch targets, VoiceOver focus, keyboard bounds, safe map attribution and background/foreground transitions.

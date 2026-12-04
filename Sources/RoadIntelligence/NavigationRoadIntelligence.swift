@@ -26,6 +26,10 @@ struct RoadDrivingInfo: Equatable {
     /// Maneuver-associated independent OSM guidance, only when the approach/departure association
     /// and directed graph connectivity were verified.
     var associatedLanes: LaneGuidance? = nil
+    /// Contextual straight-through guidance for a verified junction without a canonical maneuver.
+    /// This never advances route progress or creates a navigation maneuver.
+    var straightThroughLanes: LaneGuidance? = nil
+    var straightThroughDistance: Double? = nil
 
     /// Canonical signs derived only from typed restrictions and direction-verified mapped objects.
     var signs: [RoadSign] {
@@ -104,6 +108,8 @@ final class NavigationRoadIntelligence {
         var currentRoadLayout = false
         var nativeReturned = false
         var requested = false
+        var straightThroughContextID: String?
+        var straightThroughDistance: Double?
     }
 
     struct EnforcementDiagnostics: Equatable {
@@ -179,6 +185,7 @@ final class NavigationRoadIntelligence {
     @ObservationIgnored private var tryAfter = Date.distantPast
     @ObservationIgnored private var lastReliableFix: Date?
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var straightLaneCache: [String: LaneGuidance] = [:]
 
     init(provider: (any RoadIntelligenceProvider)? = nil) {
         self.provider = provider ?? OSMRoadDataProvider()
@@ -269,21 +276,45 @@ final class NavigationRoadIntelligence {
         let laneOutput: ManeuverLaneResolver.Output? = options.showLaneGuidance
             ? laneRequest.map { ManeuverLaneResolver.resolve(graph: graph, request: $0) }
             : nil
-        let associatedLanes = laneOutput?.guidance
+        var associatedLanes = laneOutput?.guidance
+        var straightThrough: (guidance: LaneGuidance, distance: Double)?
+        if options.showLaneGuidance, let laneRequest = laneRequest {
+            straightThrough = resolveStraightThroughLanes(graph: graph, match: match, way: way,
+                                                          request: laneRequest)
+            if let next = laneRequest.maneuvers.first(where: { $0.offset >= laneRequest.offset - 5 }),
+               let straight = straightThrough {
+                let canonicalDistance = next.offset - laneRequest.offset
+                if straight.distance < canonicalDistance {
+                    associatedLanes = nil
+                } else {
+                    straightThrough = nil
+                }
+            } else {
+                straightThrough = nil
+            }
+        }
         var laneInfo = LaneDiagnostics()
         laneInfo.requested = options.showLaneGuidance
-        laneInfo.source = associatedLanes?.source ?? layoutLanes?.source ?? "none"
-        laneInfo.sourceKind = associatedLanes?.sourceKind ?? layoutLanes?.sourceKind ?? .unknown
-        laneInfo.laneCount = associatedLanes?.lanesInTravelOrder.count ?? layoutLanes?.lanesInTravelOrder.count ?? 0
-        laneInfo.recommendedCount = associatedLanes?.recommendedLaneCount ?? 0
-        laneInfo.restrictedCount = associatedLanes?.lanesInTravelOrder.filter { $0.isRestricted }.count ?? 0
+        laneInfo.source = associatedLanes?.source ?? straightThrough?.guidance.source ?? layoutLanes?.source ?? "none"
+        laneInfo.sourceKind = associatedLanes?.sourceKind ?? straightThrough?.guidance.sourceKind ?? layoutLanes?.sourceKind ?? .unknown
+        laneInfo.laneCount = associatedLanes?.lanesInTravelOrder.count ?? straightThrough?.guidance.lanesInTravelOrder.count
+            ?? layoutLanes?.lanesInTravelOrder.count ?? 0
+        laneInfo.recommendedCount = associatedLanes?.recommendedLaneCount
+            ?? straightThrough?.guidance.recommendedLaneCount ?? 0
+        laneInfo.restrictedCount = associatedLanes?.lanesInTravelOrder.filter { $0.isRestricted }.count
+            ?? straightThrough?.guidance.lanesInTravelOrder.filter { $0.isRestricted }.count ?? 0
         laneInfo.maneuverID = associatedLanes?.maneuverID
-        laneInfo.approachWayID = associatedLanes?.approachWayID
-        laneInfo.departureWayID = associatedLanes?.departureWayID
+        laneInfo.approachWayID = associatedLanes?.approachWayID ?? straightThrough?.guidance.approachWayID
+        laneInfo.departureWayID = associatedLanes?.departureWayID ?? straightThrough?.guidance.departureWayID
         laneInfo.windowMeters = laneOutput?.windowMeters
         laneInfo.rejectionReason = laneOutput?.rejectionReason
-        laneInfo.currentRoadLayout = layoutLanes != nil && associatedLanes == nil
+        laneInfo.currentRoadLayout = layoutLanes != nil && associatedLanes == nil && straightThrough == nil
         laneInfo.nativeReturned = associatedLanes?.sourceKind.isNativeProvider == true
+        laneInfo.straightThroughContextID = straightThrough?.guidance.contextID
+        laneInfo.straightThroughDistance = straightThrough?.distance
+        if associatedLanes != nil || straightThrough != nil {
+            laneInfo.rejectionReason = nil
+        }
         if !options.showLaneGuidance {
             laneInfo.rejectionReason = "disabled"
         } else if laneRequest == nil {
@@ -306,9 +337,118 @@ final class NavigationRoadIntelligence {
                                   overspeed: alerts.overspeed, camera: enforcementEvent.camera,
                                   average: enforcementEvent.average, enforcementMarkers: enforcementMarkers,
                                   lanes: layoutLanes, roadObjects: roadObjects,
-                                  associatedLanes: associatedLanes)
+                                  associatedLanes: associatedLanes,
+                                  straightThroughLanes: straightThrough?.guidance,
+                                  straightThroughDistance: straightThrough?.distance)
         if alert { return .overspeed }
         return enforcementEvent.alert
+    }
+
+    /// Builds contextual straight-through guidance only when the route visibly continues straight
+    /// through the next mapped junction and no canonical turn maneuver claims that junction. The
+    /// synthetic context is internal to lane resolution; it is never inserted into route progress
+    /// or the maneuver sequence.
+    private func resolveStraightThroughLanes(
+        graph: RoadGraph,
+        match: RoadMatch,
+        way: RoadWay,
+        request: ManeuverLaneResolver.Request
+    ) -> (guidance: LaneGuidance, distance: Double)? {
+        let exitNode = match.edge.exit(match.direction)
+        guard let nodeIndex = way.nodes.firstIndex(of: exitNode),
+              way.positions.indices.contains(nodeIndex) else { return nil }
+        let nodePoint = way.positions[nodeIndex]
+        let straightLineDistance = match.position.distance(to: nodePoint)
+        guard straightLineDistance <= 500 else { return nil }
+
+        // A junction needs at least one drivable edge from another way. A simple way split is not
+        // enough to justify a lane panel.
+        let hasOtherWay = graph.edges(at: exitNode).contains { edge in
+            guard edge.wayID != way.id, let other = graph.ways[edge.wayID] else { return false }
+            return other.allowsDriving(.forward) || other.allowsDriving(.backward)
+        }
+        guard hasOtherWay else { return nil }
+
+        // The route geometry may be slightly longer than the straight-line distance. Search a
+        // small local window for the closest route offset to the junction node.
+        let approximate = request.offset + straightLineDistance
+        var junctionOffset: Double?
+        var bestDistance = Double.infinity
+        for delta in stride(from: -40.0, through: 40.0, by: 5.0) {
+            let candidate = approximate + delta
+            guard let point = request.positionAt(candidate) else { continue }
+            let distance = point.distance(to: nodePoint)
+            if distance < bestDistance {
+                bestDistance = distance
+                junctionOffset = candidate
+            }
+        }
+        guard let junctionOffset, bestDistance <= 22,
+              let before = request.positionAt(junctionOffset - 25),
+              let after = request.positionAt(junctionOffset + 28) else { return nil }
+
+        let approach = NavigationMath.bearing(before, nodePoint)
+        let departure = NavigationMath.bearing(nodePoint, after)
+        guard abs(NavigationMath.delta(approach, departure)) <= 25 else { return nil }
+
+        // A canonical turn at the same junction always wins. A canonical straight maneuver keeps
+        // its provider/native lane data and does not need this contextual layer.
+        if request.maneuvers.contains(where: {
+            abs($0.offset - junctionOffset) <= 30 && $0.kind != .straight
+        }) {
+            return nil
+        }
+
+        let contextID = "osm-straight-\(way.id)-\(exitNode)"
+        let distance = max(0, junctionOffset - request.offset)
+        if var cached = straightLaneCache[contextID] {
+            cached.appliesBeforeMeters = min(500, max(150, (request.speed ?? 0) * 8))
+            return (cached, distance)
+        }
+        let source: RouteManeuver.Source = request.provider == .valhalla ? .valhalla : .osrm
+        let step = RouteManeuver(
+            instruction: "",
+            notice: nil,
+            distance: 0,
+            geometry: [nodePoint],
+            source: source,
+            structuredKind: .straight,
+            maneuverPoint: nodePoint
+        )
+        let context = NavigationManeuver(
+            routeID: request.routeID,
+            legIndex: 0,
+            stepIndex: -1,
+            step: step,
+            location: nodePoint,
+            offset: junctionOffset,
+            kind: .straight,
+            confidence: .providerOnly,
+            exitNumber: nil,
+            roadName: way.displayName(language: Bundle.main.preferredLocalizations.first ?? "en"),
+            roadRef: nil,
+            signpost: nil,
+            lanes: nil,
+            stepStartOffset: nil,
+            stepEndOffset: nil
+        )
+        let contextRequest = ManeuverLaneResolver.Request(
+            routeID: request.routeID,
+            provider: request.provider,
+            offset: request.offset,
+            speed: request.speed,
+            drivingSide: request.drivingSide,
+            maneuvers: [context],
+            positionAt: request.positionAt
+        )
+        guard var guidance = ManeuverLaneResolver.resolve(graph: graph, request: contextRequest).guidance else {
+            return nil
+        }
+        guidance.contextID = contextID
+        guidance.maneuverID = nil
+        if straightLaneCache.count >= 32 { straightLaneCache.removeAll() }
+        straightLaneCache[contextID] = guidance
+        return (guidance, distance)
     }
 
     /// Warm the provider cache for the next independent guidance tiles. This never replaces the
@@ -392,6 +532,7 @@ final class NavigationRoadIntelligence {
         lastReliableFix = nil
         cameraCountry = nil
         matcher = RoadNetworkMatcher()
+        straightLaneCache.removeAll()
         invalidateDetails()
     }
 
@@ -528,6 +669,7 @@ final class NavigationRoadIntelligence {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
                 self.graph = tileGraph
                 self.lastLoadedTopology = tileGraph
+                self.straightLaneCache.removeAll()
                 self.objectDiagnostics.record(tileGraph)
                 self.recordObjects(phase: .roadUnmatched)
                 self.installEnforcement(tileGraph, now: Date())

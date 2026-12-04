@@ -310,6 +310,10 @@ struct NavigationScreen: View {
         let speed = frame.speed
         let isStationary = (speed ?? 0) < 0.65
         let gpsLost = session.state == .gpsUnavailable
+        let followingDistance = session.progress.flatMap { progress -> Double? in
+            guard let current = progress.current, let following = progress.following else { return nil }
+            return max(0, following.offset - current.offset)
+        }
         return NavigationCameraFrame(
             point: frame.position,
             heading: frame.heading,
@@ -325,6 +329,8 @@ struct NavigationScreen: View {
             topOverlayInset: topHudHeight,
             bottomOverlayInset: bottomBarHeight,
             upcomingManeuverKind: session.progress?.current?.kind,
+            followingManeuverKind: session.progress?.following?.kind,
+            followingManeuverDistance: followingDistance,
             isStationary: isStationary,
             gpsSignalLost: gpsLost,
             cameraState: camera,
@@ -414,6 +420,17 @@ struct NavigationScreen: View {
         return session.progress?.activeLanes
     }
 
+    private func signpost(for step: NavigationManeuver) -> RouteSignpost? {
+        guard session.mode == .driving, session.roadOptions.showHighwaySignboards,
+              let sign = step.signpost, sign.hasDisplayableContent else { return nil }
+        switch step.kind {
+        case .exit, .rampOn, .merge, .fork:
+            return sign
+        default:
+            return step.step.isHighway == true ? sign : nil
+        }
+    }
+
     private var instructionPanel: some View {
         let showsDarkHUD = session.validInstructions
         let previewStep = showsDarkHUD ? activePreviewStep : nil
@@ -431,6 +448,11 @@ struct NavigationScreen: View {
         } else {
             activeNavigationLanes
         }
+        let signboard = displayedStep.flatMap { signpost(for: $0) }
+        let signboardHasExit = signboard?.displayExitNumber != nil
+        let signboardHasReference = signboard.map {
+            !$0.roadReferences.isEmpty || !$0.roadNumbers.isEmpty
+        } ?? false
 
         return VStack(spacing: 0) {
             if showsDarkHUD && maneuvers.count > 1 {
@@ -496,21 +518,22 @@ struct NavigationScreen: View {
                                     .font(.system(.title, design: .rounded).weight(.heavy).monospacedDigit())
                             }
                             Spacer(minLength: 4)
-                            if step.kind != .roundabout, let exit = step.exitNumber, exit > 0 {
+                            if !signboardHasExit, step.kind != .roundabout, let exit = step.exitNumber, exit > 0 {
                                 exitBadge("Exit \(exit)")
-                            } else if step.kind != .roundabout, let exitNumber = step.signpost?.exitNumber, !exitNumber.isEmpty {
+                            } else if !signboardHasExit, step.kind != .roundabout,
+                                      let exitNumber = step.signpost?.exitNumber, !exitNumber.isEmpty {
                                 exitBadge("Exit \(exitNumber)")
                             }
                         }
 
                         HStack(spacing: 7) {
-                            if let ref = step.roadRef, !ref.isEmpty {
-                                Text(ref)
-                                    .font(.caption.weight(.black))
-                                    .foregroundStyle(.black)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2.5)
-                                    .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            if !signboardHasReference, let ref = step.roadRef, !ref.isEmpty {
+                                RoadShieldBadge(
+                                    display: ref,
+                                    kind: step.roadReferences.first {
+                                        RoadLabel.areEquivalent($0.display, ref)
+                                    }?.kind ?? .unknown
+                                )
                             }
                             Text(step.presentationInstruction)
                                 .font(.headline.weight(.semibold))
@@ -570,10 +593,36 @@ struct NavigationScreen: View {
 
             // V6.2 Milestone 9.4: Lane Guidance panel directly BELOW the main maneuver instruction
             if let lanes = displayedLanes {
-                LaneGuidanceStripView(guidance: lanes, onDarkBackground: showsDarkHUD)
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                VStack(alignment: .leading, spacing: 4) {
+                    if lanes.contextID != nil {
+                        HStack(spacing: 6) {
+                            Text("Lanes ahead")
+                            if let distance = session.progress?.straightThroughDistance {
+                                Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
+                                    .monospacedDigit()
+                            }
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.72) : Color.secondary)
+                        .padding(.horizontal, 4)
+                    }
+                    LaneGuidanceStripView(guidance: lanes, onDarkBackground: showsDarkHUD)
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            if let signboard, let displayedStep {
+                HighwaySignboardView(
+                    signpost: signboard,
+                    maneuverKind: displayedStep.kind,
+                    countryCode: GlobalRegionEngine.countryCode(at: displayedStep.location),
+                    onDarkBackground: showsDarkHUD
+                )
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+                .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             // Seamlessly attached "Then ..." secondary maneuver strip (shown in live mode only)
@@ -588,12 +637,12 @@ struct NavigationScreen: View {
                             .foregroundStyle(.white.opacity(0.92))
                     }
                     if let ref = next.roadRef, !ref.isEmpty {
-                        Text(ref)
-                            .font(.caption2.weight(.black))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 4))
+                        RoadShieldBadge(
+                            display: ref,
+                            kind: next.roadReferences.first {
+                                RoadLabel.areEquivalent($0.display, ref)
+                            }?.kind ?? .unknown
+                        )
                     }
                     Text("Then \(next.presentationInstruction)")
                         .font(.subheadline.weight(.semibold))

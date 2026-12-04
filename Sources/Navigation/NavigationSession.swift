@@ -493,6 +493,7 @@ final class NavigationSession {
         if var updatedProgress = update.progress {
             updatedProgress.current = updatedProgress.current.map(presentedManeuver)
             updatedProgress.following = updatedProgress.following.map(presentedManeuver)
+            updatedProgress.laneTimingMultiplier = roadOptions.laneAdvanceTiming.multiplier
             if (progress?.current?.id != updatedProgress.current?.id || !updatedProgress.reliable ||
                 updatedProgress.current.map { updatedProgress.offset > $0.offset + 2 } == true),
                state == .navigating { voice.stop() }
@@ -527,27 +528,11 @@ final class NavigationSession {
             message = nil
         }
 
-        if let progress, validInstructions, !simulated {
-            if let prompt = cues.cue(route: routeID, progress: progress, speed: update.speed,
-                                     walking: mode == .walking, mode: settings.value.voice,
-                                     units: distanceUnits, routeMode: mode) {
-                speak(prompt)
-            }
-            checkParking(progress)
-            if mode == .driving, settings.value.fasterRoutes, offer == nil,
-               now >= nextAlternative, progress.remainingTime >= 420, routeTask == nil {
-                requestRoute(to: remainingTargets, purpose: .alternative, manual: false)
-            }
-        }
-        if mode == .transit, var tTracker = transitTracker {
-            transitProgress = tTracker.evaluate(at: now, location: update.position, accuracy: input.accuracy)
-            transitTracker = tTracker
-        }
-        syncActivityState(at: now)
+        var pendingRoadAlert: NavigationRoadIntelligence.Alert?
         if mode == .driving, active || (guided && settings.value.background) {
-            let alert = road.receive(input, now: now, options: roadOptions, guided: guided,
-                                     routePosition: independentRoutePosition(),
-                                     laneRequest: independentLaneRequest())
+            pendingRoadAlert = road.receive(input, now: now, options: roadOptions, guided: guided,
+                                            routePosition: independentRoutePosition(),
+                                            laneRequest: independentLaneRequest())
             if let lanes = road.details?.associatedLanes,
                let current = progress?.current,
                lanes.maneuverID == current.id,
@@ -556,7 +541,30 @@ final class NavigationSession {
             } else {
                 progress?.contextualLanes = nil
             }
-            if let alert, !simulated, !voicePaused, (!guided || (validInstructions && (progress?.maneuverDistance ?? 0) > 100)) {
+            if let straight = road.details?.straightThroughLanes,
+               let distance = road.details?.straightThroughDistance,
+               progress?.reliable == true {
+                progress?.straightThroughLanes = straight
+                progress?.straightThroughDistance = distance
+                progress?.straightThroughContextID = straight.contextID
+            } else {
+                progress?.straightThroughLanes = nil
+                progress?.straightThroughDistance = nil
+                progress?.straightThroughContextID = nil
+            }
+        }
+        if let progress, validInstructions, !simulated {
+            var mainCueSpoken = false
+            if let prompt = cues.cue(route: routeID, progress: progress, speed: update.speed,
+                                     walking: mode == .walking, mode: settings.value.voice,
+                                     units: distanceUnits, routeMode: mode) {
+                speak(prompt)
+                mainCueSpoken = true
+            }
+            var roadAlertSpoken = false
+            if let alert = pendingRoadAlert, !voicePaused,
+               (!guided || (progress.maneuverDistance ?? 0) > 100) {
+                roadAlertSpoken = true
                 switch alert {
                 case .overspeed:
                     voice.roadAlert(String(localized: "Speed limit exceeded"), settings: settings.value,
@@ -574,7 +582,25 @@ final class NavigationSession {
                                     tone: settings.road.cameraSound, spoken: settings.road.cameraVoice)
                 }
             }
+            if !mainCueSpoken, !roadAlertSpoken, !voicePaused,
+               let lanePrompt = cues.laneCue(route: routeID, progress: progress,
+                                             lanes: progress.activeLanes,
+                                             distance: progress.activeLaneDistance,
+                                             speed: update.speed, mode: settings.value.voice,
+                                             road: roadOptions, locale: Locale.current) {
+                speak(lanePrompt)
+            }
+            checkParking(progress)
+            if mode == .driving, settings.value.fasterRoutes, offer == nil,
+               now >= nextAlternative, progress.remainingTime >= 420, routeTask == nil {
+                requestRoute(to: remainingTargets, purpose: .alternative, manual: false)
+            }
         }
+        if mode == .transit, var tTracker = transitTracker {
+            transitProgress = tTracker.evaluate(at: now, location: update.position, accuracy: input.accuracy)
+            transitTracker = tTracker
+        }
+        syncActivityState(at: now)
         if let origin = blockOrigin, origin.distance(to: update.raw) > 400 {
             automaticBlocked = false
             consecutiveReroutes = 0

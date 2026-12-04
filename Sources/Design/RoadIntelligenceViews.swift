@@ -310,7 +310,18 @@ struct RoadIntelligenceSettingsView: View {
             Section("Current road") {
                 Toggle("Show road name or number", isOn: $settings.road.showRoadName)
                 Toggle("Advanced lane guidance", isOn: $settings.road.showLaneGuidance)
-                if settings.road.showLaneGuidance, let layout = road.details?.lanes {
+                if settings.road.showLaneGuidance {
+                    Toggle("Lane voice", isOn: $settings.road.laneVoice)
+                    Picker("Advance timing", selection: $settings.road.laneAdvanceTiming) {
+                        ForEach(NavigationSettings.LaneAdvanceTiming.allCases, id: \.self) { timing in
+                            Text(timing.title).tag(timing)
+                        }
+                    }
+                    Toggle("Show mapped lane layout", isOn: $settings.road.showMappedLaneLayout)
+                }
+                Toggle("Show highway signboards", isOn: $settings.road.showHighwaySignboards)
+                if settings.road.showLaneGuidance, settings.road.showMappedLaneLayout,
+                   let layout = road.details?.lanes {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Mapped lane layout")
                             .font(.subheadline.weight(.semibold))

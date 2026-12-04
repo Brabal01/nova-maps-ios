@@ -1,5 +1,30 @@
 # Project status
 
+## V6.7 (`1.9.0` builds `36`/`37`) - Advanced Lane Guidance
+
+- Branch `feature/v6-7-advanced-lane-guidance` from V6.6 at `08c14f3`. Tracking:
+  [V6.7](V6_7_ADVANCED_LANE_GUIDANCE.md), Grill Me decisions closed.
+- **Provider correction:** the public Valhalla `3.9.3` endpoint returns a native `lanes` array when
+  `turn_lanes: true` is sent at the top level. `active` is preferred, `valid` recommended and
+  `directions` alone is layout/compatibility. Availability remains route/deployment-dependent.
+- **Checkpoint 1 (build 36, verified compile):** canonical evidence model, native Valhalla lanes,
+  hardened OSRM decoder, direction-aware OSM parser, independent approach/departure resolver,
+  removal of the incorrect current-road HUD fallback, RoadLabel/bare-numeric fixes, Full
+  Verification targeted+Release Smoke composition. Fast IPA
+  [47319967435](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435) succeeded at
+  `ff3fa9f`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435/artifacts/15833935227)
+  (`4,102,673` bytes), `UNVERIFIED — DEVICE TEST BUILD`, tests `NOT RUN`.
+- **Checkpoint 2 (build 37 candidate):** contextual straight-through lanes, Czech/English lane
+  voice and timing, highway signboards, regional road shields, consecutive-junction camera framing,
+  label/toggle diagnostics and bounded next-two-maneuver prefetch. Build 37 Fast IPA pending.
+- **Tests:** `V67LaneGuidanceTests` plus existing V6.6/V6.5/V6.4 suites. No local Xcode; targeted
+  Full Verification and physical iPhone 14 acceptance are required. Compilation is not runtime
+  acceptance.
+- **Limitations:** independent roundabout approach lanes are withheld until exit association is
+  verified; turbo internal trajectories and OSM connectivity relations are not invented; Apple
+  route geometry/step text is never associated with OSM topology.
+
 ## V6.6 (`1.8.0` builds `33`/`34`/`35`) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
 
 - Branch `feature/v6-6-search-valhalla-global-road-intelligence` from `c2bce97`. Tracking:

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.9.0 build 37 - V6.7 Complete: Straight-Through, Signboards & Lane Voice
+
+- **Straight-through guidance:** contextual lane guidance is attached to a verified straight-through junction without creating a synthetic navigation maneuver. A nearer straight-through context outranks a farther canonical maneuver; native/provider lanes win on ties.
+- **Highway signboards:** provider-first native card with verified exit identifier, interchange, typed road shields and prioritised destinations. Regional styling for CZ/SK/DE/AT/PL/HU and other European countries, UK and US/CA; neutral otherwise. OSM text is never invented.
+- **Road shields:** typed badges are shared by the main HUD, secondary strip, signboard and route instruction list.
+- **Lane voice:** natural Czech/English single and multiple lane instructions, one preparatory cue at ~60% of the display window, optional immediate cue, duplicate prevention and Full/Alerts/Muted respect. Lane voice toggle and Early/Normal/Late timing.
+- **Camera:** motorway/exit/fork tightening, consecutive-turn framing and bounded widening for a tall lane/signboard HUD.
+- **Networking:** predictive prefetch covers the next two relevant guidance maneuvers within the existing 3 km horizon, 600 m cadence, 16-tile bound and 20 s pacing.
+- **Verification:** build 37 Fast IPA and targeted Full Verification remain to be executed. See the V6.7 tracking document.
+
+## 1.9.0 build 36 - V6.7 Checkpoint 1: Lane Intelligence Foundation
+
+- **Native Valhalla lanes:** `turn_lanes: true` is sent at the top level; `directions`, `valid` and `active` bitmasks are decoded. `active` is preferred, `valid` is recommended, directions alone are not a recommendation. Native availability remains deployment-dependent.
+- **Canonical evidence model:** preferred, recommended, compatible, available, restricted and unknown, with per-direction evidence, source kind, maneuver/approach/departure identity and destination fields.
+- **OSRM hardening:** boolean/string/absent `valid` decoding; `none` is unknown rather than a fabricated straight arrow.
+- **Independent OSM lanes:** direction-aware parsing, count/access/destination validation, approach/departure graph connectivity and turn restrictions. Proximity-only, parallel-road and opposite-carriageway matches are rejected.
+- **HUD correction:** the unconditional current-road lane fallback is removed. Only provider-native maneuver lanes or contextual lanes carrying the exact maneuver identity are shown. Apple current-road layout remains in Road Intelligence details, labelled as mapped layout.
+- **Road references:** `secondaryRef` no longer duplicates a primary reference when no human name exists; bare numeric references equal to a provider exit number are rejected; road-like aliases no longer become primary street names.
+- **Verification:** Fast IPA [47319967435](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435) **succeeded** at `ff3fa9f` (1m 58s). [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435/artifacts/15833935227) is `4,102,673` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
+- **Tests added:** `V67LaneGuidanceTests`; V6.2 straight-through expectations updated to the explicit evidence model.
+
 ## 1.8.0 build 35 - V6.6 Final: Directional Road-Sign Relevance
 
 - **Final relevance fix:** STOP and give-way nodes carrying an explicit travel direction are accepted even at a shared junction; undirected shared-junction nodes remain suppressed. This preserves the conservative side-road protection while honoring direction-specific mapped signs.

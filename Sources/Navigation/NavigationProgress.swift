@@ -182,23 +182,47 @@ struct NavigationProgress: Equatable, Sendable {
     /// Maneuver-associated OSM lanes computed from the current road graph. This is never a
     /// current-road fallback: the resolver must establish the approach/departure connection.
     var contextualLanes: LaneGuidance? = nil
+    /// Contextual straight-through lanes for a verified junction that is not a canonical maneuver.
+    var straightThroughLanes: LaneGuidance? = nil
+    var straightThroughDistance: Double? = nil
+    var straightThroughContextID: String? = nil
+    var laneTimingMultiplier: Double = 1.0
+
+    var activeLaneDistance: Double? {
+        guard let lanes = activeLanes else { return nil }
+        if let contextID = lanes.contextID, contextID == straightThroughContextID {
+            return straightThroughDistance
+        }
+        return maneuverDistance
+    }
 
     var activeLanes: LaneGuidance? {
-        guard reliable, let current, let distance = maneuverDistance else { return nil }
+        guard reliable, let current, let distance = maneuverDistance,
+              ![.stale, .estimated, .unavailable].contains(gpsQuality) else { return nil }
         // Provider-native lanes are attached to the maneuver step. Independent OSM lanes must
         // carry the exact maneuver identity before they are allowed onto the live HUD. A
         // current-road layout has no maneuver identity and therefore cannot appear here.
-        let lanes: LaneGuidance
+        var candidates: [(lanes: LaneGuidance, distance: Double)] = []
         if let native = current.lanes {
-            lanes = native
-        } else if let contextual = contextualLanes, contextual.maneuverID == current.id {
-            lanes = contextual
-        } else {
-            return nil
+            candidates.append((native, distance))
         }
+        if let contextual = contextualLanes, contextual.maneuverID == current.id {
+            candidates.append((contextual, distance))
+        }
+        if let straight = straightThroughLanes,
+           let contextID = straight.contextID,
+           contextID == straightThroughContextID,
+           let straightDistance = straightThroughDistance {
+            candidates.append((straight, straightDistance))
+        }
+        // A nearer straight-through junction outranks a farther canonical maneuver. Ties keep
+        // the canonical/provider-native candidate because it was appended first.
+        guard let selected = candidates.min(by: { $0.distance < $1.distance }) else { return nil }
+        let lanes = selected.lanes
+        let lead = selected.distance
         guard lanes.hasKnownMovement || lanes.hasRecommendation else { return nil }
-        let maxLead = lanes.appliesBeforeMeters ?? 350
-        guard distance <= maxLead && distance >= 0 else { return nil }
+        let maxLead = (lanes.appliesBeforeMeters ?? 350) * max(0.5, min(1.6, laneTimingMultiplier))
+        guard lead <= maxLead && lead >= 0 else { return nil }
         return lanes
     }
 }
@@ -540,7 +564,14 @@ struct NavigationCuePolicy {
         let stage: CueStage
     }
 
+    private struct LaneKey: Hashable {
+        let route: UUID
+        let context: String
+        let stage: CueStage
+    }
+
     private var spoken: Set<Key> = []
+    private var spokenLanes: Set<LaneKey> = []
 
     mutating func cue(route: UUID, progress: NavigationProgress, speed: Double?, walking: Bool,
                       mode: NavigationVoiceMode, units: DistanceUnits = .system, locale: Locale = .current,
@@ -627,6 +658,128 @@ struct NavigationCuePolicy {
         let spokenDistance = NavigationValueFormatter.distance(distance, units: units, locale: locale, spoken: true)
         let body = lowercaseLeadingForClause(instruction, locale: locale)
         return String(localized: "In \(spokenDistance), \(body)", locale: locale)
+    }
+
+    /// Lane speech is deliberately conservative: only a verified recommendation is spoken, never
+    /// a compatible-only layout. Alerts Only and Muted modes stay silent. The preparatory cue is
+    /// emitted once per maneuver/context; an immediate cue is only used when the preparatory cue
+    /// has not already fired.
+    mutating func laneCue(route: UUID, progress: NavigationProgress,
+                          lanes: LaneGuidance?, distance: Double?, speed: Double?,
+                          mode: NavigationVoiceMode, road: NavigationSettings.RoadValues,
+                          locale: Locale) -> String? {
+        guard mode == .full, road.laneVoice, road.showLaneGuidance,
+              progress.reliable, let lanes, lanes.lanesInTravelOrder.count > 1,
+              let distance, distance >= 0, lanes.hasRecommendation,
+              let current = progress.current else { return nil }
+
+        let window = (lanes.appliesBeforeMeters ?? 350) *
+            max(0.5, min(1.6, road.laneAdvanceTiming.multiplier))
+        guard distance <= window else { return nil }
+
+        let context = lanes.contextID ?? lanes.maneuverID?.uuidString ?? current.id.uuidString
+        let preparatory = LaneKey(route: route, context: context, stage: .preparatory)
+        let immediate = LaneKey(route: route, context: context, stage: .immediate)
+        let immediateThreshold = min(90, max(25, (speed ?? 0) * 3.0))
+
+        let stage: CueStage
+        if distance <= immediateThreshold, !spokenLanes.contains(preparatory), !spokenLanes.contains(immediate) {
+            stage = .immediate
+        } else if distance <= window * 0.6, !spokenLanes.contains(preparatory) {
+            stage = .preparatory
+        } else {
+            return nil
+        }
+
+        guard let phrase = lanePhrase(lanes: lanes, current: current, locale: locale) else { return nil }
+        spokenLanes.insert(preparatory)
+        if stage == .immediate { spokenLanes.insert(immediate) }
+        return phrase
+    }
+
+    private enum LanePosition { case left, middle, right, marked }
+
+    private func lanePhrase(lanes: LaneGuidance, current: NavigationManeuver,
+                            locale: Locale) -> String? {
+        let recommended = lanes.lanesInTravelOrder.enumerated().filter {
+            $0.element.evidence.isRecommendation
+        }
+        guard !recommended.isEmpty else { return nil }
+        let preferred = recommended.filter { $0.element.evidence == .preferred }
+        let selected = preferred.isEmpty ? recommended : preferred
+        let total = lanes.lanesInTravelOrder.count
+        let indices = selected.map(\.offset)
+        let highwayExit = lanes.contextID == nil && current.step.isHighway == true &&
+            [.exit, .rampOn, .fork].contains(current.kind)
+
+        if total == 1, let direction = selected.first?.element.allowed.first(where: { $0 != .unknown }) {
+            if direction == .straight {
+                return String(localized: "Continue straight", locale: locale)
+            }
+            return String(localized: "Keep in the marked lane", locale: locale)
+        }
+
+        if selected.count == 1, let index = indices.first {
+            let position: LanePosition
+            if index == 0 { position = .left }
+            else if index == total - 1 { position = .right }
+            else if total == 3 && index == 1 { position = .middle }
+            else { position = .marked }
+
+            let movement = selected[0].element.allowed.first { $0 != .unknown }
+            let phrase: String
+            if movement == .straight {
+                switch position {
+                case .left: phrase = String(localized: "Continue straight in the left lane", locale: locale)
+                case .middle: phrase = String(localized: "Continue straight in the middle lane", locale: locale)
+                case .right: phrase = String(localized: "Continue straight in the right lane", locale: locale)
+                case .marked: phrase = String(localized: "Continue straight in the marked lane", locale: locale)
+                }
+            } else {
+                switch position {
+                case .left: phrase = String(localized: "Keep in the left lane", locale: locale)
+                case .middle: phrase = String(localized: "Keep in the middle lane", locale: locale)
+                case .right: phrase = String(localized: "Keep in the right lane", locale: locale)
+                case .marked: phrase = String(localized: "Keep in the marked lane", locale: locale)
+                }
+            }
+            if highwayExit {
+                return String(localized: "Prepare for the motorway exit", locale: locale) + " " + phrase
+            }
+            return phrase
+        }
+
+        let count = selected.count
+        let isRight = Set(indices) == Set((total - count)..<total)
+        let isLeft = Set(indices) == Set(0..<count)
+        let isMiddle = !isLeft && !isRight && indices.min().map { $0 > 0 } == true &&
+            indices.max().map { $0 < total - 1 } == true
+        let phrase: String
+        if isRight {
+            if count == 2 {
+                phrase = String(localized: "Use one of the two right lanes", locale: locale)
+            } else {
+                phrase = String(localized: "Use one of the right lanes", locale: locale)
+            }
+        } else if isLeft {
+            if count == 2 {
+                phrase = String(localized: "Use one of the two left lanes", locale: locale)
+            } else {
+                phrase = String(localized: "Use one of the left lanes", locale: locale)
+            }
+        } else if isMiddle {
+            if count == 2 {
+                phrase = String(localized: "Keep in one of the two middle lanes", locale: locale)
+            } else {
+                phrase = String(localized: "Keep in one of the middle lanes", locale: locale)
+            }
+        } else {
+            phrase = String(localized: "Use one of the marked lanes", locale: locale)
+        }
+        if highwayExit {
+            return String(localized: "Prepare for the motorway exit", locale: locale) + " " + phrase
+        }
+        return phrase
     }
 
     private func combineWithFollowUp(_ primary: String, next: NavigationManeuver?, current: NavigationManeuver,

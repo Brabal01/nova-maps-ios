@@ -354,6 +354,37 @@ final class V67LaneGuidanceTests: XCTestCase {
     }
 
     @MainActor
+    func testResolverKeepsMultipleStraightThroughLanesCompatible() throws {
+        let graph = try makeStraightGraph()
+        let intersection = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0010))
+        let routePoints = [
+            try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0)),
+            intersection,
+            try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0022))
+        ]
+        let route = TestRoute(routePoints)
+        let maneuver = makeManeuver(at: intersection, offset: route.offset(at: 1), kind: .straight)
+        let request = ManeuverLaneResolver.Request(
+            routeID: maneuver.routeID,
+            provider: .valhalla,
+            offset: 0,
+            speed: 10,
+            drivingSide: .right,
+            maneuvers: [maneuver],
+            positionAt: { route.position(at: $0) }
+        )
+        let output = ManeuverLaneResolver.resolve(graph: graph, request: request)
+        let guidance = try XCTUnwrap(output.guidance)
+        XCTAssertEqual(guidance.lanesInTravelOrder.count, 4)
+        XCTAssertEqual(guidance.lanesInTravelOrder.map(\.allowed),
+                       [[.left], [.straight], [.straight, .right], [.right]])
+        XCTAssertEqual(guidance.lanesInTravelOrder.map(\.recommended),
+                       [false, false, false, false])
+        XCTAssertEqual(guidance.lanesInTravelOrder[1].evidence(for: .straight), .compatible)
+        XCTAssertEqual(guidance.lanesInTravelOrder[2].evidence(for: .straight), .compatible)
+    }
+
+    @MainActor
     func testResolverRejectsProximityButDisconnectedDeparture() throws {
         let graph = try makeGraph(connected: false)
         let intersection = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0010))
@@ -376,6 +407,110 @@ final class V67LaneGuidanceTests: XCTestCase {
         let output = ManeuverLaneResolver.resolve(graph: graph, request: request)
         XCTAssertNil(output.guidance)
         XCTAssertEqual(output.rejectionReason, "approachDepartureDisconnected")
+    }
+
+    // MARK: - Voice
+
+    func testCzechSingleLaneVoiceUsesNaturalWordingAndDoesNotRepeat() throws {
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0))
+        let current = makeManeuver(at: point, offset: 100, kind: .right)
+        let lanes = LaneGuidance(
+            lanesInTravelOrder: [
+                .init(allowed: [.straight], recommended: false),
+                .init(allowed: [.right], recommended: true)
+            ],
+            approachBearingDegrees: nil,
+            appliesBeforeMeters: 350,
+            source: "Valhalla",
+            confidence: 0.95,
+            sourceKind: .valhalla
+        )
+        var policy = NavigationCuePolicy()
+        let road = NavigationSettings.RoadValues()
+        let progress = makeProgress(current: current, lanes: lanes, distance: 100)
+        let first = policy.laneCue(route: current.routeID, progress: progress, lanes: lanes,
+                                   distance: 100, speed: 10, mode: .full, road: road,
+                                   locale: Locale(identifier: "cs"))
+        XCTAssertEqual(first, "Držte se v pravém pruhu")
+        XCTAssertNil(policy.laneCue(route: current.routeID, progress: progress, lanes: lanes,
+                                    distance: 95, speed: 10, mode: .full, road: road,
+                                    locale: Locale(identifier: "cs")))
+    }
+
+    func testCzechMultipleRightLaneVoiceAndMutedMode() throws {
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0))
+        let current = makeManeuver(at: point, offset: 100, kind: .right)
+        let lanes = LaneGuidance(
+            lanesInTravelOrder: [
+                .init(allowed: [.straight], recommended: false),
+                .init(allowed: [.right], recommended: true),
+                .init(allowed: [.right], recommended: true)
+            ],
+            approachBearingDegrees: nil,
+            appliesBeforeMeters: 350,
+            source: "OpenStreetMap",
+            confidence: 0.86,
+            sourceKind: .openStreetMap
+        )
+        var policy = NavigationCuePolicy()
+        let road = NavigationSettings.RoadValues()
+        let progress = makeProgress(current: current, lanes: lanes, distance: 100)
+        XCTAssertEqual(
+            policy.laneCue(route: current.routeID, progress: progress, lanes: lanes,
+                           distance: 100, speed: 10, mode: .full, road: road,
+                           locale: Locale(identifier: "cs")),
+            "Použijte jeden ze dvou pravých pruhů"
+        )
+
+        var mutedPolicy = NavigationCuePolicy()
+        XCTAssertNil(mutedPolicy.laneCue(route: current.routeID, progress: progress, lanes: lanes,
+                                         distance: 100, speed: 10, mode: .alerts, road: road,
+                                         locale: Locale(identifier: "cs")))
+    }
+
+    func testStraightThroughContextDoesNotBorrowMotorwayExitPrefix() throws {
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0))
+        let current = makeManeuver(at: point, offset: 400, kind: .exit)
+        let lanes = LaneGuidance(
+            lanesInTravelOrder: [
+                .init(allowed: [.left], recommended: false),
+                .init(allowed: [.straight], recommended: true),
+                .init(allowed: [.right], recommended: false)
+            ],
+            approachBearingDegrees: nil,
+            appliesBeforeMeters: 350,
+            source: "OpenStreetMap",
+            confidence: 0.86,
+            sourceKind: .openStreetMap,
+            contextID: "osm-straight-1-2"
+        )
+        var policy = NavigationCuePolicy()
+        let progress = makeProgress(current: current, lanes: lanes, distance: 120,
+                                    straightThrough: lanes, straightThroughDistance: 120)
+        let prompt = policy.laneCue(route: current.routeID, progress: progress, lanes: lanes,
+                                    distance: 120, speed: 10, mode: .full,
+                                    road: NavigationSettings.RoadValues(),
+                                    locale: Locale(identifier: "cs"))
+        XCTAssertEqual(prompt, "Pokračujte rovně prostředním pruhem")
+        XCTAssertFalse(prompt?.contains("sjezd") == true)
+    }
+
+    // MARK: - Signboards
+
+    func testSignpostDisplayUsesVerifiedFieldsOnly() {
+        let sign = RouteSignpost(
+            exitNumber: "203",
+            branchNames: [],
+            towardNames: ["Svitavy"],
+            roadNumbers: ["50"],
+            interchangeNames: ["Brno-východ"],
+            exitNumbers: ["203"],
+            source: .valhalla
+        )
+        XCTAssertEqual(sign.displayExitNumber, "203")
+        XCTAssertEqual(sign.primaryInterchangeName, "Brno-východ")
+        XCTAssertTrue(sign.hasDisplayableContent)
+        XCTAssertEqual(sign.source, .valhalla)
     }
 
     // MARK: - HUD lifecycle
@@ -422,6 +557,25 @@ final class V67LaneGuidanceTests: XCTestCase {
             reliable: true, contextualLanes: associated
         )
         XCTAssertEqual(associatedProgress.activeLanes?.lanesInTravelOrder.first?.allowed, [.right])
+
+        let straight = LaneGuidance(
+            lanesInTravelOrder: [.init(allowed: [.straight], recommended: false)],
+            approachBearingDegrees: nil,
+            appliesBeforeMeters: 400,
+            source: "OpenStreetMap",
+            confidence: 0.8,
+            sourceKind: .openStreetMap,
+            contextID: "osm-straight-1-2"
+        )
+        let straightProgress = NavigationProgress(
+            legIndex: 0, offset: 0, previousDistance: 0, remainingDistance: 500,
+            remainingTime: 60, waypointTime: 60, eta: Date(), current: current, following: nil,
+            maneuverDistance: 50, waypoint: .coordinate(point), remainingStops: 0,
+            reliable: true, contextualLanes: nil,
+            straightThroughLanes: straight, straightThroughDistance: 120,
+            straightThroughContextID: "osm-straight-1-2"
+        )
+        XCTAssertEqual(straightProgress.activeLanes?.contextID, "osm-straight-1-2")
     }
 
     // MARK: - Fixtures
@@ -457,6 +611,62 @@ final class V67LaneGuidanceTests: XCTestCase {
         """
         let tile = try XCTUnwrap(RoadTile(at: GeoPoint(latitude: 49.0, longitude: 17.0010)))
         return try RoadGraph(data: Data(json.utf8), tile: tile, fetchedAt: Date())
+    }
+
+    private func makeStraightGraph() throws -> RoadGraph {
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        let json = """
+        {
+          "osm3s": { "timestamp_osm_base": "\(timestamp)" },
+          "elements": [
+            {
+              "type": "way", "id": 1, "nodes": [1, 2],
+              "tags": {
+                "highway": "primary", "oneway": "yes", "name": "Approach",
+                "lanes:forward": "4", "turn:lanes:forward": "left|through|through;right|right"
+              },
+              "geometry": [
+                { "lat": 49.0, "lon": 17.0000 },
+                { "lat": 49.0, "lon": 17.0010 }
+              ]
+            },
+            {
+              "type": "way", "id": 2, "nodes": [2, 3],
+              "tags": { "highway": "primary", "oneway": "yes", "name": "Continuation" },
+              "geometry": [
+                { "lat": 49.0, "lon": 17.0010 },
+                { "lat": 49.0, "lon": 17.0022 }
+              ]
+            },
+            {
+              "type": "way", "id": 3, "nodes": [2, 4],
+              "tags": { "highway": "residential", "name": "Side street" },
+              "geometry": [
+                { "lat": 49.0, "lon": 17.0010 },
+                { "lat": 49.0010, "lon": 17.0010 }
+              ]
+            }
+          ]
+        }
+        """
+        let tile = try XCTUnwrap(RoadTile(at: GeoPoint(latitude: 49.0, longitude: 17.0010)))
+        return try RoadGraph(data: Data(json.utf8), tile: tile, fetchedAt: Date())
+    }
+
+    private func makeProgress(current: NavigationManeuver, lanes: LaneGuidance?,
+                              distance: Double,
+                              straightThrough: LaneGuidance? = nil,
+                              straightThroughDistance: Double? = nil) -> NavigationProgress {
+        let point = current.location
+        return NavigationProgress(
+            legIndex: 0, offset: 0, previousDistance: 0, remainingDistance: 500,
+            remainingTime: 60, waypointTime: 60, eta: Date(), current: current, following: nil,
+            maneuverDistance: distance, waypoint: .coordinate(point), remainingStops: 0,
+            reliable: true, contextualLanes: lanes,
+            straightThroughLanes: straightThrough,
+            straightThroughDistance: straightThroughDistance,
+            straightThroughContextID: straightThrough?.contextID
+        )
     }
 
     private func makeManeuver(at point: GeoPoint, offset: Double,

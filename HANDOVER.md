@@ -21,12 +21,18 @@
   **succeeded** at `ff3fa9f` (1m 58s). Artifact:
   [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47319967435/artifacts/15833935227),
   `4,102,673` bytes, `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
-- **Not yet verified:** `V67LaneGuidanceTests`, the existing unit/UI suites, Release Smoke and every
-  physical iPhone 14 journey. Fast IPA compiles/packages only.
-- **Next step:** dispatch targeted `Full Verification` for
-  `NovaMapsTests/V67LaneGuidanceTests`, `NovaMapsTests/V66ValhallaMetadataTests`,
-  `NovaMapsTests/V66RoadIntelligenceTests` and `NovaMapsTests/RoutingArchitectureTests` with Release
-  Smoke enabled, then continue Checkpoint 2 locally while build 36 is device-tested.
+- **Checkpoint 2 (build 37 candidate):** contextual straight-through lanes, adaptive Czech/English
+  lane voice, lane voice/timing/signboard settings, provider-first native highway signboards with
+  regional shield styling, road-shield badges across HUD/preview/list, consecutive-junction camera
+  framing and bounded next-two-maneuver topology prefetch. Independent roundabout approach lanes and
+  turbo internal trajectories remain explicitly withheld without verified exit/connectivity data.
+- **Not yet verified:** `V67LaneGuidanceTests`, the existing unit/UI suites, Release Smoke, Fast IPA
+  build 37 and every physical iPhone 14 journey. Fast IPA compiles/packages only.
+- **Next step:** commit and push build 37, wait for Fast IPA, record the artifact, then dispatch
+  targeted `Full Verification` for `NovaMapsTests/V67LaneGuidanceTests`,
+  `NovaMapsTests/V66ValhallaMetadataTests`, `NovaMapsTests/V66RoadIntelligenceTests` and
+  `NovaMapsTests/RoutingArchitectureTests` with Release Smoke enabled. Do not treat compilation as
+  runtime acceptance.
 
 ## V6.6 (`1.8.0` builds `33`/`34`/`35` final) - Search Recovery, Valhalla Intelligence & Global Road Intelligence 2.0
 

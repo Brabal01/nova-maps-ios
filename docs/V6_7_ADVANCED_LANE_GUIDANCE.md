@@ -322,3 +322,53 @@ Not yet executed:
 Next step: dispatch targeted Full Verification for `NovaMapsTests/V67LaneGuidanceTests` plus the
 V6.6 and routing suites, then continue Checkpoint 2 locally. Do not treat compilation as runtime
 acceptance.
+
+### 2026-12-04 — Checkpoint 2 implementation (build 37 candidate)
+
+Completed locally:
+
+- Contextual straight-through guidance: the resolver detects a verified junction on the current
+  way, confirms the route geometry continues straight, and returns maneuver-identified lanes
+  without creating a navigation maneuver. A nearer straight-through context outranks a farther
+  canonical maneuver; native/provider lanes still win on ties.
+- Lane panel caption and distance for contextual straight-through guidance.
+- `HighwaySignboardView`: provider-sourced exit identifier, interchange, typed road shields,
+  prioritised destinations and a source label. Regional styling for CZ/SK/DE/AT/PL/HU and other
+  European countries, UK, US/CA; neutral card otherwise. No invented text or exit numbers.
+- Road shield badges in the main HUD, secondary “Then” strip, signboard and route instruction list.
+- Czech/English lane voice cues with preferred/recommended-only wording, single and multiple lane
+  forms, a single preparatory cue at ~60% of the display window, and an immediate cue only when
+  preparatory has not already fired.
+- Lane voice toggle and Early/Normal/Late advance timing. Lane display timing uses the same
+  multiplier.
+- Signboard toggle and mapped-layout toggle in Road Intelligence settings.
+- Camera: motorway/exit/fork complexity tightening, consecutive-turn framing and a bounded widening
+  when the lane/signboard HUD reduces the usable map area. The existing single camera writer and
+  top/bottom overlay insets are preserved.
+- Predictive prefetch now covers the next two relevant guidance maneuvers, still cache-first,
+  3 km horizon, 600 m evaluation cadence, 16-tile bound and 20 s pacing.
+- Straight-through lane model cache bounded to 32 entries; invalidated with the graph/tile.
+- GPS degradation suppresses lane panels when the fix is stale, estimated or unavailable.
+- Diagnostics expose independent OSM source/kind, lane/restricted/recommended counts, approach and
+  departure ways, straight-through context, window and rejection reason.
+- Added voice, signboard, straight-through and HUD-lifecycle tests.
+
+Not yet executed:
+
+- Full local compilation (no Xcode on this host).
+- `V67LaneGuidanceTests`, existing unit/UI suites, Release Smoke.
+- Fast IPA build 37.
+- Physical iPhone 14 acceptance.
+
+Known limitations at this checkpoint:
+
+- Independent roundabout approach lanes are withheld until the exit association is verified; a
+  verified exit ordinal alone never selects a lane. Native provider roundabout lanes are preserved.
+- Turbo-roundabout internal trajectories and solid-marking crossing are not inferred. No explicit
+  turbo tag/relation is implemented in V6.7.
+- OSM lane connectivity relations are not invented; only turn indications, access, counts and
+  destination arrays are used.
+- Apple route geometry/step text is never associated with OSM topology.
+
+Next step: commit and push build 37, wait for Fast IPA, record the artifact, then run the targeted
+Full Verification and the physical iPhone 14 checklist.

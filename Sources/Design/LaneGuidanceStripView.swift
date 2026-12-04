@@ -9,24 +9,28 @@ struct LaneGuidanceStripView: View {
 
     var body: some View {
         let lanes = guidance.lanesInTravelOrder
-        HStack(spacing: compact ? 4 : 6) {
+        let glyphSize: CGFloat = lanes.count > 8 ? 18 : lanes.count > 5 ? 22 : (compact ? 22 : 28)
+        HStack(spacing: lanes.count > 6 ? 3 : (compact ? 4 : 6)) {
             ForEach(Array(lanes.enumerated()), id: \.offset) { index, lane in
                 if index > 0 {
                     Rectangle()
                         .fill(dividerColor)
-                        .frame(width: 1, height: compact ? 18 : 24)
+                        .frame(width: 1, height: glyphSize * 0.82)
                 }
                 LaneGlyphView(
                     lane: lane,
                     onDarkBackground: onDarkBackground,
-                    size: compact ? 22 : 28
+                    size: glyphSize
                 )
-                .padding(.horizontal, compact ? 3 : 5)
+                .padding(.horizontal, lanes.count > 6 ? 2 : (compact ? 3 : 5))
                 .padding(.vertical, compact ? 2 : 4)
                 .background {
                     if lane.isPreferred {
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
                             .fill(NovaPalette.accent.opacity(onDarkBackground ? 0.34 : 0.16))
+                    } else if lane.recommended {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(NovaPalette.accent.opacity(onDarkBackground ? 0.18 : 0.10))
                     }
                 }
             }

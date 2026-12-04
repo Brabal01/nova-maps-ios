@@ -526,6 +526,32 @@ struct RouteManeuversView: View {
                     LaneGuidanceStripView(guidance: lanes, onDarkBackground: false, compact: true)
                         .padding(.top, 2)
                 }
+                if let sign = step.signpost, sign.hasDisplayableContent {
+                    HStack(spacing: 6) {
+                        if let exit = sign.displayExitNumber {
+                            Text("Exit \(exit)")
+                                .font(.caption2.weight(.black))
+                                .foregroundStyle(.black)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(NovaPalette.roadShieldYellow, in: RoundedRectangle(cornerRadius: 4))
+                        }
+                        if let interchange = sign.primaryInterchangeName {
+                            Text(interchange).lineLimit(1)
+                        }
+                        if let destination = sign.towardNames.first(where: { !$0.isEmpty }) {
+                            Text(destination).lineLimit(1)
+                        }
+                        if let reference = sign.roadReferences.first {
+                            RoadShieldBadge(display: reference.display, kind: reference.kind)
+                        } else if let reference = sign.roadNumbers.first {
+                            RoadShieldBadge(display: reference, kind: .unknown)
+                        }
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 1)
+                }
             }
             Spacer(minLength: 0)
             if !step.geometry.isEmpty {

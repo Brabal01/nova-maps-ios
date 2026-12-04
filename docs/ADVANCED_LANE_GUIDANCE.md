@@ -1,12 +1,38 @@
-# Advanced Lane Guidance (V6.2)
+# Advanced Lane Guidance
 
-Implementation: `Sources/RoadIntelligence/OSMLaneParser.swift`, `Sources/Design/LaneGuidanceStripView.swift`, `Sources/Routing/RouteModels.swift`, `Sources/Routing/OSRMRoutingProvider.swift`.
+## V6.7 current pipeline
 
-## Straight-Through & Multi-Lane Support
+Implementation: `Sources/RoadIntelligence/OSMLaneParser.swift`,
+`Sources/RoadIntelligence/ManeuverLaneResolver.swift`,
+`Sources/Design/LaneGuidanceStripView.swift`, `Sources/Design/HighwaySignboardView.swift`,
+`Sources/Routing/RouteModels.swift`, `Sources/Routing/ValhallaRoutingProvider.swift`,
+`Sources/Routing/OSRMRoutingProvider.swift`.
 
-- Parses OSM directional lane tags (`lanes`, `lanes:forward`, `lanes:backward`, `turn:lanes`, `turn:lanes:forward`, `turn:lanes:backward`, `bus:lanes`, `psv:lanes`, `vehicle:lanes`) in exact left-to-right travel order.
-- **Continuing Straight:** Explicitly evaluates straight-through movements (`through`, `straight`, `none`), highlighting **all** valid lanes simultaneously (e.g., `left;through|through|right` highlights lanes 0 and 1; `left|through|through;right|right` highlights lanes 1 and 2).
-- **Follow-Up Maneuver Preference:** When multiple lanes are valid for the current junction and a follow-up maneuver occurs within 260 m, marks the optimal lane as `isPreferred = true` while keeping all valid lanes highlighted as `recommended = true`.
-- **Honest Suppression:** Returns `nil` whenever lane tags are absent, malformed, or yield zero valid lanes — never fabricates lanes.
-- **UI Placement:** `LaneGuidanceStripView` renders directly **below** the main maneuver instruction card during active driving navigation and inside route maneuver previews (`RouteManeuversView`) when structured lane data is available.
-- **Apple MapKit Isolation:** During default Apple `MKDirections` driving, OSM lanes are derived purely from the independent GPS-matched OSM `RoadGraph` tile without ever sending Apple route geometry to external servers.
+- Parses OSM directional lane tags (`lanes`, `lanes:forward`, `lanes:backward`, `turn:lanes`,
+  `turn:lanes:forward`, `turn:lanes:backward`, `access:lanes`, `bus:lanes`, `psv:lanes`,
+  `vehicle:lanes`, `destination:lanes`, `destination:ref:lanes`) in left-to-right travel order.
+- Continuing straight is supported through the common evidence model. A verified straight-through
+  junction can produce contextual lanes without creating a synthetic navigation maneuver. Multiple
+  compatible lanes remain compatible; a single verified compatible lane may become recommended.
+- `none` and empty columns are unknown movements, not fabricated straight arrows. Count, access,
+  destination and conditional arrays are validated. Shared-centre and conditional lane access are
+  withheld.
+- Unsuffixed `turn:lanes` is used only for a forward one-way way. A `oneway=-1` unsuffixed array is
+  not blindly reversed.
+- Provider-native Valhalla lanes (`directions`/`valid`/`active`) and OSRM lanes
+  (`indications`/`valid`) take precedence over independent OSM evidence.
+- Independent OSM lanes require a verified approach/departure graph connection and movement. The live
+  HUD never falls back to the current-road layout. Apple route geometry and step text are never
+  associated with OSM topology.
+- Lane guidance is presented below the main maneuver instruction and in maneuver previews. Highway
+  signboards use verified provider signpost fields and regional shield styling.
+
+## V6.2 historical notes
+
+The V6.2 implementation introduced the original `OSMLaneParser` and `LaneGuidanceStripView`,
+including straight-through evaluation and multi-lane display. Its follow-up preference heuristic and
+`none`-as-straight handling were superseded by the V6.7 evidence model. The V6.2 UI placement and
+MapKit isolation principles remain.
+
+See [lane guidance](LANE_GUIDANCE.md) and [V6.7](V6_7_ADVANCED_LANE_GUIDANCE.md) for the complete
+pipeline and limitations.

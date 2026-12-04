@@ -205,9 +205,12 @@ struct NavigationDiagnosticsView: View {
                 }
                 LabeledContent("Active lane source", value: lane.source)
                 LabeledContent("Evidence source kind", value: lane.sourceKind.displayName)
-                LabeledContent("Native provider lanes returned") {
-                    Text(verbatim: lane.nativeReturned ? "Yes" : "No / not returned for this route")
+                LabeledContent("Independent OSM guidance") {
+                    Text(verbatim: lane.sourceKind == .openStreetMap && lane.laneCount > 0
+                         ? "Returned" : "Not returned")
                 }
+                LabeledContent("Valhalla native lanes", value: "Requested; deployment-dependent")
+                LabeledContent("OSRM native lanes", value: "Per provider response")
                 LabeledContent("Lanes / recommended / restricted",
                                value: "\(lane.laneCount) / \(lane.recommendedCount) / \(lane.restrictedCount)")
                 if let window = lane.windowMeters {
@@ -223,6 +226,14 @@ struct NavigationDiagnosticsView: View {
                 }
                 LabeledContent("Current-road layout") {
                     Text(LocalizedStringKey(lane.currentRoadLayout ? "Mapped layout only" : "No"))
+                }
+                if let context = lane.straightThroughContextID {
+                    LabeledContent("Straight-through context", value: context)
+                }
+                if let distance = lane.straightThroughDistance {
+                    LabeledContent("Straight-through distance",
+                                   value: NavigationValueFormatter.distance(distance, units: .system,
+                                                                           locale: .current))
                 }
                 LabeledContent("Unavailable reason", value: lane.rejectionReason ?? "—")
                 LabeledContent("Apple route association", value: "Not permitted by data policy")

@@ -1,5 +1,21 @@
 # Data licensing
 
+## V6.7 lane guidance boundary
+
+- Valhalla native lanes are requested with the documented top-level `turn_lanes` option. The
+  `directions`/`valid`/`active` arrays are transient route metadata and are not persisted as raw
+  route histories or coordinates. Availability remains route- and deployment-dependent.
+- Independent OpenStreetMap lane association is limited to Valhalla and OSRM routes. It uses the
+  GPS-derived road tile, the same provider's route geometry, directed graph connectivity and mapped
+  turn restrictions. It never associates Apple route geometry, Apple step text, Apple identifiers
+  or Apple maneuver data with external OSM topology.
+- Apple routes may show a current-road mapped lane layout in Road Intelligence details. That layout
+  is GPS-derived only, is labelled as mapped layout, and is never presented as an Apple
+  route-specific recommendation.
+- No new external provider, key, account or backend was added. ODbL attribution remains visible.
+  Lane count, turn indications, access restrictions and destination arrays are used only when the
+  source arrays agree; missing or ambiguous data stays unknown.
+
 ## V6.6 search, Valhalla and road-intelligence boundary
 
 Review date **2026-12-04**.

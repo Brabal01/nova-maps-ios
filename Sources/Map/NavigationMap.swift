@@ -35,7 +35,9 @@ enum NavigationCameraMath {
         speed: Double?,
         maneuverDistance: Double?,
         maneuverKind: NavigationManeuver.Kind?,
-        autoZoom: Bool
+        autoZoom: Bool,
+        followingManeuverKind: NavigationManeuver.Kind? = nil,
+        followingManeuverDistance: Double? = nil
     ) -> Double {
         guard autoZoom else {
             switch mode {
@@ -71,10 +73,12 @@ enum NavigationCameraMath {
         let clampedBase = min(cap, base)
 
         guard let maneuverDistance, maneuverDistance >= 0 else { return clampedBase }
+        let followingSoon = (followingManeuverDistance ?? .infinity) <= 140 &&
+            (followingManeuverKind?.isTurn == true)
         let approachWindow: Double = switch maneuverKind {
         case .roundabout, .sharpLeft, .sharpRight, .uTurn: 380
         case .exit, .rampOn, .fork, .merge: 450
-        default: 340
+        default: followingSoon ? 440 : 340
         }
         guard maneuverDistance < approachWindow else { return clampedBase }
 
@@ -87,9 +91,11 @@ enum NavigationCameraMath {
         case .driving:
             let complexityTightening: Double = switch maneuverKind {
             case .roundabout, .sharpLeft, .sharpRight, .uTurn: 0.85
+            case .exit, .rampOn, .fork, .merge: 0.92
             default: 1.0
             }
-            close = (310 + min(v, 18) * 10) * complexityTightening
+            let consecutiveBoost = followingSoon ? 1.06 : 1.0
+            close = (310 + min(v, 18) * 10) * complexityTightening * consecutiveBoost
         case .transit:
             close = 480
         }
@@ -157,6 +163,8 @@ struct NavigationCameraFrame: Equatable {
     var topOverlayInset: CGFloat = 0
     var bottomOverlayInset: CGFloat = 0
     var upcomingManeuverKind: NavigationManeuver.Kind? = nil
+    var followingManeuverKind: NavigationManeuver.Kind? = nil
+    var followingManeuverDistance: Double? = nil
     var isStationary: Bool = false
     var gpsSignalLost: Bool = false
     var cameraState: MapCameraState = .following
@@ -167,13 +175,20 @@ struct NavigationCameraFrame: Equatable {
 
     var targetDistance: Double {
         let activeMode = walking ? .walking : mode
-        return NavigationCameraMath.adaptiveDistance(
+        let base = NavigationCameraMath.adaptiveDistance(
             mode: activeMode,
             speed: speed,
             maneuverDistance: maneuverDistance,
             maneuverKind: upcomingManeuverKind,
-            autoZoom: autoZoom
+            autoZoom: autoZoom,
+            followingManeuverKind: followingManeuverKind,
+            followingManeuverDistance: followingManeuverDistance
         )
+        // A tall lane/signboard HUD reduces the usable map area. A small bounded widening keeps
+        // the junction and its approach inside the unobstructed viewport without fighting the
+        // existing top/bottom insets.
+        let hudBoost = min(1.12, max(1.0, 1.0 + max(0, Double(topOverlayInset) - 120) / 900))
+        return base * hudBoost
     }
 
     var visualPoint: GeoPoint {
