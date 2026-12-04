@@ -8,6 +8,7 @@ enum RadarLayerState: String, Equatable, Sendable {
     case loading
     case available
     case empty
+    case filteredOut
     case stale
     case unavailable
     case regionRestricted
@@ -80,6 +81,7 @@ final class RadarLayerStore {
         case .loading: String(localized: "Loading mapped cameras")
         case .available: String(localized: "Mapped cameras available")
         case .empty: String(localized: "No mapped cameras in this area")
+        case .filteredOut: String(localized: "Camera categories are off")
         case .stale: String(localized: "Mapped camera data is stale")
         case .unavailable: String(localized: "Mapped cameras unavailable")
         case .regionRestricted: String(localized: "Radar layer restricted here")
@@ -111,7 +113,7 @@ final class RadarLayerStore {
             return
         }
         if state == .disabled || state == .consentRequired || enabledChanged || consentChanged || categoryChanged {
-            state = markers.isEmpty ? .idle : .available
+            state = markers.isEmpty ? .idle : (visibleMarkers.isEmpty ? .filteredOut : .available)
         }
         if (enabledChanged || consentChanged), let lastViewport {
             update(lastViewport)
@@ -160,10 +162,18 @@ final class RadarLayerStore {
             return
         }
         let request = RadarRequest(bounds: bounds)
+        if let previous = lastRequest,
+           let lastResultAt,
+           Date().timeIntervalSince(lastResultAt) < RadarRepository.memoryLifetime,
+           previous.bounds.contains(viewport.center) {
+            state = markers.isEmpty ? .empty : (visibleMarkers.isEmpty ? .filteredOut : .available)
+            diagnostics.visibleMarkers = visibleMarkers.count
+            return
+        }
         if request == lastRequest,
            let lastResultAt,
            Date().timeIntervalSince(lastResultAt) < RadarRepository.memoryLifetime {
-            state = markers.isEmpty ? .empty : .available
+            state = markers.isEmpty ? .empty : (visibleMarkers.isEmpty ? .filteredOut : .available)
             diagnostics.visibleMarkers = visibleMarkers.count
             return
         }
@@ -244,8 +254,11 @@ final class RadarLayerStore {
         diagnostics.phase = result.markers.isEmpty ? "empty" : "available"
         if now.timeIntervalSince(result.osmBase) > RadarRepository.sourceLifetime {
             state = .stale
-        } else if markers.isEmpty {
+        } else if result.markers.isEmpty {
             state = .empty
+        } else if visibleMarkers.isEmpty {
+            state = .filteredOut
+            diagnostics.phase = "filteredOut"
         } else {
             state = .available
         }

@@ -65,7 +65,6 @@ final class V7RadarEngineTests: XCTestCase {
     }
 
     @MainActor
-    @MainActor
     func testRadarLayerShowsMarkersWithoutNavigationAndRequiresConsent() async throws {
         let provider = FakeRadarProvider(result: Self.fetchResult(point: try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.247))))
         let store = RadarLayerStore(provider: provider)
@@ -94,7 +93,7 @@ final class V7RadarEngineTests: XCTestCase {
         store.configure(options: options, hasConsent: true)
         store.update(RadarViewport(center: GeoPoint(latitude: 49.591, longitude: 17.247)!, latitudeSpan: 0.03, longitudeSpan: 0.04))
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(store.state, .empty)
+        XCTAssertEqual(store.state, .filteredOut)
         XCTAssertTrue(store.visibleMarkers.isEmpty)
 
         let restricted = RadarLayerStore(provider: provider)

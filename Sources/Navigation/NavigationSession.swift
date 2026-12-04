@@ -216,6 +216,9 @@ final class NavigationSession {
     @ObservationIgnored private var recentAutomatic = [Date]()
     @ObservationIgnored private var lastGuidancePrefetchOffset = -Double.greatestFiniteMagnitude
     @ObservationIgnored private var lastGuidancePrefetchRouteID: UUID?
+    private enum PendingRadarCategory {
+        case camera, average, overspeed
+    }
     private struct PendingRadarAlert {
         let id: String
         let message: String
@@ -224,6 +227,7 @@ final class NavigationSession {
         let priority: Int
         let tone: Bool
         let spoken: Bool
+        let category: PendingRadarCategory
         var attempts = 0
     }
     @ObservationIgnored private var pendingRadarAlert: PendingRadarAlert?
@@ -1433,6 +1437,7 @@ final class NavigationSession {
         let expiresAt: Date
         let tone: Bool
         let spoken: Bool
+        let category: PendingRadarCategory
         switch alert {
         case .overspeed:
             id = "overspeed"
@@ -1441,6 +1446,7 @@ final class NavigationSession {
             expiresAt = now.addingTimeInterval(20)
             tone = settings.road.soundOverspeed
             spoken = settings.road.speakOverspeed
+            category = .overspeed
         case .camera(let encounter):
             id = encounter.encounterID
             message = encounter.kind.spokenTitle
@@ -1449,6 +1455,7 @@ final class NavigationSession {
             expiresAt = now.addingTimeInterval(min(30, max(10, travelTime + 5)))
             tone = roadOptions.cameraSound
             spoken = roadOptions.cameraVoice
+            category = .camera
         case .averageSpeedEntered(let relationID):
             id = "average-entered-\(relationID)"
             message = String(localized: "Entering average speed section")
@@ -1456,6 +1463,7 @@ final class NavigationSession {
             expiresAt = now.addingTimeInterval(15)
             tone = roadOptions.cameraSound
             spoken = roadOptions.cameraVoice
+            category = .average
         case .averageSpeedCompleted(let relationID):
             id = "average-completed-\(relationID)"
             message = String(localized: "Average speed section ended")
@@ -1463,6 +1471,7 @@ final class NavigationSession {
             expiresAt = now.addingTimeInterval(15)
             tone = roadOptions.cameraSound
             spoken = roadOptions.cameraVoice
+            category = .average
         }
         deliveredRadarAlerts = deliveredRadarAlerts.filter { now.timeIntervalSince($0.value) < 300 }
         if deliveredRadarAlerts[id] != nil {
@@ -1484,7 +1493,7 @@ final class NavigationSession {
         }
         pendingRadarAlert = PendingRadarAlert(id: id, message: message, detectedAt: now,
                                               expiresAt: expiresAt, priority: priority,
-                                              tone: tone, spoken: spoken)
+                                              tone: tone, spoken: spoken, category: category)
         radarDeliveryInfo.phase = "detected"
         radarDeliveryInfo.lastEvent = id
         radarDeliveryInfo.lastSuppression = nil
@@ -1504,6 +1513,17 @@ final class NavigationSession {
             pendingRadarAlert = nil
             return
         }
+        // A camera event that is no longer the current approach is obsolete. Never play a warning
+        // after the device has been passed merely because an older pending event has not expired.
+        if pending.category == .camera,
+           let current = road.details?.camera,
+           current.encounterID != pending.id {
+            pendingRadarAlert = nil
+            radarDeliveryInfo.phase = "expired"
+            radarDeliveryInfo.lastOutcome = "expired"
+            radarDeliveryInfo.expired += 1
+            return
+        }
         guard !voicePaused else {
             radarDeliveryInfo.phase = "pending"
             radarDeliveryInfo.lastSuppression = "voicePaused"
@@ -1514,8 +1534,15 @@ final class NavigationSession {
             radarDeliveryInfo.lastSuppression = "maneuverPriority"
             return
         }
+        let audio = radarAudioFlags(pending.category)
+        guard audio.tone || audio.spoken else {
+            pendingRadarAlert = nil
+            radarDeliveryInfo.phase = "suppressed"
+            radarDeliveryInfo.lastSuppression = "audioDisabled"
+            return
+        }
         let acceptance = voice.roadAlert(pending.message, settings: settings.value,
-                                          tone: pending.tone, spoken: pending.spoken)
+                                          tone: audio.tone, spoken: audio.spoken)
         pending.attempts += 1
         radarDeliveryInfo.attempts += 1
         switch acceptance {
@@ -1541,6 +1568,15 @@ final class NavigationSession {
     private func clearRadarDelivery() {
         pendingRadarAlert = nil
         deliveredRadarAlerts.removeAll()
+    }
+
+    private func radarAudioFlags(_ category: PendingRadarCategory) -> (tone: Bool, spoken: Bool) {
+        switch category {
+        case .overspeed:
+            return (settings.road.soundOverspeed, settings.road.speakOverspeed)
+        case .camera, .average:
+            return (roadOptions.cameraSound, roadOptions.cameraVoice)
+        }
     }
 
     func receive(_ input: NavigationFix, now: Date = Date()) {
