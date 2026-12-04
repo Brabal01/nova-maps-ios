@@ -9,10 +9,15 @@
   preview zoom factor, `Vycentrovat pokyn`, monotonic preview generations, bounded snapshot/target
   cache, nearby/far/Reduce Motion transition policy, live diagnostics counters, and overlay-identity
   regression coverage.
-- **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`, and the
-  `--ui-test-preview-68` debug fixture. Not executed yet.
-- **Next:** Checkpoint 1 (canonical itinerary, all-waypoint reorder, locks, visit durations, time
-  windows, optimization comparison, saved trips, migration), then `2.0.0` build `38` Fast IPA.
+- **Checkpoint 1 (implemented locally, not compiled):** 10-position canonical itinerary with
+  all-waypoint reorder, locks, visit durations, soft/hard time windows, arrive-by and DST math,
+  verified hours snapshots, Valhalla/OSRM directed matrices, exact/constraint-aware optimization,
+  Apple consent, full-route validation, comparison sheet, favorites/notes/duplicate and privacy-
+  explicit sharing. Version is `2.0.0` build `38` candidate.
+- **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
+  `V68TripPlannerTests` and the `--ui-test-preview-68` debug fixture. Not executed yet.
+- **Next:** build 38 Fast IPA compile, targeted Full Verification, physical iPhone 14 checklist,
+  then Checkpoint 2 (active-navigation stop insertion and remaining-itinerary management).
 
 ## V6.7 (`1.9.0` builds `36`/`37`) - Advanced Lane Guidance
 

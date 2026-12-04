@@ -11,13 +11,15 @@ extension RouteWaypoint {
         case nil: reference = nil
         }
         self.init(reference: reference, point: selection.point, title: selection.title, customName: selection.name,
-                  isParking: selection.item?.pointOfInterestCategory == .parking)
+                  isParking: selection.item?.pointOfInterestCategory == .parking,
+                  verifiedOpeningHours: VerifiedPlaceHoursStore.hours(for: selection))
     }
 
     init(place: PlaceResult, customName: String? = nil) {
         self.init(reference: place.item.identifier.map { .applePlace($0.rawValue) },
                   point: place.point, title: place.title, customName: customName,
-                  isParking: place.item.pointOfInterestCategory == .parking)
+                  isParking: place.item.pointOfInterestCategory == .parking,
+                  verifiedOpeningHours: VerifiedPlaceHoursStore.hours(for: place))
     }
 }
 
@@ -28,10 +30,17 @@ enum WaypointPlaceService {
         case .currentLocation:
             return RoutePlanningSession.currentWaypoint()
         case let .coordinate(point):
-            return .coordinate(point, title: waypoint.customName, customName: waypoint.customName)
+            let base = RouteWaypoint.coordinate(point,
+                                                title: waypoint.publicTitle ?? waypoint.customName,
+                                                customName: waypoint.customName)
+            return applyingMetadata(waypoint, to: base)
         case let .applePlace(rawID):
-            var result = RouteWaypoint(reference: waypoint.reference, title: waypoint.customName ??
-                String(localized: "Saved Apple Maps place"), customName: waypoint.customName)
+            var result = applyingMetadata(waypoint, to: RouteWaypoint(
+                reference: waypoint.reference,
+                title: waypoint.publicTitle ?? waypoint.customName
+                    ?? String(localized: "Saved Apple Maps place"),
+                customName: waypoint.customName
+            ))
             guard !Task.isCancelled, let identifier = MKMapItem.Identifier(rawValue: rawID) else { return result }
             let request = MKMapItemRequest(mapItemIdentifier: identifier)
             do {
@@ -42,7 +51,7 @@ enum WaypointPlaceService {
                 }
                 if !Task.isCancelled {
                     result.point = GeoPoint(coordinate: item.placemark.coordinate)
-                    result.title = waypoint.customName ?? item.name ?? result.title
+                    result.title = waypoint.publicTitle ?? waypoint.customName ?? item.name ?? result.title
                     result.isParking = item.pointOfInterestCategory == .parking
                 }
             } catch {
@@ -50,6 +59,18 @@ enum WaypointPlaceService {
             }
             return result
         }
+    }
+
+    private static func applyingMetadata(_ source: RouteItinerary.Waypoint,
+                                         to waypoint: RouteWaypoint) -> RouteWaypoint {
+        var copy = waypoint
+        copy.plannedVisitSeconds = source.plannedVisitSeconds
+        copy.timeWindow = source.timeWindow
+        copy.isLocked = source.locked
+        copy.notes = source.notes
+        copy.openingHoursRequirement = source.openingHoursRequirement ?? .none
+        copy.verifiedOpeningHours = source.verifiedOpeningHours
+        return copy
     }
 
     static func address(at point: GeoPoint) async -> String? {

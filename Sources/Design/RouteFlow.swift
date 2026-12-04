@@ -145,15 +145,15 @@ final class RouteFlow {
     func mapContent(settings: MapSettings?) -> RouteMapContent {
         guard isOpen else { return RouteMapContent() }
         var content = RouteMapContent()
-        let main = session.selected?.id
+        let main = session.displayedAlternative?.id
         let integrateTraffic = settings?.integrateTrafficIntoRoute ?? true
         let showIncidents = settings?.showTrafficIncidents ?? true
         let showDelays = settings?.showTrafficDelays ?? true
 
-        for route in session.alternatives where route.id != main {
+        for route in session.displayedAlternatives where route.id != main {
             content.paths.append(.init(id: route.id, geometry: route.legs.map(\.option.geometry), style: .alternative))
         }
-        if let route = session.selected {
+        if let route = session.displayedAlternative {
             if route.isTransit {
                 for transitLeg in route.transitLegs {
                     let style: RouteMapContent.Path.Style = transitLeg.kind == .walk
@@ -198,15 +198,15 @@ final class RouteFlow {
         }
 
         // Emit interactive ETA callout bubbles placed on the unique divergent section of each alternative (audit F-022).
-        if let selected = session.selected {
-            let fastestDuration = session.alternatives.map(\.duration).min() ?? selected.duration
+        if let selected = session.displayedAlternative {
+            let fastestDuration = session.displayedAlternatives.map(\.duration).min() ?? selected.duration
             let routePolylines: [UUID: [GeoPoint]] = Dictionary(
-                session.alternatives.map { ($0.id, $0.legs.flatMap(\.option.geometry)) },
+                session.displayedAlternatives.map { ($0.id, $0.legs.flatMap(\.option.geometry)) },
                 uniquingKeysWith: { first, _ in first }
             )
-            for alt in session.alternatives {
+            for alt in session.displayedAlternatives {
                 let allPoints = routePolylines[alt.id] ?? []
-                let others = session.alternatives.filter { $0.id != alt.id }.compactMap { routePolylines[$0.id] }
+                let others = session.displayedAlternatives.filter { $0.id != alt.id }.compactMap { routePolylines[$0.id] }
                 let rankedAnchors = ETABubbleLayout.rankedUniqueAnchors(for: allPoints, against: others)
                 guard let anchor = rankedAnchors.first else { continue }
                 let durationText = RouteText.duration(alt.duration, locale: .current)
@@ -215,7 +215,7 @@ final class RouteFlow {
                 let subtitle: String?
                 if let delayText, isSelected {
                     subtitle = delayText
-                } else if isSelected && alt.duration <= fastestDuration + 30 && session.alternatives.count > 1 {
+                } else if isSelected && alt.duration <= fastestDuration + 30 && session.displayedAlternatives.count > 1 {
                     subtitle = String(localized: "Fastest")
                 } else if !isSelected {
                     let delta = alt.duration - selected.duration

@@ -365,6 +365,100 @@ Checkpoint 1: canonical itinerary extension, all-waypoint reorder, locks, visit 
 windows, departure planning, optimization with comparison, saved trips and migration. The first
 installable V6.8 Fast IPA remains build 38.
 
+## 8a. Checkpoint 1 implementation notes
+
+Status: implemented locally; compile and runtime verification pending. Version is `2.0.0` build
+`38` candidate.
+
+### Canonical itinerary
+
+- `RouteDraft` now supports 10 positions (origin + up to eight intermediate stops + destination),
+  `moveWaypoint(id:to:)` for every position, `reorder(ids:)`, `reverseItinerary()`,
+  `setAsOrigin`, `setAsDestination`, lock-aware moves, stable UUIDs and explicit endpoint-fixing
+  flags. Moving the origin or destination reassigns roles from the resulting order.
+- `RouteWaypoint` and `RouteItinerary.Waypoint` carry optional planned visit duration, time window,
+  lock, notes, opening-hours preference, verified weekly hours and a public title. All new persisted
+  fields are optional, so V6.7 route records decode unchanged without a destructive migration.
+- `RouteRecord` adds optional favorite and notes fields. `RouteLibrary` supports favorite, private
+  notes, duplicate-with-distinct-identity and share-safe public titles.
+
+### Scheduling
+
+- `ItineraryScheduler` computes forward and arrive-by schedules from provider leg durations,
+  planned visits, waiting time and time windows. It handles overnight opening hours, whole-visit
+  checks, unknown hours, local time zones and absolute DST transitions.
+- `RoutePlanningEngine` applies visit durations to provider request timing and rewrites leg dates
+  from the validated schedule. `RoutePlan.itinerarySchedule` exposes the result.
+- Hard conflicts prevent applying an optimized order; soft conflicts remain warnings.
+- Verified opening hours are captured from exact-identity OSM enrichment through
+  `VerifiedPlaceHoursStore` and copied into saved trips. No per-stop enrichment request is launched
+  by optimization, and unknown hours are never treated as open or closed.
+
+### Optimization
+
+- `TravelTimeMatrix` is directed and supports missing entries. `ValhallaMatrixProvider` uses
+  `sources_to_targets` with costing options for avoid preferences; `OSRMMatrixProvider` uses the
+  OSRM table endpoint and rejects active avoid preferences it cannot honor.
+- `ItineraryOptimizer` uses Held-Karp exact search for fixed endpoints with ordinary static travel
+  times, constraint-aware exhaustive search for hard windows/opening hours within the 8-free-stop
+  bound, and bounded swap/reversal local search for unlocked endpoints or larger free sets. Exact,
+  constraint-aware and heuristic methods are labelled distinctly.
+- Apple routes require explicit, revocable consent before a Valhalla matrix is used. The candidate
+  order is validated with the user's selected routing provider before any comparison is shown.
+  Matrix savings are labelled as static estimates.
+- The comparison sheet shows original and suggested order, full-route driving time and distance,
+  visit/waiting time, final arrival, per-stop arrival times and conflicts. Apply, keep original and
+  cancel are explicit.
+- One matrix request and one full-route validation are used per optimization. Edits cancel the
+  previous optimization task and stale results cannot overwrite a newer draft.
+
+### Planner UI
+
+- The existing map-first planner now has one authoritative ordered itinerary list. Every position
+  is draggable, including origin and destination, with numbered map roles, lock state, planned visit,
+  arrival window, conflict indicator, scheduled arrival, row actions, endpoint fixing, reverse and
+  undo.
+- `RouteWaypointDetailsView` edits visit duration, arrival window, hard/soft constraint, lock,
+  opening-hours preference and private notes in one Save.
+- The optimization control and comparison sheet live inside the existing planner. Single-
+  destination planning remains unchanged.
+- The previous accepted route remains on the map while a replacement is calculated; it is never
+  offered as a new navigation start.
+
+### Saved trips and sharing
+
+- Saved trips support favorite, private notes, duplicate, rename, delete and share.
+- Sharing uses a preview with an explicit private-details toggle. Default output contains public
+  titles, order and planned schedule; notes, private labels, precise coordinates, route geometry and
+  restricted provider metadata are excluded.
+
+### Tests added
+
+- `Tests/V68TripPlannerTests.swift`: origin/destination reordering, locks, reverse, 10-position cap,
+  visit/waiting scheduling, soft/hard windows, overnight opening hours, unknown hours, arrive-by,
+  DST, directed asymmetric optimization, locked-stop positions, no-improvement, missing matrix
+  entries, hard-window feasibility, unlocked-endpoint heuristic, consent persistence, Valhalla body
+  and decoding, OSRM URL/decoding, metadata round-trip and legacy decode, library favorite/notes/
+  duplicate, and engine visit-duration integration.
+
+### Executed tests
+
+- None. No local Xcode or Swift toolchain is available on the Windows host.
+
+### Remaining verification
+
+- Compile through `Fast IPA Build` at build 38.
+- Run `NovaMapsTests/V68TripPlannerTests`, `NovaMapsTests/V68ManeuverPreviewRecoveryTests`,
+  `NovaMapsUITests/V68ManeuverPreviewUITests` and relevant existing planner suites through manual
+  `Full Verification`.
+- Physical iPhone 14 checklist items 1-26 and 45-49.
+
+### Next implementation step
+
+Checkpoint 2: remaining-itinerary overview during navigation, direct map-place selection, add as
+next stop, best-position insertion, destination replacement, route-context search, detour ranking,
+intermediate arrival/stay/continue, and draft recovery.
+
 ## 9. Change log
 
 - 2026-12-04: Baseline verified, branch created, source investigation and live provider probes

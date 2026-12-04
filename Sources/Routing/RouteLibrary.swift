@@ -8,6 +8,11 @@ struct RouteRecord: Codable, Equatable, Identifiable {
     var name: String
     let createdAt: Date
     var lastUsedAt: Date
+    /// Optional V6.8 metadata; older records decode as nil.
+    var isFavorite: Bool? = nil
+    var notes: String? = nil
+
+    var favorite: Bool { isFavorite == true }
 }
 
 struct RouteLibraryPayload: Codable, Equatable {
@@ -193,9 +198,46 @@ final class RouteLibrary {
         let existing = id.flatMap { id in saved.first { $0.id == id } }
             ?? saved.first { $0.itinerary.matchesTrip(itinerary) && $0.name == name }
         let record = RouteRecord(id: existing?.id ?? UUID(), itinerary: itinerary, name: name,
-                                 createdAt: existing?.createdAt ?? now, lastUsedAt: now)
+                                 createdAt: existing?.createdAt ?? now, lastUsedAt: now,
+                                 isFavorite: existing?.isFavorite, notes: existing?.notes)
         let nextSaved = [record] + saved.filter { $0.id != record.id }
         persistStore(saved: nextSaved, recent: recent)
+        return record.id
+    }
+
+    func setFavorite(_ id: UUID, _ favorite: Bool) {
+        guard !healthState.isWriteProtected, let index = saved.firstIndex(where: { $0.id == id }) else { return }
+        var nextSaved = saved
+        nextSaved[index].isFavorite = favorite
+        persistStore(saved: nextSaved, recent: recent)
+    }
+
+    func updateNotes(_ id: UUID, notes: String?) {
+        guard !healthState.isWriteProtected, let index = saved.firstIndex(where: { $0.id == id }) else { return }
+        var nextSaved = saved
+        let trimmed = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        nextSaved[index].notes = (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(500))
+        persistStore(saved: nextSaved, recent: recent)
+    }
+
+    /// Creates a new saved trip with a distinct identity. Never overwrites the source record.
+    @discardableResult
+    func duplicate(_ id: UUID, now: Date = Date()) -> UUID? {
+        guard !healthState.isWriteProtected, let source = saved.first(where: { $0.id == id }) else {
+            return nil
+        }
+        let baseName = source.name.isEmpty ? String(localized: "Trip") : source.name
+        var candidate = "\(baseName) \(String(localized: "Copy"))"
+        var suffix = 2
+        let existingNames = Set(saved.map(\.name))
+        while existingNames.contains(candidate) {
+            candidate = "\(baseName) \(String(localized: "Copy")) \(suffix)"
+            suffix += 1
+        }
+        let record = RouteRecord(id: UUID(), itinerary: source.itinerary, name: candidate,
+                                 createdAt: now, lastUsedAt: now,
+                                 isFavorite: nil, notes: source.notes)
+        persistStore(saved: [record] + saved, recent: recent)
         return record.id
     }
 

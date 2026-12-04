@@ -19,6 +19,7 @@ struct RoutePreviewContents: View {
     @State private var showSaved = false
     @State private var saving = false
     @State private var routeName = ""
+    @State private var shareRecord: RouteRecord?
 
     private var session: RoutePlanningSession { flow.session }
 
@@ -67,6 +68,7 @@ struct RoutePreviewContents: View {
             }
         }
         .sheet(item: $sharePayload) { ActivitySheet(text: $0.text) }
+        .sheet(item: $shareRecord) { RouteSharePreviewView(record: $0) }
         .confirmationDialog("Share your current location?", isPresented: $confirmLocationSharing, titleVisibility: .visible) {
             Button("Share without GPS coordinates") { share(includeCurrent: false) }
             Button("Include GPS coordinates") { share(includeCurrent: true) }
@@ -407,8 +409,11 @@ struct RoutePreviewContents: View {
                 Text("Itinerary saved").font(.footnote).foregroundStyle(.secondary)
             }
             Button("Share itinerary", systemImage: "square.and.arrow.up") {
-                if session.usesCurrentPosition { confirmLocationSharing = true }
-                else { share(includeCurrent: false) }
+                if let itinerary = RouteItinerary(draft: session.draft) {
+                    shareRecord = RouteRecord(id: UUID(), itinerary: itinerary,
+                                              name: flow.suggestedItineraryName,
+                                              createdAt: Date(), lastUsedAt: Date())
+                }
             }
             .frame(minHeight: 44)
 

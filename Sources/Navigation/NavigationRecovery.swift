@@ -18,7 +18,20 @@ struct NavigationSessionStore {
     func store(_ waypoints: [RouteWaypoint], mode: RouteMode, preferences: RoutePreferences,
                stoppedAtWaypoint: Bool, now: Date = Date()) {
         let inputs = waypoints.compactMap { point in
-            point.reference.map { RouteItinerary.Waypoint(reference: $0, customName: point.customName) }
+            point.reference.map {
+                RouteItinerary.Waypoint(
+                    reference: $0,
+                    customName: point.customName,
+                    plannedVisitSeconds: point.plannedVisitSeconds,
+                    timeWindow: point.timeWindow,
+                    isLocked: point.isLocked ? true : nil,
+                    notes: point.notes,
+                    openingHoursRequirement: point.openingHoursRequirement == .none
+                        ? nil : point.openingHoursRequirement,
+                    verifiedOpeningHours: point.verifiedOpeningHours,
+                    publicTitle: point.title
+                )
+            }
         }
         guard !inputs.isEmpty, inputs.count == waypoints.count,
               inputs.allSatisfy({ $0.reference != .currentLocation }) else { clear(); return }
@@ -32,7 +45,7 @@ struct NavigationSessionStore {
               let record = try? JSONDecoder().decode(NavigationRecovery.self, from: data),
               (0...43_200).contains(now.timeIntervalSince(record.updatedAt)),
               record.mode != .cycling,
-              (1...RouteDraft.maxStops + 1).contains(record.waypoints.count)
+              (2...(RouteDraft.maxStops + 2)).contains(record.waypoints.count)
         else { clear(); return nil }
         return record
     }

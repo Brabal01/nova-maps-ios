@@ -6,20 +6,22 @@
   `8496eae72362dad940e157da852413824bfe200d`. Tracking document:
   [docs/V6_8_SMART_TRIP_PLANNER_PREMIUM_DRIVING.md](docs/V6_8_SMART_TRIP_PLANNER_PREMIUM_DRIVING.md).
 - **Grill Me Round 1:** closed. Twelve approved decisions are recorded in the tracking document.
-- **Checkpoint 0 (implemented locally, not compiled):** separate `.maneuverPreviewManual` camera
-  ownership, multi-recognizer gesture tracking, no automatic reframing after gesture end, preserved
-  preview zoom factor with junction-readable clamping, explicit `Vycentrovat pokyn`, latest-
-  generation stale-camera rejection, bounded `ManeuverPreviewIndex` snapshots and camera-target
-  cache, nearby/far/reduce-motion transition policy, and overlay-identity protection tests.
+- **Checkpoint 1 (implemented locally, not compiled):** 10-position canonical itinerary with
+  all-waypoint drag roles, locks, visit durations, soft/hard time windows, arrive-by scheduling,
+  DST-aware schedule math, verified opening-hours snapshots, directed Valhalla/OSRM matrix
+  providers, exact/constraint-aware/bounded optimization, explicit Apple cross-provider consent,
+  full-route validation and comparison sheet, saved-trip favorites/notes/duplicate/share, and
+  privacy-explicit share preview. Version is now `2.0.0` build `38` candidate.
 - **Root causes confirmed by source inspection:** gesture end unconditionally restored
   `.maneuverPreview`; `lastPreviewManeuverID` had been cleared by
   `interruptForManualGesture()`, so the next frame re-applied automatic framing; and preview
   geometry/presented maneuvers were recomputed several times per body evaluation.
-- **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests` and the
-  `--ui-test-preview-68` debug fixture. None executed yet (no local Xcode/Swift toolchain).
-- **Next step:** Checkpoint 1 (canonical itinerary, all-waypoint reorder, locks, visit durations,
-  time windows, optimization comparison, saved trips, migration), then bump to `2.0.0` build `38`
-  and request the first V6.8 Fast IPA. Do not treat compilation as runtime acceptance.
+- **Tests added:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`,
+  `V68TripPlannerTests` and the `--ui-test-preview-68` debug fixture. None executed yet (no local
+  Xcode/Swift toolchain).
+- **Next step:** request the build 38 Fast IPA to compile Checkpoints 0-1, then run the targeted
+  Full Verification filters and the physical iPhone 14 checklist. Do not treat compilation as
+  runtime acceptance.
 
 ## V6.7 (`1.9.0` build `36` checkpoint / build `37` final) — Advanced Lane Guidance
 

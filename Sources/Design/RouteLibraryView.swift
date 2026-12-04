@@ -2,11 +2,24 @@ import SwiftUI
 
 @MainActor
 struct RouteLibraryView: View {
+    private enum LibrarySheet: Identifiable {
+        case notes(RouteRecord)
+        case share(RouteRecord)
+
+        var id: String {
+            switch self {
+            case let .notes(record): "notes-\(record.id)"
+            case let .share(record): "share-\(record.id)"
+            }
+        }
+    }
+
     let flow: RouteFlow
     @State private var editedRecord: RouteRecord?
     @State private var showingRename = false
     @State private var name = ""
     @State private var clearing = false
+    @State private var activeSheet: LibrarySheet?
     @Environment(\.locale) private var locale
 
     var body: some View {
@@ -84,10 +97,33 @@ struct RouteLibraryView: View {
             Button("Clear route history", role: .destructive) { library.clearHistory() }
             Button("Cancel", role: .cancel) {}
         }
+        .sheet(item: $activeSheet) { sheet in
+            switch sheet {
+            case let .notes(record):
+                RouteNotesEditorView(record: record, library: library)
+            case let .share(record):
+                RouteSharePreviewView(record: record)
+            }
+        }
     }
 
     private func row(_ record: RouteRecord, saved: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
+            if saved {
+                Button {
+                    NovaHaptics.selection()
+                    flow.session.library.setFavorite(record.id, !record.favorite)
+                } label: {
+                    Image(systemName: record.favorite ? "star.fill" : "star")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(record.favorite ? Color.yellow : Color.secondary)
+                        .frame(width: 34, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(record.favorite ? "Remove favorite" : "Mark favorite")
+                .accessibilityIdentifier("routeFavorite")
+            }
+
             Button {
                 flow.openRecord(record)
             } label: {
@@ -98,8 +134,16 @@ struct RouteLibraryView: View {
                         .frame(width: 30, height: 30)
                         .background(NovaPalette.accentGradient, in: Circle())
                     VStack(alignment: .leading, spacing: 3) {
-                        if !record.name.isEmpty {
-                            Text(record.name).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                        HStack(spacing: 6) {
+                            if !record.name.isEmpty {
+                                Text(record.name).font(.subheadline.weight(.bold)).foregroundStyle(.primary)
+                            }
+                            if record.notes?.isEmpty == false {
+                                Image(systemName: "note.text")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityLabel("Has notes")
+                            }
                         }
                         Text("\(waypointTitle(record.itinerary.waypoints.first)) → \(waypointTitle(record.itinerary.waypoints.last))")
                             .font(.subheadline.weight(record.name.isEmpty ? .semibold : .regular))
@@ -113,13 +157,29 @@ struct RouteLibraryView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
             Menu {
                 if saved {
+                    Button(record.favorite
+                           ? LocalizedStringKey("Remove favorite")
+                           : LocalizedStringKey("Mark favorite"),
+                           systemImage: record.favorite ? "star.slash" : "star") {
+                        flow.session.library.setFavorite(record.id, !record.favorite)
+                    }
                     Button("Rename itinerary", systemImage: "pencil") {
                         name = record.name
                         editedRecord = record
                         showingRename = true
                     }
+                    Button("Duplicate itinerary", systemImage: "plus.square.on.square") {
+                        flow.session.library.duplicate(record.id)
+                    }
+                    Button("Trip notes", systemImage: "note.text") {
+                        activeSheet = .notes(record)
+                    }
+                }
+                Button("Share itinerary", systemImage: "square.and.arrow.up") {
+                    activeSheet = .share(record)
                 }
                 Button("Delete itinerary", systemImage: "trash", role: .destructive) {
                     if saved { flow.session.library.removeSaved(record.id) }

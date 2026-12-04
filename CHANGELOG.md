@@ -1,13 +1,17 @@
 # Changelog
 
-## 2.0.0 build 38 - V6.8 Checkpoint 0: Maneuver Preview Recovery (in development, no artifact yet)
+## 2.0.0 build 38 - V6.8 Checkpoints 0-1: Maneuver Recovery & Smart Trip Planner (candidate, no artifact yet)
 
 - **Manual camera ownership:** a dedicated `maneuverPreviewManual` state keeps the selected maneuver, preview marker and instruction while the user pinch-zooms, pans or rotates. Gesture completion no longer restores automatic preview framing.
 - **Gesture correctness:** a pure multi-recognizer tracker begins ownership on the first gesture and releases it only when every simultaneous or cancelled recognizer has ended.
 - **Zoom retention:** the user's preview zoom factor is preserved across ordinary swipes, recentered on the new junction and clamped only when the junction would otherwise be unreadable. `Vycentrovat pokyn` restores automatic framing without leaving preview.
 - **Latest selection wins:** monotonic preview generations reject stale camera frames; a delayed frame from the gesture's starting generation cannot reclaim manual ownership. Nearby transitions use 0.26 s, far transitions and Reduce Motion reposition immediately.
-- **Latency:** `ManeuverPreviewIndex` caches the resolved upcoming sequence and a bounded camera-target window. Ordinary GPS/SwiftUI updates no longer rebuild the full maneuver list, and preview browsing issues no routing requests or route-overlay rebuilds.
-- **Verification:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests` and the `--ui-test-preview-68` debug fixture added. Not compiled or executed yet; Fast IPA and manual Full Verification remain mandatory.
+- **Preview latency:** `ManeuverPreviewIndex` caches the resolved upcoming sequence and a bounded camera-target window. Ordinary GPS/SwiftUI updates no longer rebuild the full maneuver list, and preview browsing issues no routing requests or route-overlay rebuilds.
+- **Canonical itinerary:** ten positions, origin/destination drag reorder, role reassignment, locks, reverse, undo, planned visit durations, soft/hard arrival windows, public titles and endpoint fixing.
+- **Scheduling:** forward and arrive-by schedules include visits, waiting, overnight opening hours, whole-visit checks, local time zones and DST. Verified exact-identity OSM hours are captured into saved trips; unknown hours never imply open or closed.
+- **Optimization:** directed Valhalla matrix and OSRM table providers; Held-Karp exact search for ordinary static trips; constraint-aware exhaustive or bounded heuristic search for hard constraints and unlocked endpoints; explicit Apple cross-provider consent; final full-route validation with the selected provider; comparison sheet with matrix-vs-validated honesty.
+- **Saved trips and sharing:** favorites, private notes, duplicate with distinct identity, share preview with default exclusion of private labels, notes, precise coordinates, route geometry and restricted provider data.
+- **Verification:** `V68ManeuverPreviewRecoveryTests`, `V68ManeuverPreviewUITests`, `V68TripPlannerTests` and the `--ui-test-preview-68` fixture added. Not compiled or executed yet; Fast IPA and manual Full Verification remain mandatory.
 
 ## 1.9.0 build 37 - V6.7 Complete: Straight-Through, Signboards & Lane Voice
 

@@ -11,12 +11,39 @@ struct RouteCameraRequest {
     var maneuver = false
 }
 
+struct OptimizationPreview: Equatable, Identifiable {
+    let originalDraft: RouteDraft
+    let candidateDraft: RouteDraft
+    let originalPlan: RoutePlan
+    let candidatePlan: RoutePlan
+    let result: ItineraryOptimizationResult
+    let originalSchedule: ItinerarySchedule?
+    let suggestedSchedule: ItinerarySchedule?
+    let matrixProvider: RoutingProviderKind
+    let routeProvider: RoutingProviderKind
+    let matrixIsStatic: Bool
+
+    var id: UUID { candidatePlan.selectedID }
+}
+
+enum RouteOptimizationState: Equatable {
+    case idle
+    case consentRequired(RoutingProviderKind)
+    case loading
+    case preview(OptimizationPreview)
+    case noImprovement
+    case failed(ItineraryOptimizationError)
+}
+
 @MainActor @Observable
 final class RoutePlanningSession {
     @ObservationIgnored private let engine: RoutePlanningEngine
     @ObservationIgnored private var calculation: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var autoRecalculate = false
+    @ObservationIgnored private var optimizationTask: Task<Void, Never>?
+    @ObservationIgnored private var optimizationGeneration = UUID()
+    @ObservationIgnored private var undoStack: [RouteDraft] = []
     @ObservationIgnored var currentPosition: () -> GeoPoint? = { nil }
     @ObservationIgnored var isOffline: () -> Bool = { false }
 
@@ -26,6 +53,11 @@ final class RoutePlanningSession {
     private(set) var resolvedWaypoints: [RouteWaypoint] = []
     private(set) var camera: RouteCameraRequest?
     private(set) var fitsOverview = false
+    private(set) var optimizationState: RouteOptimizationState = .idle
+    private(set) var canUndo = false
+    private(set) var lastAcceptedPlan: RoutePlan?
+
+    private static let maximumUndoDepth = 20
 
     init(engine: RoutePlanningEngine, library: RouteLibrary) {
         self.engine = engine
@@ -35,6 +67,21 @@ final class RoutePlanningSession {
     var selected: RouteAlternative? {
         if case let .ready(plan) = state { return plan.selected }
         return nil
+    }
+
+    /// Last successfully validated route. Used only to keep the map useful while a replacement is
+    /// being calculated; it never enables starting an obsolete navigation session.
+    var displayedAlternative: RouteAlternative? {
+        selected ?? lastAcceptedPlan?.selected
+    }
+
+    var displayedAlternatives: [RouteAlternative] {
+        let current = alternatives
+        return current.isEmpty ? (lastAcceptedPlan?.alternatives ?? []) : current
+    }
+
+    var isDisplayingStaleRoute: Bool {
+        selected == nil && lastAcceptedPlan != nil
     }
 
     var alternatives: [RouteAlternative] {
@@ -52,11 +99,20 @@ final class RoutePlanningSession {
         return []
     }
 
+    var itinerarySchedule: ItinerarySchedule? {
+        if case let .ready(plan) = state { return plan.itinerarySchedule }
+        return nil
+    }
+
     var usesCurrentPosition: Bool { draft.ordered.contains { $0.reference == .currentLocation } }
 
     func open(destination: RouteWaypoint? = nil) {
         stopWork()
+        cancelOptimization()
+        undoStack.removeAll()
+        canUndo = false
         autoRecalculate = false
+        lastAcceptedPlan = nil
         draft = RouteDraft(start: Self.currentWaypoint(), destination: destination, preferences: library.preferences)
         resolvedWaypoints = []
         camera = nil
@@ -74,6 +130,7 @@ final class RoutePlanningSession {
     }
 
     func setWaypoint(_ waypoint: RouteWaypoint, target: WaypointTarget) {
+        pushUndo(draft)
         switch target {
         case .start: draft.start = waypoint
         case .destination: draft.destination = waypoint
@@ -91,21 +148,152 @@ final class RoutePlanningSession {
     }
 
     func removeStop(_ id: UUID) {
+        guard draft.stops.contains(where: { $0.id == id }) else { return }
+        pushUndo(draft)
         draft.stops.removeAll { $0.id == id }
         changed()
     }
 
     func moveStop(from: Int, to: Int) {
-        draft.moveStop(from: from, to: to)
+        var next = draft
+        next.moveStop(from: from, to: to)
+        guard next != draft else { return }
+        pushUndo(draft)
+        draft = next
         changed()
     }
 
+    @discardableResult
+    func moveWaypoint(id: UUID, to index: Int) -> Bool {
+        var next = draft
+        guard next.moveWaypoint(id: id, to: index), next != draft else { return false }
+        pushUndo(draft)
+        draft = next
+        changed()
+        return true
+    }
+
+    @discardableResult
+    func setAsOrigin(_ id: UUID) -> Bool {
+        var next = draft
+        guard next.setAsOrigin(id), next != draft else { return false }
+        pushUndo(draft)
+        draft = next
+        changed()
+        return true
+    }
+
+    @discardableResult
+    func setAsDestination(_ id: UUID) -> Bool {
+        var next = draft
+        guard next.setAsDestination(id), next != draft else { return false }
+        pushUndo(draft)
+        draft = next
+        changed()
+        return true
+    }
+
+    func reverseItinerary() {
+        var next = draft
+        next.reverseItinerary()
+        guard next != draft else { return }
+        pushUndo(draft)
+        draft = next
+        changed()
+    }
+
+    func toggleLock(_ id: UUID) {
+        guard draft.ordered.contains(where: { $0.id == id }) else { return }
+        pushUndo(draft)
+        draft.toggleLock(id)
+        cancelOptimization()
+    }
+
+    func setFixedEndpoints(origin: Bool, destination: Bool) {
+        guard draft.fixOrigin != origin || draft.fixDestination != destination else { return }
+        draft.fixOrigin = origin
+        draft.fixDestination = destination
+        cancelOptimization()
+    }
+
+    func updateWaypoint(_ waypoint: RouteWaypoint) {
+        guard draft.ordered.contains(where: { $0.id == waypoint.id }), draft.ordered.first(where: { $0.id == waypoint.id }) != waypoint else {
+            return
+        }
+        pushUndo(draft)
+        draft.updateWaypoint(waypoint)
+        changed()
+    }
+
+    func setVisitDuration(_ seconds: TimeInterval?, for id: UUID) {
+        guard var waypoint = draft.ordered.first(where: { $0.id == id }) else { return }
+        let clamped: TimeInterval? = seconds.map { max(0, min(86_400, $0)) }
+        guard waypoint.plannedVisitSeconds != clamped else { return }
+        waypoint.plannedVisitSeconds = clamped
+        updateWaypoint(waypoint)
+    }
+
+    func setTimeWindow(_ window: WaypointTimeWindow?, for id: UUID) {
+        guard var waypoint = draft.ordered.first(where: { $0.id == id }) else { return }
+        guard waypoint.timeWindow != window else { return }
+        waypoint.timeWindow = window
+        updateWaypoint(waypoint)
+    }
+
+    func setNotes(_ notes: String?, for id: UUID) {
+        guard var waypoint = draft.ordered.first(where: { $0.id == id }) else { return }
+        let trimmed = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(500))
+        guard waypoint.notes != value else { return }
+        waypoint.notes = value
+        updateWaypoint(waypoint)
+    }
+
+    func setOpeningHoursRequirement(_ requirement: OpeningHoursRequirement, for id: UUID) {
+        guard var waypoint = draft.ordered.first(where: { $0.id == id }) else { return }
+        guard waypoint.openingHoursRequirement != requirement else { return }
+        waypoint.openingHoursRequirement = requirement
+        updateWaypoint(waypoint)
+    }
+
+    /// Batch update from the waypoint detail editor so one confirmed edit produces one undo entry
+    /// and one route recalculation.
+    func updateWaypointDetails(id: UUID, visitSeconds: TimeInterval?, timeWindow: WaypointTimeWindow?,
+                               notes: String?, locked: Bool,
+                               openingHoursRequirement: OpeningHoursRequirement) {
+        guard var waypoint = draft.ordered.first(where: { $0.id == id }) else { return }
+        let clampedVisit = visitSeconds.map { max(0, min(86_400, $0)) }
+        let trimmed = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        waypoint.plannedVisitSeconds = clampedVisit
+        waypoint.timeWindow = timeWindow
+        waypoint.notes = (trimmed?.isEmpty ?? true) ? nil : String(trimmed!.prefix(500))
+        waypoint.isLocked = locked
+        waypoint.openingHoursRequirement = openingHoursRequirement
+        updateWaypoint(waypoint)
+    }
+
+    func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        draft = previous
+        canUndo = !undoStack.isEmpty
+        changed()
+    }
+
+    private func pushUndo(_ value: RouteDraft) {
+        undoStack.append(value)
+        if undoStack.count > Self.maximumUndoDepth { undoStack.removeFirst() }
+        canUndo = true
+    }
+
     func addAlongRoute(_ waypoint: RouteWaypoint, onLeg legIndex: Int) {
+        pushUndo(draft)
         draft.insert(waypoint, beforeStop: legIndex)
         changed()
     }
 
     func swapEndpoints() {
+        guard draft.start != nil, draft.destination != nil else { return }
+        pushUndo(draft)
         let previous = draft.start
         draft.start = draft.destination
         draft.destination = previous
@@ -138,13 +326,18 @@ final class RoutePlanningSession {
 
     func replaceDraft(_ newDraft: RouteDraft) {
         stopWork()
+        cancelOptimization()
+        undoStack.removeAll()
+        canUndo = false
         draft = newDraft
         resolvedWaypoints = []
+        lastAcceptedPlan = nil
         state = .editing
         start()
     }
 
     func start() {
+        cancelOptimization()
         autoRecalculate = true
         schedule(delay: nil)
     }
@@ -155,6 +348,7 @@ final class RoutePlanningSession {
 
     func cancel() {
         stopWork()
+        cancelOptimization()
         autoRecalculate = false
         camera = nil
         fitsOverview = false
@@ -163,13 +357,17 @@ final class RoutePlanningSession {
 
     func close() {
         cancel()
+        undoStack.removeAll()
+        canUndo = false
         draft = RouteDraft()
         resolvedWaypoints = []
+        lastAcceptedPlan = nil
     }
 
     func select(_ id: RouteAlternative.ID) {
         guard case var .ready(plan) = state, plan.selectedID != id else { return }
         plan.select(id)
+        lastAcceptedPlan = plan
         state = .ready(plan)
     }
 
@@ -193,7 +391,166 @@ final class RoutePlanningSession {
         camera = nil
     }
 
+    // MARK: - Stop order optimization
+
+    var canOptimize: Bool {
+        draft.stops.count >= 2 && draft.start != nil && draft.destination != nil &&
+            draft.mode != .transit && selected != nil
+    }
+
+    func requestOptimization() {
+        guard canOptimize, let currentPlan = planSnapshot else { return }
+        guard let startPoint = draft.start?.point, let destinationPoint = draft.destination?.point,
+              startPoint.isFinite, destinationPoint.isFinite else {
+            optimizationState = .failed(.missingLocation)
+            return
+        }
+
+        let routeProvider = currentPlan.selected?.providerMetadata.provider
+            ?? RoutingSettingsStore.preferredProvider()
+        let matrixProvider: RoutingProviderKind
+        switch routeProvider {
+        case .osrm:
+            matrixProvider = .osrm
+        case .valhalla, .automatic:
+            matrixProvider = .valhalla
+        case .apple:
+            guard OptimizationSettings.crossProviderConsent() else {
+                optimizationState = .consentRequired(.apple)
+                return
+            }
+            matrixProvider = .valhalla
+        case .transitous:
+            optimizationState = .failed(.unsupportedProvider)
+            return
+        }
+
+        var resolved = draft
+        if let start = draft.start { resolved.start = resolveLocation(in: start) }
+        if let destination = draft.destination { resolved.destination = resolveLocation(in: destination) }
+        resolved.stops = draft.stops.map(resolveLocation)
+        let points = resolved.ordered.compactMap(\.point)
+        guard points.count == resolved.ordered.count else {
+            optimizationState = .failed(.missingLocation)
+            return
+        }
+        guard points.count >= 3 else { return }
+        guard points.count <= RouteDraft.maximumPositions else {
+            optimizationState = .failed(.tooManyLocations)
+            return
+        }
+        guard points.allSatisfy({ $0.latitude.isFinite && $0.longitude.isFinite }) else {
+            optimizationState = .failed(.missingLocation)
+            return
+        }
+
+        optimizationTask?.cancel()
+        let token = UUID()
+        optimizationGeneration = token
+        optimizationState = .loading
+        let provider: any TravelTimeMatrixProviding
+        switch matrixProvider {
+        case .osrm:
+            provider = OSRMMatrixProvider()
+        default:
+            provider = ValhallaMatrixProvider()
+        }
+        let mode = resolved.mode
+        let preferences = resolved.preferences
+        let now = Date()
+        let scheduleSnapshot = resolved
+        optimizationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let matrix = try await provider.matrix(for: points, mode: mode, preferences: preferences)
+                try Task.checkCancellation()
+                let result = try ItineraryOptimizer.optimize(draft: scheduleSnapshot, matrix: matrix, now: now)
+                guard self.optimizationGeneration == token, !Task.isCancelled else { return }
+                guard result.isMeaningful, result.hardConstraintsSatisfied else {
+                    self.optimizationState = .noImprovement
+                    return
+                }
+                guard let candidate = scheduleSnapshot.reordered(ids: result.order) else {
+                    self.optimizationState = .failed(.invalidMatrix)
+                    return
+                }
+                let candidatePlan = try await self.engine.calculate(candidate)
+                guard self.optimizationGeneration == token, !Task.isCancelled else { return }
+                if let schedule = candidatePlan.itinerarySchedule, schedule.hasHardConflicts {
+                    self.optimizationState = .failed(.noFeasibleOrder)
+                    return
+                }
+                let originalSchedule = currentPlan.itinerarySchedule
+                    ?? ItineraryScheduler.schedule(draft: scheduleSnapshot,
+                                                    legs: currentPlan.selected?.legs ?? [],
+                                                    now: currentPlan.calculatedAt)
+                let preview = OptimizationPreview(
+                    originalDraft: scheduleSnapshot,
+                    candidateDraft: candidate,
+                    originalPlan: currentPlan,
+                    candidatePlan: candidatePlan,
+                    result: result,
+                    originalSchedule: originalSchedule,
+                    suggestedSchedule: candidatePlan.itinerarySchedule,
+                    matrixProvider: matrixProvider,
+                    routeProvider: candidatePlan.selected?.providerMetadata.provider ?? routeProvider,
+                    matrixIsStatic: matrix.isStaticEstimate
+                )
+                self.optimizationState = .preview(preview)
+            } catch is CancellationError {
+                // A newer edit or cancellation owns the state.
+            } catch let failure as RouteFailure {
+                guard self.optimizationGeneration == token else { return }
+                _ = failure
+                self.optimizationState = .failed(.routeValidationFailed)
+            } catch let error as ItineraryOptimizationError {
+                guard self.optimizationGeneration == token else { return }
+                self.optimizationState = .failed(error)
+            } catch {
+                guard self.optimizationGeneration == token else { return }
+                self.optimizationState = .failed(.providerUnavailable)
+            }
+        }
+    }
+
+    func allowCrossProviderOptimizationAndRetry() {
+        OptimizationSettings.setCrossProviderConsent(true)
+        requestOptimization()
+    }
+
+    func cancelOptimization() {
+        optimizationTask?.cancel()
+        optimizationTask = nil
+        optimizationGeneration = UUID()
+        optimizationState = .idle
+    }
+
+    func applyOptimization() {
+        guard case let .preview(preview) = optimizationState else { return }
+        guard draft.ordered.map(\.id) == preview.originalDraft.ordered.map(\.id) else {
+            cancelOptimization()
+            return
+        }
+        pushUndo(draft)
+        draft = preview.candidateDraft
+        resolvedWaypoints = draft.ordered
+        lastAcceptedPlan = preview.candidatePlan
+        state = .ready(preview.candidatePlan)
+        optimizationState = .idle
+        autoRecalculate = true
+        if let itinerary = RouteItinerary(draft: draft) {
+            library.record(itinerary, now: Date())
+        }
+        showOverview()
+    }
+
+    private var planSnapshot: RoutePlan? {
+        if case let .ready(plan) = state { return plan }
+        return nil
+    }
+
     private func changed() {
+        cancelOptimization()
         if autoRecalculate {
             schedule(delay: .milliseconds(450))
         } else {
@@ -204,6 +561,7 @@ final class RoutePlanningSession {
     }
 
     private func schedule(delay: Duration?) {
+        cancelOptimization()
         stopWork()
         resolvedWaypoints = []
         camera = nil
@@ -237,6 +595,7 @@ final class RoutePlanningSession {
         do {
             let plan = try await engine.calculate(resolved)
             guard generation == token, !Task.isCancelled else { return }
+            lastAcceptedPlan = plan
             state = .ready(plan)
             CrashBreadcrumbs.mark("route.calculate.ready")
             if let itinerary = RouteItinerary(draft: snapshot) { library.record(itinerary, now: plan.calculatedAt) }

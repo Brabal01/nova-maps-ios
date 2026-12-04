@@ -159,6 +159,9 @@ struct PlaceDetailView: View {
                         includePhotos: !isOffline && !(settings?.lowDataMode ?? false))
             await lookAroundTask
         }
+        .onChange(of: enrichment.details?.openingHours) { _, hours in
+            VerifiedPlaceHoursStore.store(hours, for: selection)
+        }
     }
 
     private func resultPagerBar(index: Int, total: Int, onStep: @escaping (Int) -> Void) -> some View {

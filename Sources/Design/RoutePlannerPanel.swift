@@ -24,6 +24,7 @@ struct RoutePlannerPanel: View {
     let showMap: () -> Void
     let startNavigation: () -> Void
     @Environment(\.timeZone) private var timeZone
+    @State private var editingWaypoint: RouteWaypoint?
 
     private var session: RoutePlanningSession { flow.session }
 
@@ -182,70 +183,59 @@ struct RoutePlannerPanel: View {
     }
 
     private var waypoints: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
-                    waypoint("Start", target: .start, badgeColor: NovaPalette.accent,
-                             icon: "location.fill", showTopRail: false, showBottomRail: true, identifier: "routeStart")
-
-                    ForEach(Array(session.draft.stops.enumerated()), id: \.element.id) { index, stop in
-                        Divider().padding(.leading, 44)
-                        HStack(spacing: 4) {
-                            waypoint("Stop \(index + 1)", target: .stop(stop.id), badgeColor: .orange,
-                                     icon: "\(index + 1).circle.fill", showTopRail: true, showBottomRail: true,
-                                     identifier: "routeStop\(index + 1)")
-                            Menu {
-                                if index > 0 {
-                                    Button("Move earlier", systemImage: "arrow.up") {
-                                        session.moveStop(from: index, to: index - 1)
-                                    }
-                                }
-                                if index < session.draft.stops.count - 1 {
-                                    Button("Move later", systemImage: "arrow.down") {
-                                        session.moveStop(from: index, to: index + 1)
-                                    }
-                                }
-                                Button("Remove stop", systemImage: "trash", role: .destructive) {
-                                    session.removeStop(stop.id)
-                                }
-                            } label: {
-                                Image(systemName: "line.3.horizontal")
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 40, height: 44)
-                            }
-                            .accessibilityLabel("Manage stop")
-                            .draggable(stop.id.uuidString)
-                        }
-                        .dropDestination(for: String.self) { items, _ in
-                            guard let text = items.first, let id = UUID(uuidString: text),
-                                  let source = session.draft.stops.firstIndex(where: { $0.id == id }),
-                                  let destination = session.draft.stops.firstIndex(where: { $0.id == stop.id }),
-                                  source != destination else { return false }
-                            session.moveStop(from: source, to: destination)
-                            return true
-                        }
+        let ordered = session.draft.ordered
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Itinerary")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                Spacer()
+                Text("\(ordered.count)/\(RouteDraft.maximumPositions)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                Menu {
+                    Button("Reverse itinerary", systemImage: "arrow.up.arrow.down") {
+                        session.reverseItinerary()
                     }
-
-                    Divider().padding(.leading, 44)
-                    waypoint("Destination", target: .destination, badgeColor: NovaPalette.critical,
-                             icon: "mappin", showTopRail: true, showBottomRail: false, identifier: "routeDestination")
-                }
-
-                Button {
-                    NovaHaptics.selection()
-                    session.swapEndpoints()
+                    .disabled(ordered.count < 2)
+                    Button("Undo", systemImage: "arrow.uturn.backward") {
+                        session.undo()
+                    }
+                    .disabled(!session.canUndo)
+                    Divider()
+                    Toggle("Keep origin fixed", isOn: Binding(
+                        get: { session.draft.fixOrigin },
+                        set: { session.setFixedEndpoints(origin: $0, destination: session.draft.fixDestination) }
+                    ))
+                    Toggle("Keep destination fixed", isOn: Binding(
+                        get: { session.draft.fixDestination },
+                        set: { session.setFixedEndpoints(origin: session.draft.fixOrigin, destination: $0) }
+                    ))
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.subheadline.weight(.bold))
+                    Image(systemName: "ellipsis.circle")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(NovaPalette.accent)
                         .frame(width: 38, height: 38)
-                        .background(NovaPalette.accent.opacity(0.12), in: Circle())
                 }
-                .buttonStyle(.plain)
-                .disabled(session.draft.start == nil || session.draft.destination == nil)
-                .padding(.trailing, 10)
-                .accessibilityLabel("Swap start and destination")
-                .accessibilityIdentifier("routeSwap")
+                .accessibilityLabel("Itinerary actions")
+                .accessibilityIdentifier("routeItineraryActions")
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+
+            ForEach(Array(ordered.enumerated()), id: \.element.id) { index, waypoint in
+                if index > 0 {
+                    Divider().padding(.leading, 44)
+                }
+                waypointRow(waypoint, index: index, count: ordered.count)
+                    .dropDestination(for: String.self) { items, _ in
+                        guard let text = items.first, let id = UUID(uuidString: text), id != waypoint.id else {
+                            return false
+                        }
+                        return session.moveWaypoint(id: id, to: index)
+                    }
             }
 
             Divider().padding(.leading, 14)
@@ -270,54 +260,171 @@ struct RoutePlannerPanel: View {
             .buttonStyle(.plain)
             .disabled(session.draft.stops.count >= RouteDraft.maxStops)
             .accessibilityIdentifier("routeAddStop")
+
+            if session.canOptimize || optimizationIsActive {
+                Divider().padding(.leading, 14)
+                RouteOptimizationControl(session: session)
+                    .padding(12)
+            }
         }
         .novaGlassCard(radius: 20)
+        .sheet(item: $editingWaypoint) { waypoint in
+            RouteWaypointDetailsView(session: session, waypoint: waypoint)
+        }
     }
 
-    private func waypoint(_ name: LocalizedStringKey, target: WaypointTarget, badgeColor: Color,
-                          icon: String, showTopRail: Bool, showBottomRail: Bool,
-                          identifier: String) -> some View {
-        Button {
-            flow.edit(target)
-        } label: {
-            HStack(spacing: 10) {
-                VStack(spacing: 2) {
-                    Rectangle()
-                        .fill(showTopRail ? Color.secondary.opacity(0.35) : Color.clear)
-                        .frame(width: 2, height: 10)
-                    Image(systemName: icon)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 22, height: 22)
-                        .background(badgeColor.gradient, in: Circle())
-                    Rectangle()
-                        .fill(showBottomRail ? Color.secondary.opacity(0.35) : Color.clear)
-                        .frame(width: 2, height: 10)
-                }
-                .frame(width: 24)
+    private var optimizationIsActive: Bool {
+        if case .idle = session.optimizationState { return false }
+        return true
+    }
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(.caption2.weight(.bold)).foregroundStyle(.secondary).textCase(.uppercase)
-                    if let point = session.waypoint(for: target) {
-                        Text(point.title)
+    private func waypointRow(_ waypoint: RouteWaypoint, index: Int, count: Int) -> some View {
+        let isOrigin = waypoint.id == session.draft.start?.id
+        let isDestination = waypoint.id == session.draft.destination?.id
+        let name: LocalizedStringKey = isOrigin ? "Start" : (isDestination ? "Destination" : "Stop \(index)")
+        let icon = isOrigin ? "location.fill" : (isDestination ? "mappin" : "\(index).circle.fill")
+        let color = isOrigin ? NovaPalette.accent : (isDestination ? NovaPalette.critical : .orange)
+        let stop = session.itinerarySchedule?.stops.first { $0.waypointID == waypoint.id }
+        return HStack(spacing: 4) {
+            Button {
+                flow.edit(target(for: waypoint, index: index, count: count))
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(spacing: 2) {
+                        Rectangle()
+                            .fill(index > 0 ? Color.secondary.opacity(0.35) : Color.clear)
+                            .frame(width: 2, height: 10)
+                        Image(systemName: icon)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(color.gradient, in: Circle())
+                        Rectangle()
+                            .fill(index < count - 1 ? Color.secondary.opacity(0.35) : Color.clear)
+                            .frame(width: 2, height: 10)
+                    }
+                    .frame(width: 24)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 5) {
+                            Text(name)
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.secondary)
+                                .textCase(.uppercase)
+                            if waypoint.isLocked {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(NovaPalette.accent)
+                                    .accessibilityLabel("Locked position")
+                            }
+                        }
+                        Text(waypoint.title)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                    } else {
-                        Text("Choose a place")
-                            .font(.subheadline.weight(.medium))
+                        HStack(spacing: 8) {
+                            if waypoint.plannedVisit > 0 {
+                                Label(durationLabel(waypoint.plannedVisit), systemImage: "clock")
+                            }
+                            if let window = waypoint.timeWindow {
+                                Label(window.summary, systemImage: "calendar")
+                            }
+                            if let conflict = stop?.conflicts.first {
+                                Label(conflict.isHard
+                                      ? LocalizedStringKey("Conflict")
+                                      : LocalizedStringKey("Warning"),
+                                      systemImage: conflict.isHard
+                                      ? "exclamationmark.triangle.fill" : "exclamationmark.circle")
+                                    .foregroundStyle(conflict.isHard ? NovaPalette.critical : .orange)
+                            }
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let stop {
+                        Text(stop.arrival.formatted(date: .omitted, time: .shortened))
+                            .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 54)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 50)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("routePosition\(index)")
+
+            Menu {
+                if index > 0 {
+                    Button("Set as origin", systemImage: "location.fill") {
+                        _ = session.setAsOrigin(waypoint.id)
+                    }
+                }
+                if index < count - 1 {
+                    Button("Set as destination", systemImage: "mappin") {
+                        _ = session.setAsDestination(waypoint.id)
+                    }
+                }
+                if index > 0 {
+                    Button("Move earlier", systemImage: "arrow.up") {
+                        _ = session.moveWaypoint(id: waypoint.id, to: index - 1)
+                    }
+                }
+                if index < count - 1 {
+                    Button("Move later", systemImage: "arrow.down") {
+                        _ = session.moveWaypoint(id: waypoint.id, to: index + 1)
+                    }
+                }
+                Button(waypoint.isLocked
+                       ? LocalizedStringKey("Unlock position")
+                       : LocalizedStringKey("Lock position"),
+                       systemImage: waypoint.isLocked ? "lock.open" : "lock") {
+                    session.toggleLock(waypoint.id)
+                }
+                Button("Edit details", systemImage: "slider.horizontal.3") {
+                    editingWaypoint = waypoint
+                }
+                if !isOrigin && !isDestination {
+                    Button("Remove stop", systemImage: "trash", role: .destructive) {
+                        session.removeStop(waypoint.id)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 36, height: 44)
+            }
+            .accessibilityLabel("Manage position")
+
+            Image(systemName: "line.3.horizontal")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 44)
+                .contentShape(Rectangle())
+                .draggable(waypoint.id.uuidString)
+                .accessibilityLabel("Drag to reorder")
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier(identifier)
+    }
+
+    private func target(for waypoint: RouteWaypoint, index: Int, count: Int) -> WaypointTarget {
+        if waypoint.id == session.draft.start?.id { return .start }
+        if waypoint.id == session.draft.destination?.id { return .destination }
+        return .stop(waypoint.id)
+    }
+
+    private func durationLabel(_ seconds: TimeInterval) -> String {
+        let minutes = max(1, Int((seconds / 60).rounded()))
+        if minutes >= 60 {
+            let hours = minutes / 60
+            let rem = minutes % 60
+            return rem == 0 ? "\(hours) h" : "\(hours) h \(rem) min"
+        }
+        return "\(minutes) min"
     }
 
     private var scheduleChoice: ScheduleChoice {

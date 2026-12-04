@@ -5,16 +5,23 @@
 - **Checkpoint 0 is implemented locally but not compiled.** No local Xcode or Swift toolchain is
   available on the Windows host. Fast IPA compilation, targeted Full Verification and the physical
   iPhone 14 checklist remain mandatory.
+- **Checkpoint 1 is implemented locally but not compiled.** Canonical itinerary, scheduling and
+  optimization have deterministic tests but no executed test evidence yet.
 - **Preview latency separation is instrumented, not measured on a device.** The local snapshot
   index, target-cache hits/misses and rebuild time are exposed in the existing live diagnostics
   overlay. MapKit base-map tile loading and uncached remote imagery remain outside application
   control and are not claimed to be instant.
-- **Camera zoom retention is clamped.** Extremely close or extremely wide manual zoom is limited
-  when the junction and its approach/exit legs would become unreadable. This is intentional.
-- **Reduce Motion and physical gesture behavior are compile/test pending.** The transition policy
-  and multi-recognizer ownership are covered by deterministic tests; real-device pinch, pan,
-  rotation and combined-gesture behavior must be confirmed.
-- **V6.8 planner, active-navigation and premium-driving features are not implemented yet.**
+- **Opening hours depend on verified exact-identity OSM enrichment.** Unknown hours are neither
+  open nor closed. A hard requirement without reliable hours is reported as unverifiable and the
+  itinerary is not marked feasible.
+- **Time-dependent optimization is not provided by the tested Valhalla deployment.** Arrive-by and
+  matrix comparisons use static estimates and are labelled as such. OSRM matrix optimization is
+  rejected when avoidance preferences cannot be honored.
+- **Exact optimization scope is bounded.** Held-Karp exact search applies to fixed endpoints and
+  ordinary static travel times; hard windows/opening hours use a constraint-aware bounded search,
+  and unlocked endpoints use a deterministic heuristic. No global optimality is claimed for those
+  cases.
+- **V6.8 active-navigation and premium-driving features are not implemented yet.**
 
 ## V6.7 (`1.9.0` builds `36`/`37`)
 

@@ -228,14 +228,28 @@ struct RouteWaypoint: Identifiable, Equatable, Sendable {
     var title: String
     var customName: String?
     var isParking = false
+    /// Optional planned dwell time at an intermediate stop.
+    var plannedVisitSeconds: TimeInterval? = nil
+    var timeWindow: WaypointTimeWindow? = nil
+    var isLocked = false
+    var notes: String? = nil
+    var openingHoursRequirement: OpeningHoursRequirement = .none
+    /// Verified weekly hours captured for this exact place identity, if available.
+    var verifiedOpeningHours: WaypointOpeningHours? = nil
 
     static func coordinate(_ point: GeoPoint, title: String? = nil, customName: String? = nil) -> Self {
         Self(reference: .coordinate(point), point: point, title: title ?? point.copyText, customName: customName)
     }
+
+    var plannedVisit: TimeInterval {
+        max(0, min(86_400, plannedVisitSeconds ?? 0))
+    }
 }
 
 struct RouteDraft: Equatable, Sendable {
-    static let maxStops = 5
+    /// Origin + up to eight intermediate stops + destination.
+    static let maxStops = 8
+    static let maximumPositions = maxStops + 2
 
     var start: RouteWaypoint?
     var destination: RouteWaypoint?
@@ -243,9 +257,17 @@ struct RouteDraft: Equatable, Sendable {
     var mode: RouteMode = .driving
     var preferences = RoutePreferences()
     var schedule: RouteSchedule = .now
+    /// Ordinary planning keeps the origin and destination fixed. The user can explicitly unlock
+    /// either endpoint to include it in optimization.
+    var fixOrigin = true
+    var fixDestination = true
 
     var ordered: [RouteWaypoint] {
         [start].compactMap { $0 } + (mode.supportsIntermediateStops ? stops : []) + [destination].compactMap { $0 }
+    }
+
+    var lockedWaypointIDs: Set<UUID> {
+        Set(ordered.filter(\.isLocked).map(\.id))
     }
 
     mutating func insert(_ waypoint: RouteWaypoint, beforeStop index: Int) {
@@ -257,12 +279,127 @@ struct RouteDraft: Equatable, Sendable {
         guard stops.indices.contains(from), stops.indices.contains(to), from != to else { return }
         stops.insert(stops.remove(at: from), at: to)
     }
+
+    /// Moves any itinerary position, including the origin and destination. Roles are reassigned
+    /// from the resulting order. Locked stops are fixed anchors; a move crossing one is rejected.
+    @discardableResult
+    mutating func moveWaypoint(id: UUID, to destinationIndex: Int) -> Bool {
+        var list = ordered
+        guard let source = list.firstIndex(where: { $0.id == id }) else { return false }
+        guard !list[source].isLocked else { return false }
+        let target = max(0, min(destinationIndex, list.count - 1))
+        guard source != target else { return true }
+        let low = min(source, target)
+        let high = max(source, target)
+        if list[low...high].contains(where: { $0.id != id && $0.isLocked }) {
+            return false
+        }
+        list.insert(list.remove(at: source), at: target)
+        assignRoles(from: list)
+        return true
+    }
+
+    /// Reorders the itinerary to an explicit stable identity sequence. Unknown or duplicate IDs
+    /// are rejected so a stale drag cannot corrupt the draft.
+    @discardableResult
+    mutating func reorder(ids: [UUID]) -> Bool {
+        let list = ordered
+        guard ids.count == list.count, Set(ids).count == ids.count else { return false }
+        let byID = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+        guard let reordered = ids.compactMap({ byID[$0] }).nilIfCountDiffers(from: list.count) else {
+            return false
+        }
+        assignRoles(from: reordered)
+        return true
+    }
+
+    func reordered(ids: [UUID]) -> RouteDraft? {
+        var copy = self
+        guard copy.reorder(ids: ids) else { return nil }
+        return copy
+    }
+
+    mutating func reverseItinerary() {
+        guard ordered.count >= 2 else { return }
+        assignRoles(from: ordered.reversed())
+    }
+
+    @discardableResult
+    mutating func setAsOrigin(_ id: UUID) -> Bool {
+        moveWaypoint(id: id, to: 0)
+    }
+
+    @discardableResult
+    mutating func setAsDestination(_ id: UUID) -> Bool {
+        moveWaypoint(id: id, to: max(0, ordered.count - 1))
+    }
+
+    mutating func toggleLock(_ id: UUID) {
+        if var value = start, value.id == id {
+            value.isLocked.toggle()
+            start = value
+            return
+        }
+        if var value = destination, value.id == id {
+            value.isLocked.toggle()
+            destination = value
+            return
+        }
+        if let index = stops.firstIndex(where: { $0.id == id }) {
+            stops[index].isLocked.toggle()
+        }
+    }
+
+    mutating func updateWaypoint(_ waypoint: RouteWaypoint) {
+        if start?.id == waypoint.id { start = waypoint; return }
+        if destination?.id == waypoint.id { destination = waypoint; return }
+        if let index = stops.firstIndex(where: { $0.id == waypoint.id }) {
+            stops[index] = waypoint
+        }
+    }
+
+    private mutating func assignRoles<S: Sequence>(from list: S) where S.Element == RouteWaypoint {
+        let values = Array(list)
+        guard !values.isEmpty else {
+            start = nil
+            destination = nil
+            stops = []
+            return
+        }
+        start = values.first
+        if values.count >= 2 {
+            destination = values.last
+            stops = Array(values.dropFirst().dropLast())
+        } else {
+            destination = nil
+            stops = []
+        }
+    }
+}
+
+private extension Array {
+    func nilIfCountDiffers(from count: Int) -> [Element]? {
+        self.count == count ? self : nil
+    }
 }
 
 struct RouteItinerary: Codable, Equatable, Sendable {
     struct Waypoint: Codable, Equatable, Sendable {
         let reference: RouteReference
         let customName: String?
+        // Optional V6.8 metadata. Missing keys in older records decode as nil and therefore
+        // preserve the previous behavior without a destructive migration.
+        var plannedVisitSeconds: TimeInterval? = nil
+        var timeWindow: WaypointTimeWindow? = nil
+        var isLocked: Bool? = nil
+        var notes: String? = nil
+        var openingHoursRequirement: OpeningHoursRequirement? = nil
+        var verifiedOpeningHours: WaypointOpeningHours? = nil
+        /// Public display title captured when the trip is saved. Sharing must not depend on a
+        /// private saved-place label that is not present here.
+        var publicTitle: String? = nil
+
+        var locked: Bool { isLocked ?? false }
     }
 
     let waypoints: [Waypoint]
@@ -272,8 +409,19 @@ struct RouteItinerary: Codable, Equatable, Sendable {
 
     init?(draft: RouteDraft) {
         guard draft.start != nil, draft.destination != nil else { return nil }
-        let points = draft.ordered.compactMap { waypoint in
-            waypoint.reference.map { Waypoint(reference: $0, customName: waypoint.customName) }
+        let points = draft.ordered.compactMap { waypoint -> Waypoint? in
+            guard let reference = waypoint.reference else { return nil }
+            return Waypoint(
+                reference: reference,
+                customName: waypoint.customName,
+                plannedVisitSeconds: waypoint.plannedVisitSeconds,
+                timeWindow: waypoint.timeWindow,
+                isLocked: waypoint.isLocked ? true : nil,
+                notes: waypoint.notes,
+                openingHoursRequirement: waypoint.openingHoursRequirement == .none ? nil : waypoint.openingHoursRequirement,
+                verifiedOpeningHours: waypoint.verifiedOpeningHours,
+                publicTitle: waypoint.title
+            )
         }
         guard points.count == draft.ordered.count else { return nil }
         waypoints = points
@@ -604,8 +752,13 @@ struct RouteLeg: Identifiable, Equatable, Sendable {
 }
 
 struct RouteAlternative: Identifiable, Equatable, Sendable {
-    let id = UUID()
+    let id: UUID
     let legs: [RouteLeg]
+
+    init(id: UUID = UUID(), legs: [RouteLeg]) {
+        self.id = id
+        self.legs = legs
+    }
 
     var distance: Double { legs.reduce(0) { $0 + $1.option.distance } }
     var duration: TimeInterval { legs.reduce(0) { $0 + $1.option.duration } }
@@ -628,6 +781,9 @@ struct RoutePlan: Equatable, Sendable {
     let waypoints: [RouteWaypoint]
     var alternatives: [RouteAlternative]
     var selectedID: RouteAlternative.ID
+    /// Schedule including visit durations, waiting time and time-window/opening-hours conflicts for
+    /// the selected alternative. It is derived and never persisted.
+    var itinerarySchedule: ItinerarySchedule? = nil
 
     var selected: RouteAlternative? { alternatives.first { $0.id == selectedID } }
     var alternativeSearchLimited = false

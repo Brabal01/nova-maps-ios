@@ -22,6 +22,40 @@ struct ParsedOpeningHours: Equatable, Sendable {
     /// Public-holiday or seasonal rules are present but cannot be evaluated reliably offline.
     /// The detail view must show the limitation and must not claim a confident open state.
     var hasSpecialRules = false
+
+    /// Converts the verified weekly schedule into the itinerary planning snapshot. Returns nil
+    /// when any range cannot be interpreted exactly; unknown data is never fabricated.
+    var waypointHours: WaypointOpeningHours? {
+        guard !schedule.isEmpty else { return nil }
+        var intervals: [WaypointOpeningHours.Interval] = []
+        for day in schedule where !day.isClosed {
+            let normalized = day.rangesText.replacingOccurrences(of: "-", with: "–")
+            for range in normalized.split(separator: ",") {
+                let parts = range.split(separator: "–").map {
+                    $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                guard parts.count == 2,
+                      let start = Self.minutes(parts[0]),
+                      let end = Self.minutes(parts[1]),
+                      start != end else { return nil }
+                // DaySchedule is Monday=0...Sunday=6; Calendar weekday is Sunday=1...Saturday=7.
+                let weekday = ((day.weekdayIndex + 1) % 7) + 1
+                intervals.append(.init(weekday: weekday, startMinute: start, endMinute: end))
+            }
+        }
+        guard !intervals.isEmpty, intervals.allSatisfy(\.isValid) else { return nil }
+        return WaypointOpeningHours(intervals: intervals,
+                                     timeZoneIdentifier: TimeZone.current.identifier,
+                                     hasUnsupportedExceptions: hasSpecialRules)
+    }
+
+    private static func minutes(_ value: String) -> Int? {
+        let parts = value.split(separator: ":")
+        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0...24).contains(hour), (0...59).contains(minute) else { return nil }
+        let total = hour * 60 + minute
+        return total <= 1_440 ? total : nil
+    }
 }
 
 enum OpeningHoursParser {
