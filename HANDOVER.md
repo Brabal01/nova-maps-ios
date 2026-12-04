@@ -13,11 +13,19 @@
   insertion rejection with explicit override and final-schedule validation, validated-route reuse,
   matrix vs validated estimate labelling, departure-evidence auto-continue, explicit Stay override,
   parking clearance correction and background traffic suppression.
-- **Tests added:** `V69LifecycleRecoveryTests`; updated `NavigationEngineTests` arrival assertions
-  and added an explicit-Stay override test. Not executed yet.
-- **Build 43 Fast IPA:** pending.
-- **Not verified:** compilation, XCTest, UI tests, Release Smoke and every physical iPhone 14
-  journey. Compilation is not runtime acceptance.
+- **Tests added:** `V69LifecycleRecoveryTests`, `V69ResourcePolicyTests`, `V69LongSessionTests`;
+  `NavigationEngineTests` updated for departure-evidence arrival with an explicit-Stay override.
+  Not executed yet.
+- **Build 43 Fast IPA (verified compile/package):** [run 47361449170](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170)
+  **succeeded** at `501bbe7`, artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170/artifacts/15854647318),
+  `5,039,073` bytes, ZIP digest `sha256:5d76fddfcc9c4e113d66e4ca7d5dbc79f4d394f5aa9b648df599b0c01c19f970`,
+  `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
+- **Build 44 (final):** implementation in progress; includes adaptive resource policy, thermal/Low
+  Power/memory-pressure handling, audio interruption and route-change recovery, GPS outage notice,
+  offline deviation policy, mapped motorway service areas and runtime diagnostics.
+- **Not verified:** XCTest, UI tests, Release Smoke and every physical iPhone 14 journey. Compilation
+  is not runtime acceptance.
 
 ## V6.8 (`2.0.0` build `42`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 

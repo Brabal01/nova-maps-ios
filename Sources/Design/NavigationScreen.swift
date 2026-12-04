@@ -6,7 +6,7 @@ import Combine
 @MainActor
 struct NavigationScreen: View {
     private enum Sheet: Identifiable {
-        case configuration, waypoints, layers, parkedCar, tripSummary
+        case configuration, waypoints, layers, parkedCar, tripSummary, serviceAreas
         case mapPlace(NavigationPlaceCandidate)
 
         var id: String {
@@ -16,6 +16,7 @@ struct NavigationScreen: View {
             case .layers: "layers"
             case .parkedCar: "parkedCar"
             case .tripSummary: "tripSummary"
+            case .serviceAreas: "serviceAreas"
             case let .mapPlace(candidate): "mapPlace-\(candidate.id.uuidString)"
             }
         }
@@ -281,6 +282,8 @@ struct NavigationScreen: View {
             case .tripSummary:
                 TripSummaryView(summary: session.currentTripSummary, store: tripHistory,
                                 units: mapSettings.units, locale: locale)
+            case .serviceAreas:
+                ServiceAreaListView(session: session, units: mapSettings.units, locale: locale)
             }
         }
         #if DEBUG
@@ -487,6 +490,8 @@ struct NavigationScreen: View {
                     sheet = .waypoints
                     session.corridorSearch(category,
                                            scope: session.supportsAheadSearch ? .ahead : .nearby)
+                } onServiceAreas: {
+                    sheet = .serviceAreas
                 }
             }
 

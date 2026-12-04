@@ -139,6 +139,20 @@ final class NavigationEventLog {
         var activeSubsystem: String = "explorer"
         var mapAnnotationCount: Int = 0
         var searchCacheEntries: Int = 0
+        var foregroundTransitions: Int = 0
+        var backgroundTransitions: Int = 0
+        var memoryPressureEvents: Int = 0
+        var recoveryWrites: Int = 0
+        var recoveryWriteFailures: Int = 0
+        var locationFixesAccepted: Int = 0
+        var locationFixesRejected: Int = 0
+        var audioInterruptions: Int = 0
+        var audioRouteChanges: Int = 0
+        var thermalState: String = "nominal"
+        var lowPowerMode: Bool = false
+        var resourcePolicy: String = "Balanced"
+        var backgroundServiceRequested: Bool = false
+        var liveActivities: String = "deferred"
         var lastErrorCode: String? = nil
         var cameraAuthority: String = "browse"
         var cameraReason: String = "browse"
@@ -176,6 +190,47 @@ final class NavigationEventLog {
         if let annotationCount { runtimeHealth.mapAnnotationCount = max(0, annotationCount) }
         if let searchCacheEntries { runtimeHealth.searchCacheEntries = max(0, searchCacheEntries) }
         if let lastErrorCode { runtimeHealth.lastErrorCode = lastErrorCode }
+    }
+
+    func recordForegroundTransition(_ active: Bool) {
+        if active { runtimeHealth.foregroundTransitions += 1 } else { runtimeHealth.backgroundTransitions += 1 }
+    }
+
+    func recordMemoryPressure() {
+        runtimeHealth.memoryPressureEvents += 1
+    }
+
+    func recordRecoveryWrite(_ result: NavigationRecoveryWriteResult) {
+        switch result {
+        case .saved:
+            runtimeHealth.recoveryWrites += 1
+        case .preservedPrevious, .invalid:
+            runtimeHealth.recoveryWriteFailures += 1
+        case .unsupportedMode:
+            break
+        }
+    }
+
+    func recordLocationFix(accepted: Bool) {
+        if accepted { runtimeHealth.locationFixesAccepted += 1 } else { runtimeHealth.locationFixesRejected += 1 }
+    }
+
+    func recordAudioInterruption() {
+        runtimeHealth.audioInterruptions += 1
+    }
+
+    func recordAudioRouteChange() {
+        runtimeHealth.audioRouteChanges += 1
+    }
+
+    func recordResourceState(thermal: String, lowPower: Bool, policy: String,
+                             backgroundServiceRequested: Bool) {
+        if runtimeHealth.thermalState != thermal { runtimeHealth.thermalState = thermal }
+        if runtimeHealth.lowPowerMode != lowPower { runtimeHealth.lowPowerMode = lowPower }
+        if runtimeHealth.resourcePolicy != policy { runtimeHealth.resourcePolicy = policy }
+        if runtimeHealth.backgroundServiceRequested != backgroundServiceRequested {
+            runtimeHealth.backgroundServiceRequested = backgroundServiceRequested
+        }
     }
 
     /// Records which context currently owns the camera and what span the last search write produced.
@@ -233,6 +288,8 @@ final class NavigationEventLog {
         didSet { if !enabled { entries.removeAll() } }
     }
     var showLiveOverlay = false
+    static let maximumEntriesForTesting = 300
+
     private(set) var entries: [Entry] = []
     private(set) var renderDiagnostics = RouteRenderDiagnostics()
 
@@ -288,7 +345,9 @@ final class NavigationEventLog {
         )
         guard entry != entries.last else { return }
         entries.append(entry)
-        if entries.count > 300 { entries.removeFirst(entries.count - 300) }
+        if entries.count > Self.maximumEntriesForTesting {
+            entries.removeFirst(entries.count - Self.maximumEntriesForTesting)
+        }
     }
 
     func clear() {

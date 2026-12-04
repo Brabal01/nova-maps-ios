@@ -42,7 +42,8 @@ final class ManeuverPreviewIndex {
     private var indexByID: [UUID: Int] = [:]
     private var targets: [UUID: ManeuverPreviewCameraTarget] = [:]
     private var targetOrder: [UUID] = []
-    private let maximumCachedTargets = 12
+    static let maximumCachedTargetsForTesting = 12
+    private let maximumCachedTargets = ManeuverPreviewIndex.maximumCachedTargetsForTesting
     private let precomputedTargets = 4
 
     var count: Int { maneuvers.count }

@@ -220,6 +220,9 @@ final class NavigationSession {
     /// Last maneuver-associated cue, kept for the strict interruption replay validation.
     @ObservationIgnored private var lastManeuverCue: (text: String, routeID: UUID, maneuverID: UUID,
                                                      distance: Double, at: Date)?
+    @ObservationIgnored private var outageStartedAt: Date?
+    @ObservationIgnored private var outageNoticeSpoken = false
+    @ObservationIgnored private var gpsRecoveredAt: Date?
 
     init(provider: (any RoutingProvider)? = nil, location: (any NavigationLocationSource)? = nil,
          defaults: UserDefaults = .standard, roadProvider: (any RoadIntelligenceProvider)? = nil) {
@@ -246,6 +249,8 @@ final class NavigationSession {
         voice.onInterruptionReplay = { [weak self] text, priority in
             self?.replayInterruptedCue(text, priority: priority)
         }
+        voice.onAudioInterruption = { [weak self] in self?.log.recordAudioInterruption() }
+        voice.onAudioRouteChange = { [weak self] in self?.log.recordAudioRouteChange() }
     }
 
     deinit {
@@ -468,7 +473,9 @@ final class NavigationSession {
     }
 
     func setForeground(_ active: Bool) {
+        let changed = self.active != active
         self.active = active
+        if changed { log.recordForegroundTransition(active) }
         if !active, !guided {
             // Guided navigation keeps its verified average-speed section across a background
             // transition. Free Drive is foreground-only and releases its road session.
@@ -491,6 +498,7 @@ final class NavigationSession {
         memoryPressureUntil = Date().addingTimeInterval(120)
         memoryPressureActive = true
         road.releaseDisposableCaches()
+        log.recordMemoryPressure()
         log.note(state: state, progress: progress, event: "memoryPressure")
         refreshResourcePolicy()
     }
@@ -522,8 +530,17 @@ final class NavigationSession {
         return age < 2 ? String(localized: "Now") : "\(Int(age)) s"
     }
 
-    private func refreshResourcePolicy(now: Date = Date()) {
-        if let until = memoryPressureUntil, now >= until {
+    private func thermalName(_ state: ProcessInfo.ThermalState) -> String {
+        switch state {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
+    }
+
+    private func refreshResourcePolicy(now: Date = Date()) {        if let until = memoryPressureUntil, now >= until {
             memoryPressureUntil = nil
             memoryPressureActive = false
         }
@@ -542,6 +559,12 @@ final class NavigationSession {
         let decision = resourcePolicy.update(input, now: now)
         resourceDecision = decision
         if resourceProfile != decision.profile { resourceProfile = decision.profile }
+        log.recordResourceState(
+            thermal: thermalName(ProcessInfo.processInfo.thermalState),
+            lowPower: input.lowPower,
+            policy: decision.profile.rawValue,
+            backgroundServiceRequested: guided && settings.value.background
+        )
         // A stationary hold or a pause intentionally stopped location; never restart it merely to
         // apply a policy.
         guard state != .idle, state != .ended, state != .paused,
@@ -1392,6 +1415,7 @@ final class NavigationSession {
         }
 
         guard let update = tracker.receive(input, now: now, allowArrival: !needsRefresh && state != .recalculating) else {
+            log.recordLocationFix(accepted: false)
             let profile = NavigationProfile(mode: mode)
             gpsQuality = NavigationGPSQuality.evaluate(
                 accuracy: input.accuracy,
@@ -1415,7 +1439,14 @@ final class NavigationSession {
         }
         frame = update
         lastFixTime = input.time
+        log.recordLocationFix(accepted: true)
+        let previousQuality = gpsQuality
         gpsQuality = location.approximate ? .approximate : update.gpsQuality
+        if update.gpsQuality == .reliable {
+            if previousQuality.isDegraded { gpsRecoveredAt = now }
+            outageStartedAt = nil
+            outageNoticeSpoken = false
+        }
         refreshResourcePolicy(now: now)
         if var updatedProgress = update.progress {
             updatedProgress.current = updatedProgress.current.map(presentedManeuver)
@@ -1441,16 +1472,21 @@ final class NavigationSession {
         }
         if update.deviation != nil, guided {
             deviationActive = true
-            needsRefresh = true
             voice.stop()
             log.note(state: state, progress: progress, event: update.deviation == .oppositeDirection ? "opposedCourse" : "offRoute")
+            let stabilized = gpsRecoveredAt.map { now.timeIntervalSince($0) >= 5 } ?? true
             if simulated {
                 message = .deviation
             } else if offline() {
+                needsRefresh = true
                 message = .offline
-            } else if routeTask == nil, !automaticBlocked {
+            } else if routeTask == nil, !automaticBlocked, stabilized {
+                needsRefresh = true
                 message = .deviation
                 requestRoute(to: remainingTargets, purpose: .replace, manual: false)
+            } else if !stabilized {
+                // A single returning fix never triggers an immediate reroute.
+                message = .deviation
             }
         } else if update.progress?.reliable == true, deviationActive, routeTask == nil {
             deviationActive = false
@@ -1547,14 +1583,26 @@ final class NavigationSession {
         road.expire(now: now)
         let profile = NavigationProfile(mode: mode)
         let stale = now.timeIntervalSince(lastFixTime ?? startedAt) > profile.staleAfter
-        if stale && state != .recalculating && state != .startMismatch && state != .gpsUnavailable {
-            state = .gpsUnavailable
-            if !simulated && location.denied {
-                message = .permission
-            } else {
-                message = !simulated && location.approximate ? .approximate : .stale
+        if stale && state != .recalculating && state != .startMismatch {
+            if state != .gpsUnavailable {
+                state = .gpsUnavailable
+                if !simulated && location.denied {
+                    message = .permission
+                } else {
+                    message = !simulated && location.approximate ? .approximate : .stale
+                }
+                voice.stop()
             }
-            voice.stop()
+            if outageStartedAt == nil { outageStartedAt = now }
+            let canAnnounce = active || settings.value.background
+            if canAnnounce, !simulated, !outageNoticeSpoken,
+               let started = outageStartedAt,
+               now.timeIntervalSince(started) >= 60,
+               settings.value.voice != .muted, !voicePaused {
+                outageNoticeSpoken = true
+                speak(String(localized: "GPS signal lost. Guidance resumes when location returns."),
+                      replayable: false)
+            }
         }
         // Short tunnel/dropout continuity: move only the displayed marker from the last reliable
         // fix. Progress, maneuvers, arrival and average-speed distance stay frozen.
@@ -1880,6 +1928,7 @@ final class NavigationSession {
                                  observedDistance: observedTripDistance,
                                  originalDestination: originalDestination, now: now)
         recoveryWarning = warning(for: result)
+        log.recordRecoveryWrite(result)
         recovery = store.read(now: now)
         recoveryNote = store.note(now: now)
     }

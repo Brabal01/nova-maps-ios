@@ -41,6 +41,8 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
     private var replayTask: Task<Void, Never>?
     /// The session validates the cue against the current route and maneuver before speaking.
     var onInterruptionReplay: ((String, SpeechPriority) -> Void)?
+    var onAudioInterruption: (() -> Void)?
+    var onAudioRouteChange: (() -> Void)?
 
     override init() {
         super.init()
@@ -60,6 +62,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                         return nil
                     }()
                     self.interrupted = true
+                    self.onAudioInterruption?()
                     self.stop()
                     self.interruptedSpeech = cue.map { (text: $0.0, priority: $0.1, at: Date()) }
                 case .ended:
@@ -80,6 +83,7 @@ final class NavigationVoice: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlaye
                       change == .oldDeviceUnavailable else { return }
                 // Headphones or car Bluetooth disappeared. Never continue the sentence through the
                 // iPhone speaker and never replay it on the new output.
+                self.onAudioRouteChange?()
                 self.stop()
             }
         }

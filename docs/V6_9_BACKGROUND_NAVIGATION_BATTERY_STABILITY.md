@@ -178,15 +178,64 @@ Implemented:
   rejection, feasible insertion, parking clearance). `NavigationEngineTests` arrival expectations
   updated for the departure-evidence policy plus an explicit-Stay override test.
 
-Not verified yet: compilation, XCTest, UI tests, Release Smoke, Fast IPA packaging, physical device.
+- **Build 43 Fast IPA (verified compile/package):** [run 47361449170](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170)
+  **succeeded** at `501bbe7`. Artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170/artifacts/15854647318),
+  `5,039,073` bytes, ZIP digest
+  `sha256:5d76fddfcc9c4e113d66e4ca7d5dbc79f4d394f5aa9b648df599b0c01c19f970`,
+  `UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`. The IPA SHA-256 is in the artifact
+  manifest.
 
-### Checkpoint 2 — build 44
+Not verified yet: XCTest, UI tests, Release Smoke, Full Verification, physical device.
 
-Pending. Scope: battery/thermal/memory/network intelligence, audio recovery, GPS degradation,
-service areas, diagnostics, long-session simulation, final regression verification.
+### Checkpoint 2 — build 44 (implementation in progress)
+
+- Adaptive resource policy (`NavigationResourcePolicy`): automatic Balanced / Battery Saver /
+  Maximum Accuracy with hysteresis; location accuracy is never reduced near a maneuver or while
+  walking; Low Power Mode, thermal state and memory pressure are observed centrally.
+- Optional work suppression: traffic refresh, alternative checks, topology prefetch and parking
+  discovery are gated by the policy; Free Drive remains foreground-only.
+- Memory-pressure handling releases only reconstructible caches (preview targets, straight-lane
+  cache, road prefetch tiles) and never route/itinerary/recovery state.
+- Audio interruption resumption: one cancellable second, then strict route/maneuver/cue-window/
+  reliability/state/voice validation; route-change handling cancels speech on output loss and never
+  restarts through the speaker.
+- GPS degradation: 5 s display-only dead reckoning already existing; one spoken notice per genuine
+  outage after ~60 s; no announcement when location was intentionally stopped; five-second
+  stabilization before ordinary off-route rerouting; predicted positions never establish progress,
+  arrival, speed or average-speed distance.
+- Offline deviation: obsolete guidance stops, offline state is explicit, no polling, one gated
+  reroute on connectivity return.
+- Mapped motorway service areas: user-initiated, cache-first Overpass lookup for
+  `highway=services` / `highway=rest_area` within 30 km of the user's own reliable fix, direction-
+  aware, with mapped-facility attribution and no live-availability claim.
+- Runtime diagnostics section and privacy-safe counters for transitions, memory pressure, recovery
+  writes, accepted/rejected fixes, audio events, thermal state, Low Power Mode and policy.
+- Tests added: `V69ResourcePolicyTests`, `V69LongSessionTests`. Build 43 tests remain unexecuted.
 
 ## 9. Next implementation step
 
-Push checkpoint 1, obtain Fast IPA build 43, then run the targeted simulator suites via manual Full
-Verification before continuing with Phase C.
+Finish build 44 documentation and physical-device checklist, push the final checkpoint, then run the
+manual Full Verification workflow with the exact inputs below.
+
+## 10. Manual Full Verification inputs (build 44)
+
+`gh` is not installed locally, so dispatch from the GitHub UI. Current workflow behavior runs the
+targeted filter and Release Smoke together when both are selected; they are not mutually exclusive.
+
+- Workflow: [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/workflows/full-verification.yml)
+- Branch: `feature/v6-9-background-navigation-battery-stability`
+- Commit: the final build 44 SHA recorded in HANDOVER after the push
+- `run_unit_tests`: `true`
+- `run_ui_tests`: `true`
+- `run_release_smoke`: `true`
+- `test_filter`: empty for the complete suite. For a targeted first pass use
+  `NovaMapsTests/V69LifecycleRecoveryTests` and keep Release Smoke on.
+- `verify_full`: `false` unless the unsigned Full configuration is specifically needed
+- `guidance_smoke_only`: `false`
+- `smoke_apple`: `false`
+- `smoke_osm`: `false`
+
+Only the established gates may produce `NovaMaps-SideStore-Verified`. A Fast IPA remains
+`UNVERIFIED - DEVICE TEST BUILD`.
 

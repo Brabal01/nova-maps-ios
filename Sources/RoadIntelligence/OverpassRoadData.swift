@@ -59,10 +59,14 @@ struct OverpassClient: Sendable {
     }
 
     func fetch(_ tile: RoadTile) async throws -> (Data, HTTPURLResponse) {
+        try await fetch(query: Self.query(tile))
+    }
+
+    func fetch(query: String) async throws -> (Data, HTTPURLResponse) {
         guard var form = URLComponents(url: Self.endpoint, resolvingAgainstBaseURL: false) else {
             throw RoadDataError.invalidData
         }
-        form.queryItems = [URLQueryItem(name: "data", value: Self.query(tile))]
+        form.queryItems = [URLQueryItem(name: "data", value: query)]
         guard let encoded = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B"),
               encoded.utf8.count < 2_048 else { throw RoadDataError.oversized }
         form.percentEncodedQuery = encoded

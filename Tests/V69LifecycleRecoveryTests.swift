@@ -78,7 +78,7 @@ final class V69LifecycleRecoveryTests: XCTestCase {
         XCTAssertEqual(result, .preservedPrevious(missingTitles: ["Unresolved"]))
         let record = try XCTUnwrap(store.read(now: now.addingTimeInterval(10)))
         XCTAssertEqual(record.waypoints.first?.publicTitle, "Valid")
-        XCTAssertEqual(store.note(now: now.addingTimeInterval(10))?.titles, ["Unresolved"])
+        XCTAssertEqual(store.note(now: now.addingTimeInterval(10))?.titles ?? [], ["Unresolved"])
     }
 
     func testReviewOnlyRecordIsWrittenWhenNoPreviousValidRecordExists() throws {

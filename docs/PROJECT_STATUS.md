@@ -1,6 +1,6 @@
 # Project status
 
-## V6.9 (`2.1.0` build `43`) - Background Navigation, Battery Intelligence, Long-Trip Stability
+## V6.9 (`2.1.0` build `43`/`44`) - Background Navigation, Battery Intelligence, Long-Trip Stability
 
 - Branch `feature/v6-9-background-navigation-battery-stability` from V6.8 at `188b9c2`. Tracking:
   [V6.9](V6_9_BACKGROUND_NAVIGATION_BATTERY_STABILITY.md), Grill Me Round 1 and Round 2 closed.
@@ -10,12 +10,20 @@
   insertion rejection and override, final-schedule validation before user edits, validated-route
   reuse, departure-evidence auto-continue, explicit Stay override, parking clearance correction and
   background traffic suppression.
-- **Tests added:** `V69LifecycleRecoveryTests`; `NavigationEngineTests` updated for the new arrival
-  policy with an explicit-Stay override case. Not executed yet.
-- **Build 43 Fast IPA:** pending.
+- **Tests added:** `V69LifecycleRecoveryTests`, `V69ResourcePolicyTests`, `V69LongSessionTests`;
+  `NavigationEngineTests` updated for the new arrival policy with an explicit-Stay override case.
+  Not executed yet.
+- **Build 43 Fast IPA (verified compile/package):** [run 47361449170](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170)
+  **succeeded** at `501bbe7`; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47361449170/artifacts/15854647318),
+  `5,039,073` bytes, ZIP digest
+  `sha256:5d76fddfcc9c4e113d66e4ca7d5dbc79f4d394f5aa9b648df599b0c01c19f970`,
+  `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN`.
+- **Build 44 (final):** implementation in progress; adaptive resource policy, thermal/Low Power/
+  memory pressure, audio interruption and route-change recovery, GPS outage notice, offline
+  deviation policy, mapped motorway service areas and runtime diagnostics.
 - **Not verified:** XCTest, UI tests, Release Smoke, Full Verification and every physical iPhone 14
   journey. Compilation is not runtime acceptance.
-- **Next:** build 43 Fast IPA, targeted Full Verification, then Phase C resource intelligence.
 
 ## V6.8 (`2.0.0` build `42`) - Maneuver Preview Recovery, Smart Trip Planner & Premium Driving
 

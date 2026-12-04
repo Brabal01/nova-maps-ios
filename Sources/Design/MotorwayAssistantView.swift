@@ -8,6 +8,7 @@ struct MotorwayAssistantView: View {
     let units: DistanceUnits
     let locale: Locale
     let onServices: (PlaceCategory) -> Void
+    let onServiceAreas: () -> Void
 
     private var info: RoadDrivingInfo? { session.road.details }
 
@@ -41,6 +42,12 @@ struct MotorwayAssistantView: View {
                         .foregroundStyle(.white)
                     Spacer(minLength: 4)
                     if session.guided && session.canModify {
+                        Button { onServiceAreas() } label: {
+                            Image(systemName: "fuelpump.fill")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white)
+                        }
+                        .accessibilityLabel("Mapped service areas")
                         Menu {
                             ForEach([PlaceCategory.fuel, .charging, .restaurants, .parking]) { category in
                                 Button(category.title) { onServices(category) }
