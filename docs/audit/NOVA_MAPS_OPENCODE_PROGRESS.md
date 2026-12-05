@@ -271,6 +271,11 @@ Remaining UI failures in that run: `ExplorerSmokeTests` measurement reveal, V66 
 expectations, V7 radar/transit fixture navigation, keyboard viewport and maneuver preview. The V66
 and text-search expectations are addressed above; the remaining ones need the next targeted UI run.
 
+- Unit-only Full Verification [47573357891](https://github.com/Brabal01/nova-maps-ios/actions/runs/47573357891)
+  **succeeded** at `6929d882a5758ec51dcd3cc32ce53abf2e7bad7e`: SideStore compile, Debug unit
+  tests, test analysis and quality gate passed. UI and Release smoke were intentionally disabled
+  for this focused run.
+
 ## Checks actually run in this session
 
 - `git diff --check`: clean.

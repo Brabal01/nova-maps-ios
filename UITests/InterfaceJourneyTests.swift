@@ -7,7 +7,7 @@ final class InterfaceJourneyTests: XCTestCase {
         let search = app.textFields["placeSearch"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
-        search.typeText("Restaurace\n")
+        search.typeText("Fixture\n")
 
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
@@ -22,7 +22,7 @@ final class InterfaceJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["directionsForPlace"].waitForExistence(timeout: 5))
 
         app.buttons["closePlaceDetail"].tap()
-        XCTAssertEqual(search.value as? String, "Restaurace")
+        XCTAssertEqual(search.value as? String, "Fixture")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(rows.count, batchCount)
     }
@@ -39,14 +39,17 @@ final class InterfaceJourneyTests: XCTestCase {
         capture("02-search")
         search.typeText("Restaurace\n")
 
+        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
-        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
-        let results = app.buttons.matching(identifier: "searchResultRow")
-        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Compact")
         let marker = markers(in: app).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 8))
         XCTAssertTrue(marker.isHittable)
         capture("03-search-results")
+        app.buttons["expandSearchResults"].tap()
+        let results = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
         app.buttons["panelHandle"].tap()
         app.buttons["panelHandle"].tap()
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
