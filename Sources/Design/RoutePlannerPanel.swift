@@ -24,7 +24,11 @@ struct RoutePlannerPanel: View {
     let showMap: () -> Void
     let startNavigation: () -> Void
     @Environment(\.timeZone) private var timeZone
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var editingWaypoint: RouteWaypoint?
+    @State private var provider = RoutingSettingsStore.preferredProvider()
+    @State private var showTransitPreferences = false
 
     private var session: RoutePlanningSession { flow.session }
 
@@ -76,6 +80,9 @@ struct RoutePlannerPanel: View {
                 modePicker
                 waypoints
                 preferenceBar
+                if session.draft.mode == .transit {
+                    transitFiltersButton
+                }
                 if scheduleChoice != .now, let date = session.draft.schedule.date {
                     VStack(alignment: .leading, spacing: 6) {
                         DatePicker(scheduleChoice.title, selection: Binding(
@@ -91,6 +98,12 @@ struct RoutePlannerPanel: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onAppear { provider = RoutingSettingsStore.preferredProvider() }
+        .sheet(isPresented: $showTransitPreferences) {
+            NavigationStack {
+                TransitRoutePreferencesView(preferences: transitPreferences)
+            }
+        }
     }
 
     private func draftRecoveryBanner(_ snapshot: RouteDraftSnapshot) -> some View {
@@ -123,21 +136,25 @@ struct RoutePlannerPanel: View {
                 let selected = session.draft.mode == mode
                 Button {
                     NovaHaptics.selection()
-                    withAnimation(.snappy(duration: 0.22)) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
                         session.setMode(mode)
                     }
                 } label: {
-                    Image(systemName: mode.symbol)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(selected ? Color.white : Color.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background {
-                            if selected {
-                                Capsule().fill(NovaPalette.accentGradient)
-                                    .shadow(color: NovaPalette.accent.opacity(0.28), radius: 5, y: 2)
-                            }
+                    ViewThatFits(in: .horizontal) {
+                        VStack(spacing: 4) {
+                            Image(systemName: mode.symbol).accessibilityHidden(true)
+                            Text(mode.title).font(.caption.weight(.semibold))
+                                .fixedSize(horizontal: true, vertical: false)
                         }
-                        .contentShape(Rectangle())
+                        Image(systemName: mode.symbol)
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(selected ? Color.white : Color.secondary)
+                    .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
+                    .padding(.vertical, 3)
+                    .background(selected ? NovaPalette.actionFill : .clear,
+                                in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(mode.title))
@@ -146,13 +163,15 @@ struct RoutePlannerPanel: View {
             }
         }
         .padding(4)
-        .novaGlassCard(radius: 999)
+        .novaGlassCard(radius: NovaLayout.radius)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("routeTravelMode")
     }
 
     private var preferenceBar: some View {
-        HStack(spacing: 8) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5)) : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
             Menu {
                 ForEach(ScheduleChoice.allCases, id: \.self) { choice in
                     Button {
@@ -175,7 +194,7 @@ struct RoutePlannerPanel: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 13)
-                .frame(minHeight: 38)
+                .frame(minHeight: NovaLayout.tap)
                 .novaGlassCard(radius: 999)
             }
 
@@ -195,12 +214,57 @@ struct RoutePlannerPanel: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(hasAvoidPreferences ? NovaPalette.accent : Color.primary)
                     .padding(.horizontal, 13)
-                    .frame(minHeight: 38)
+                    .frame(minHeight: NovaLayout.tap)
                     .novaGlassCard(radius: 999, highlighted: hasAvoidPreferences)
                 }
             }
-            Spacer(minLength: 0)
+            if session.draft.mode != .transit {
+                Menu {
+                    ForEach(RoutingProviderKind.selectableForNavigation, id: \.self) { kind in
+                        Button {
+                            RoutingSettingsStore.setPreferredProvider(kind)
+                            provider = kind
+                            if session.selected != nil { session.start() }
+                        } label: {
+                            if provider == kind {
+                                Label(kind.title, systemImage: "checkmark")
+                            } else {
+                                Text(kind.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(provider == .automatic ? String(localized: "Automatic") : provider.shortName,
+                          systemImage: "network")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: NovaLayout.tap)
+                        .novaGlassCard(radius: NovaLayout.radius)
+                }
+                .accessibilityLabel("Routing provider")
+                .accessibilityValue(Text(provider.title))
+                .accessibilityIdentifier("plannerRoutingProvider")
+            }
         }
+    }
+
+    private var transitPreferences: Binding<TransitRoutePreferences> {
+        Binding(get: { session.draft.preferences.transit }, set: { value in
+            var preferences = session.draft.preferences
+            preferences.transit = value
+            session.setPreferences(preferences)
+        })
+    }
+
+    private var transitFiltersButton: some View {
+        Button {
+            showTransitPreferences = true
+        } label: {
+            Label(session.draft.preferences.transit.isFiltered ? "Transit filters active" : "Transit filters",
+                  systemImage: "line.3.horizontal.decrease")
+                .frame(minHeight: NovaLayout.tap)
+        }
+        .accessibilityIdentifier("plannerTransitFilters")
     }
 
     private var hasAvoidPreferences: Bool {
@@ -220,9 +284,11 @@ struct RoutePlannerPanel: View {
                     .foregroundStyle(.secondary)
                     .textCase(.uppercase)
                 Spacer()
-                Text("\(ordered.count)/\(RouteDraft.maximumPositions)")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                if !session.draft.stops.isEmpty {
+                    Text("\(ordered.count)/\(RouteDraft.maximumPositions)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
                 Menu {
                     Button("Reverse itinerary", systemImage: "arrow.up.arrow.down") {
                         session.reverseItinerary()
@@ -245,7 +311,7 @@ struct RoutePlannerPanel: View {
                     Image(systemName: "ellipsis.circle")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(NovaPalette.accent)
-                        .frame(width: 38, height: 38)
+                        .novaHitTarget()
                 }
                 .accessibilityLabel("Itinerary actions")
                 .accessibilityIdentifier("routeItineraryActions")
@@ -254,6 +320,7 @@ struct RoutePlannerPanel: View {
             .padding(.top, 10)
             .padding(.bottom, 4)
 
+            if session.draft.start == nil { endpointPlaceholder(isStart: true) }
             ForEach(Array(ordered.enumerated()), id: \.element.id) { index, waypoint in
                 if index > 0 {
                     Divider().padding(.leading, 44)
@@ -266,29 +333,25 @@ struct RoutePlannerPanel: View {
                         return session.moveWaypoint(id: id, to: index)
                     }
             }
+            if session.draft.destination == nil { endpointPlaceholder(isStart: false) }
 
-            Divider().padding(.leading, 14)
-
-            Button {
-                NovaHaptics.selection()
-                flow.edit(.newStop)
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.body)
-                        .foregroundStyle(NovaPalette.accent)
-                    Text("Add stop")
+            if session.draft.mode.supportsIntermediateStops {
+                Divider().padding(.leading, 14)
+                Button {
+                    NovaHaptics.selection()
+                    flow.edit(.newStop)
+                } label: {
+                    Label("Add stop", systemImage: "plus.circle")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(NovaPalette.accent)
-                    Spacer()
+                        .padding(.horizontal, 14)
+                        .frame(maxWidth: .infinity, minHeight: NovaLayout.tap, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .disabled(session.draft.stops.count >= RouteDraft.maxStops)
+                .accessibilityIdentifier("routeAddStop")
             }
-            .buttonStyle(.plain)
-            .disabled(session.draft.stops.count >= RouteDraft.maxStops)
-            .accessibilityIdentifier("routeAddStop")
 
             if session.canOptimize || optimizationIsActive {
                 Divider().padding(.leading, 14)
@@ -300,6 +363,22 @@ struct RoutePlannerPanel: View {
         .sheet(item: $editingWaypoint) { waypoint in
             RouteWaypointDetailsView(session: session, waypoint: waypoint)
         }
+    }
+
+    private func endpointPlaceholder(isStart: Bool) -> some View {
+        Button {
+            flow.edit(isStart ? .start : .destination)
+        } label: {
+            Label(isStart ? "Choose start" : "Choose destination",
+                  systemImage: isStart ? "location" : "mappin.circle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(NovaPalette.accent)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(isStart ? "routeStart" : "routeDestination")
     }
 
     private var optimizationIsActive: Bool {
@@ -387,7 +466,7 @@ struct RoutePlannerPanel: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("routePosition\(index)")
+            .accessibilityIdentifier(isOrigin ? "routeStart" : isDestination ? "routeDestination" : "routePosition\(index)")
 
             Menu {
                 if index > 0 {
@@ -513,7 +592,7 @@ struct RoutePlannerPanel: View {
                 ? session.resolvedWaypoints[failure.legIndex + 1].title : ""
             VStack(alignment: .leading, spacing: 8) {
                 Text("Could not calculate \(start) → \(end)").font(.headline)
-                Text(failure.issue.message).font(.subheadline).foregroundStyle(.secondary)
+                Text(calculationMessage(failure.issue)).font(.subheadline).foregroundStyle(.secondary)
                 if !failure.completedLegs.isEmpty {
                     Text("The map shows only the completed sections.").font(.footnote).foregroundStyle(.secondary)
                     Button("Fit route on map", systemImage: "arrow.up.left.and.arrow.down.right") {
@@ -527,7 +606,7 @@ struct RoutePlannerPanel: View {
             .novaGlassCard(radius: 18)
         case let .failed(issue):
             VStack(alignment: .leading, spacing: 10) {
-                Text(issue.message).font(.subheadline).foregroundStyle(.secondary)
+                Text(calculationMessage(issue)).font(.subheadline).foregroundStyle(.secondary)
                 calculateButton("Try again")
             }
             .padding(14)
@@ -544,17 +623,19 @@ struct RoutePlannerPanel: View {
         }
     }
 
+    private func calculationMessage(_ issue: RoutingIssue) -> LocalizedStringKey {
+        if issue == .noRoute, session.draft.mode == .transit, session.draft.preferences.transit.isFiltered {
+            return "No journeys match these transit filters. Change a filter or try a different time."
+        }
+        return issue.message
+    }
+
     private func calculateButton(_ title: LocalizedStringKey) -> some View {
         Button(action: calculate) {
             Label(title, systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                .font(.headline.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 50)
-                .background(NovaPalette.accentGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(NovaPrimaryActionStyle())
         .disabled(session.draft.start == nil || session.draft.destination == nil)
-        .opacity(session.draft.start == nil || session.draft.destination == nil ? 0.45 : 1)
         .accessibilityIdentifier("calculateRoute")
     }
 
@@ -570,13 +651,13 @@ private extension RoutingIssue {
     var message: LocalizedStringKey {
         switch self {
         case .offline: "Connect to the internet to calculate a route."
-        case .noRoute: "Apple Maps found no route for this mode and these points."
-        case .throttled: "Apple Maps is limiting requests. Wait a moment and try again."
-        case .unavailable: "Apple Maps could not calculate this route. Try again."
+        case .noRoute: "No route was found for this travel mode and these points."
+        case .throttled: "The route provider is limiting requests. Wait a moment and try again."
+        case .unavailable: "The route provider could not calculate this route. Try again."
         case .identicalPoints: "Choose two different points for this section."
         case .invalidSchedule: "Choose a future departure or arrival time."
         case .pointUnavailable: "A waypoint is unavailable. Edit the point or try again."
-        case .unsupportedMode: "This mode is unavailable on this version of iOS."
+        case .unsupportedMode: "The selected provider does not support this travel mode. Choose another provider or enable fallback in Settings."
         }
     }
 }

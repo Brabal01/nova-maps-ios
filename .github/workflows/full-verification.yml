@@ -46,7 +46,7 @@ concurrency:
 jobs:
   verify:
     runs-on: xcode-27
-    timeout-minutes: 65
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       HOMEBREW_NO_AUTO_UPDATE: '1'
@@ -117,7 +117,7 @@ jobs:
         if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.test_filter == '' && (inputs.run_unit_tests || inputs.run_ui_tests) }}
         id: simulator_tests
         continue-on-error: true
-        timeout-minutes: 42
+        timeout-minutes: 56
         shell: bash
         run: bash scripts/test-ios.sh
 
@@ -125,7 +125,7 @@ jobs:
         if: ${{ !cancelled() && !inputs.guidance_smoke_only && inputs.run_release_smoke }}
         id: release_smoke
         continue-on-error: true
-        timeout-minutes: 15
+        timeout-minutes: 20
         shell: bash
         run: bash scripts/test-release-smoke.sh
 

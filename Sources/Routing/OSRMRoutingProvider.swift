@@ -71,12 +71,8 @@ final class OSRMRoutingProvider: RoutingProvider {
     }
 
     static func profile(for mode: RouteMode) -> String? {
-        switch mode {
-        case .driving: "driving"
-        case .walking: "foot"
-        case .cycling: "bike"
-        case .transit: nil
-        }
+        // The configured deployment serves a driving graph regardless of the path profile.
+        RoutingProviderKind.osrm.capabilities.supportedModes.contains(mode) ? "driving" : nil
     }
 
     static func makeURL(baseURL: URL, profile: String, leg: LegRequest) throws -> URL {

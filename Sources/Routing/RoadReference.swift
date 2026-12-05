@@ -171,7 +171,7 @@ enum RoadReferenceParser {
         // Outside a highway/ramp, a bare numeric is a reference only when the provider instruction
         // actually contains it as a standalone token. This avoids house numbers and unrelated
         // numeric aliases.
-        if containsStandaloneToken(context.instruction, token: value) { return true }
+        if context.isContinuation && containsStandaloneToken(context.instruction, token: value) { return true }
         // On a highway or ramp a bare numeric can be a real national road reference even when the
         // spoken instruction omits it. It is still rejected above when it equals an exit number.
         // A continuation on an ordinary road requires the instruction token match above.
@@ -180,7 +180,7 @@ enum RoadReferenceParser {
 
     private static func containsStandaloneToken(_ text: String, token: String) -> Bool {
         guard !token.isEmpty else { return false }
-        let pattern = "(?<![0-9])" + NSRegularExpression.escapedPattern(for: token) + "(?![0-9])"
+        let pattern = #"(?<![\p{L}\p{N}])"# + NSRegularExpression.escapedPattern(for: token) + #"(?![\p{L}\p{N}])"#
         return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 

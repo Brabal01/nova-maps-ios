@@ -21,8 +21,8 @@ final class V68ManeuverPreviewRecoveryTests: XCTestCase {
     func testCancelledAndFailedRecognizersReleaseOwnershipCorrectly() {
         var ownership = NavigationGestureOwnership<Int>()
         XCTAssertTrue(ownership.begin(1))
-        XCTAssertTrue(ownership.begin(2))
-        XCTAssertTrue(ownership.end(2)) // cancelled/failed recognizer
+        XCTAssertFalse(ownership.begin(2))
+        XCTAssertFalse(ownership.end(2)) // cancelled/failed recognizer
         XCTAssertTrue(ownership.isManual)
         XCTAssertTrue(ownership.end(1))
         XCTAssertFalse(ownership.isManual)
@@ -200,7 +200,7 @@ final class V68ManeuverPreviewRecoveryTests: XCTestCase {
         XCTAssertEqual(selected?.id, maneuvers[10].id)
         XCTAssertEqual(controller.activeIndex(in: maneuvers), 10)
 
-        for _ in 0..<9 {
+        for _ in 0..<10 {
             _ = controller.stepBackward(maneuvers: maneuvers, routeID: routeID)
         }
         XCTAssertFalse(controller.isPreviewing, "Stepping back to the live maneuver exits preview")

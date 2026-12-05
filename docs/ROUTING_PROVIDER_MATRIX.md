@@ -5,8 +5,8 @@ Only capabilities genuinely provided by each public API and consumed by Nova Map
 | Capability | Apple MapKit (`MKDirections`) | Valhalla (`valhalla1.openstreetmap.de`) | OSRM (`router.project-osrm.org`) | Transitous (`api.transitous.org`) |
 | --- | --- | --- | --- | --- |
 | Driving | Yes (default) | Yes (fallback / opt-in) | Yes (fallback / opt-in) | No |
-| Walking | Yes (default) | Yes (fallback / opt-in) | Yes (fallback / opt-in) | Walking transfer legs |
-| Cycling | iOS 26+ only | Yes (default) | Yes (fallback) | No |
+| Walking | Yes (default) | Yes (fallback / opt-in) | No | Walking transfer legs |
+| Cycling | iOS 26+ only | Yes (default) | No | No |
 | Public transit | No structured routing | No | No | Yes (default: bus, tram, metro, rail, ferry) |
 | Structured maneuver kinds | No (localized text + geometry) | Yes (typed 0–38 + shape indices) | Yes (type + modifier + location) | Yes (walk + transit legs) |
 | Roundabout exit count | Text-parsed only | Yes (`roundabout_exit_count`) | Yes (`maneuver.exit`) | N/A |
@@ -21,3 +21,5 @@ Only capabilities genuinely provided by each public API and consumed by Nova Map
 
 > [!NOTE]
 > Public Valhalla, OSRM, and Transitous endpoints are community fair-use servers without a commercial SLA. Nova Maps applies polite `User-Agent` headers, 30–45 s in-memory TTL caching, request cancellation, and rate-limited rerouting.
+
+The configured OSRM deployment uses a driving graph. Its walking and cycling paths returned the same route as driving in the [bounded deployment check](V6_10_FUNCTIONAL_RECOVERY_PREMIUM_UI.md#routing-deployment-check). Nova Maps applies the driving-only capability to routes, alternatives, and optimization matrices.

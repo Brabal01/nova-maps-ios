@@ -64,11 +64,14 @@ struct NavigationManeuver: Equatable, Sendable {
     var primaryRoadLabel: String? { RoadLabel.primary(name: roadName, ref: roadRef) }
     var secondaryRoadRef: String? { RoadLabel.secondaryRef(name: roadName, ref: roadRef) }
     var presentationInstruction: String {
+        presentationInstruction(locale: Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en"))
+    }
+
+    func presentationInstruction(locale: Locale) -> String {
         if let roundabout, let exit = roundabout.exitNumber {
-            let language = Bundle.main.preferredLocalizations.first ?? "en"
             return RoundaboutVoiceFormatter.prompt(exitNumber: exit, roadName: primaryRoadLabel,
                                                    distanceMeters: nil, units: .system,
-                                                   locale: Locale(identifier: language))
+                                                   locale: locale)
         }
         return step.presentationInstruction
     }

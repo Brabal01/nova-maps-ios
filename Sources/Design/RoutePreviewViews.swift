@@ -26,7 +26,6 @@ struct RoutePreviewContents: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let selected = session.selected {
-                // Synchronized horizontal Liquid Glass route cards + persistent green GO button
                 routeCarousel(selected: selected)
 
                 if session.showsLimitedAlternatives {
@@ -34,6 +33,9 @@ struct RoutePreviewContents: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if session.draft.mode == .driving { warnings(selected) }
+                if selected.isTransit {
+                    TransitJourneyTimeline(legs: selected.transitLegs)
+                }
 
                 // Quick action pill bar
                 HStack(spacing: 8) {
@@ -109,30 +111,10 @@ struct RoutePreviewContents: View {
                 }
             }
 
-            // Primary full-width vivid green GO / Start navigation button (always immediately hittable)
             Button(action: startNavigation) {
-                HStack(spacing: 8) {
-                    Image(systemName: "location.north.fill")
-                        .font(.subheadline.weight(.bold))
-                    Text("GO")
-                        .font(.headline.weight(.heavy))
-                    Text("·")
-                        .opacity(0.75)
-                    Text(RouteText.duration(selected.duration, locale: locale))
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                    if let arrival = selected.arrival {
-                        Text("(\(RouteText.clock(arrival, locale: locale)))")
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
-                            .opacity(0.92)
-                    }
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 52)
-                .background(NovaPalette.startGradient, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .shadow(color: NovaPalette.startFill.opacity(0.32), radius: 10, y: 4)
+                Label("Start navigation", systemImage: "location.north.fill")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Start navigation"))
+            .buttonStyle(NovaPrimaryActionStyle())
             .accessibilityIdentifier("startGuidance")
         }
     }
@@ -202,7 +184,11 @@ struct RoutePreviewContents: View {
                         .lineLimit(1)
                 }
 
-                // Real route metadata chips (tolls, highways, fallback)
+                Text(routeProviders(route))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("routeActualProvider")
+
                 HStack(spacing: 6) {
                     if session.draft.mode == .driving {
                         if route.tolls == .present {
@@ -213,10 +199,6 @@ struct RoutePreviewContents: View {
                         if route.highways == .present {
                             metaBadge("Highways", icon: "road.lanes", tint: NovaPalette.accent)
                         }
-                    }
-                    if route.providerMetadata.fallbackFrom != nil {
-                        metaBadge(LocalizedStringKey(route.providerMetadata.provider.shortName),
-                                  icon: "arrow.triangle.branch", tint: .secondary)
                     }
                 }
                 if session.draft.mode == .driving, route.tolls == .present {
@@ -243,6 +225,17 @@ struct RoutePreviewContents: View {
         .accessibilityIdentifier("routeAlternative")
     }
 
+    private func routeProviders(_ route: RouteAlternative) -> String {
+        let metadata = route.legs.map(\.option.providerMetadata)
+        var seen = Set<String>()
+        let names = metadata.map { provider in
+            let actual = provider.provider.shortName
+            guard let preferred = provider.fallbackFrom else { return actual }
+            return String(localized: "\(actual) (fallback for \(preferred.shortName))")
+        }.filter { seen.insert($0).inserted }
+        return names.formatted(.list(type: .and).locale(locale))
+    }
+
     private func metaBadge(_ title: LocalizedStringKey, icon: String, tint: Color) -> some View {
         HStack(spacing: 3) {
             Image(systemName: icon).font(.caption2.weight(.bold))
@@ -266,7 +259,7 @@ struct RoutePreviewContents: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 40)
+            .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
             .padding(.horizontal, 8)
             .novaGlassCard(radius: 14)
             .contentShape(Rectangle())
@@ -303,9 +296,16 @@ struct RoutePreviewContents: View {
 
     @ViewBuilder
     private func warnings(_ route: RouteAlternative) -> some View {
-        if !route.providerMetadata.unhonoredPreferences.isEmpty {
+        let omitted = Set(route.legs.flatMap(\.option.providerMetadata.unhonoredPreferences))
+        let labels = [
+            ("highways", String(localized: "Avoid highways")),
+            ("tolls", String(localized: "Avoid tolls")),
+            ("ferries", String(localized: "Avoid ferries"))
+        ].filter { omitted.contains($0.0) }.map { $0.1 }
+        if !labels.isEmpty {
+            let list = labels.formatted(.list(type: .and).locale(locale))
             NovaNotice(
-                title: "Fallback routing could not apply all avoidance preferences (highways/tolls).",
+                title: "Some route sections could not apply these preferences: \(list)",
                 icon: "exclamationmark.triangle.fill",
                 tone: .warning
             )

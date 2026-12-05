@@ -46,7 +46,8 @@ final class RoutingArchitectureTests: XCTestCase {
                   "sign": {
                     "exit_number_elements": [{"text": "12"}],
                     "exit_toward_elements": [{"text": "Brno"}],
-                    "exit_name_elements": [{"text": "D35"}]
+                    "exit_branch_elements": [{"text": "D35", "is_route_number": true}],
+                    "exit_name_elements": [{"text": "Olomouc-East"}]
                   }
                 }
               ]
@@ -68,6 +69,7 @@ final class RoutingArchitectureTests: XCTestCase {
         XCTAssertEqual(opt.steps[1].shapeIndex, 2)
         XCTAssertEqual(opt.steps[1].signpost?.exitNumber, "12")
         XCTAssertEqual(opt.steps[1].signpost?.roadNumbers, ["D35"])
+        XCTAssertEqual(opt.steps[1].signpost?.interchangeNames, ["Olomouc-East"])
         XCTAssertEqual(opt.steps[1].duration, 25.0)
     }
 
@@ -185,6 +187,64 @@ final class RoutingArchitectureTests: XCTestCase {
         )
         let result = RouteValidator.normalize(straightOnly, start: start, end: end, rejectStraightLine: true)
         XCTAssertNil(result.option)
+    }
+
+    func testOSRMRejectsWalkingAndCyclingRoutesAndMatrices() async throws {
+        let start = GeoPoint(latitude: 49.5938, longitude: 17.2509)!
+        let end = GeoPoint(latitude: 49.5955, longitude: 17.2600)!
+        let offlineEndpoint = URL(fileURLWithPath: "/unsupported-osrm-request")
+        let routes = OSRMRoutingProvider(baseURL: offlineEndpoint)
+        let matrix = OSRMMatrixProvider(baseURL: offlineEndpoint)
+
+        for mode: RouteMode in [.walking, .cycling] {
+            let request = LegRequest(start: start, end: end, mode: mode,
+                                     preferences: RoutePreferences(), schedule: .now, wantsAlternatives: true)
+            do {
+                _ = try await routes.options(for: request)
+                XCTFail("OSRM returned a route for \(mode)")
+            } catch let issue as RoutingIssue {
+                XCTAssertEqual(issue, .unsupportedMode)
+            }
+            do {
+                _ = try await matrix.matrix(for: [start, end], mode: mode, preferences: RoutePreferences())
+                XCTFail("OSRM returned a matrix for \(mode)")
+            } catch let issue as ItineraryOptimizationError {
+                XCTAssertEqual(issue, .unsupportedMode)
+            }
+        }
+    }
+
+    func testCompositePreservesUnsupportedOSRMPreferenceAndReportsValhallaFallback() async throws {
+        let start = GeoPoint(latitude: 49.5938, longitude: 17.2509)!
+        let mid = GeoPoint(latitude: 49.5945, longitude: 17.2550)!
+        let end = GeoPoint(latitude: 49.5955, longitude: 17.2600)!
+        let validOption = LegOption(
+            name: "Walking route", distance: 750, duration: 540,
+            geometry: [start, mid, end], steps: [], notices: [], tolls: .unavailable, highways: .unavailable,
+            providerMetadata: RouteProviderMetadata(provider: .valhalla, fallbackFrom: nil,
+                                                    dataQuality: .structured, attribution: "Valhalla")
+        )
+        let osrm = StubProvider { _ in
+            XCTFail("The composite must never ask driving-only OSRM for walking")
+            return []
+        }
+        let valhalla = StubProvider { _ in [validOption] }
+        let request = LegRequest(start: start, end: end, mode: .walking,
+                                 preferences: RoutePreferences(), schedule: .now, wantsAlternatives: false)
+        let noFallback = CompositeRoutingProvider(valhalla: valhalla, osrm: osrm,
+                                                  preferredProvider: { .osrm }, allowFallback: { false })
+        do {
+            _ = try await noFallback.options(for: request)
+            XCTFail("An unsupported mode must respect disabled fallback")
+        } catch let issue as RoutingIssue {
+            XCTAssertEqual(issue, .unsupportedMode)
+        }
+        let fallback = CompositeRoutingProvider(valhalla: valhalla, osrm: osrm,
+                                                preferredProvider: { .osrm }, allowFallback: { true })
+        let options = try await fallback.options(for: request)
+        XCTAssertEqual(options.first?.providerMetadata.provider, .valhalla)
+        XCTAssertEqual(options.first?.providerMetadata.fallbackFrom, .osrm)
+        XCTAssertEqual(options.first?.geometry, validOption.geometry)
     }
 
     func testCompositeRoutingProviderFallsBackCleanlyAndRecordsMetadata() async throws {

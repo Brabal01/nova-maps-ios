@@ -85,9 +85,13 @@ struct TransitStopDetailView: View {
     var onDirections: ((TransitStopSummary) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
     @State private var board: TransitBoard?
     @State private var phase: Phase = .loading
-    @State private var lastError: String?
+    @State private var loading = false
+
+    private var language: String { locale.language.languageCode?.identifier ?? "en" }
 
     private enum Phase: Equatable {
         case loading, available, empty, failed
@@ -119,6 +123,7 @@ struct TransitStopDetailView: View {
                         Image(systemName: favorites.contains(stop.id) ? "star.fill" : "star")
                             .font(.title3)
                             .foregroundStyle(favorites.contains(stop.id) ? NovaPalette.accent : Color.secondary)
+                            .novaHitTarget()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(favorites.contains(stop.id) ? "Remove favorite stop" : "Save favorite stop")
@@ -129,7 +134,7 @@ struct TransitStopDetailView: View {
             if let board, !board.departures.isEmpty {
                 Section {
                     ForEach(board.departures) { departure in
-                        TransitDepartureRow(departure: departure, now: Date())
+                        TransitDepartureLink(departure: departure, service: service, language: language)
                     }
                 } header: {
                     HStack {
@@ -140,8 +145,10 @@ struct TransitStopDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                 } footer: {
-                    Text("Scheduled and predicted values are shown separately. Missing realtime data is not treated as on-time operation.")
-                        .font(.footnote)
+                    if phase == .failed {
+                        Text("Refresh failed. Showing the last fetched departures.")
+                            .foregroundStyle(NovaPalette.warning)
+                    }
                 }
             } else if phase == .loading {
                 Section {
@@ -161,9 +168,20 @@ struct TransitStopDetailView: View {
                 Section {
                     ContentUnavailableView("Departures unavailable",
                                            systemImage: "wifi.exclamationmark",
-                                           description: Text(lastError ?? String(localized: "The transit provider is temporarily unavailable.")))
+                                           description: Text("The transit provider is temporarily unavailable."))
                     Button("Try again") { Task { await load() } }
                 }
+            }
+
+            Section {
+                NavigationLink {
+                    TransitLinesView(stop: stop, departures: board?.departures ?? [],
+                                     service: service, language: language)
+                } label: {
+                    Label("Lines serving this stop", systemImage: "list.bullet")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("transitStopLines")
             }
 
             if let onDirections {
@@ -178,13 +196,7 @@ struct TransitStopDetailView: View {
             }
 
             Section("Provider") {
-                Text("Transitous / MOTIS. Real-time and scheduled data remain distinct; coverage depends on the source feed. Attribution: transitous.org/sources.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                Link("Transitous data sources", destination: URL(string: "https://transitous.org/sources/")!)
-                Text("No live vehicle position is shown because the authorised provider does not expose observed vehicle coordinates through the endpoints used by this build.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                TransitAttributionLinks()
             }
         }
         .navigationTitle(stop.name)
@@ -194,10 +206,11 @@ struct TransitStopDetailView: View {
                 Button("Done") { dismiss() }
             }
         }
-        .task(id: stop.id) {
+        .task(id: "\(stop.id)|\(language)|\(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
             await load()
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                do { try await Task.sleep(for: .seconds(phase == .failed ? 120 : 60)) } catch { return }
                 await load()
             }
         }
@@ -206,25 +219,46 @@ struct TransitStopDetailView: View {
     }
 
     private func load() async {
+        guard !loading, !Task.isCancelled else { return }
+        loading = true
+        defer { loading = false }
         if board == nil { phase = .loading }
         do {
-            let result = try await service.departures(stopID: stop.id, limit: 12,
-                                                      language: Locale.current.language.languageCode?.identifier ?? "en")
+            let result = try await service.departures(stopID: stop.id, limit: 12, language: language)
+            try Task.checkCancellation()
             board = result
             phase = result.departures.isEmpty ? .empty : .available
-            lastError = nil
         } catch is CancellationError {
             return
         } catch {
             phase = .failed
-            lastError = String(describing: error)
+        }
+    }
+}
+
+struct TransitDepartureLink: View {
+    let departure: TransitDeparture
+    let service: TransitousService
+    let language: String
+
+    var body: some View {
+        if departure.tripID != nil {
+            NavigationLink {
+                TransitTripDetailsView(departure: departure, service: service, language: language)
+            } label: {
+                TransitDepartureRow(departure: departure)
+            }
+            .accessibilityIdentifier("transitDepartureTrip")
+        } else {
+            TransitDepartureRow(departure: departure)
         }
     }
 }
 
 private struct TransitDepartureRow: View {
     let departure: TransitDeparture
-    let now: Date
+    @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -235,7 +269,7 @@ private struct TransitDepartureRow: View {
                 .minimumScaleFactor(0.7)
                 .frame(minWidth: 38, minHeight: 26)
                 .padding(.horizontal, 6)
-                .background(Color(hex: departure.colorHex) ?? NovaPalette.accent,
+                .background(Color(hex: departure.colorHex) ?? NovaPalette.actionFill,
                             in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 .accessibilityLabel(Text("Line \(departure.line)"))
 
@@ -262,12 +296,15 @@ private struct TransitDepartureRow: View {
             Spacer(minLength: 8)
 
             VStack(alignment: .trailing, spacing: 3) {
-                Text(timeText)
+                Text(time(departure.expected))
                     .font(.headline.monospacedDigit())
                 if departure.isRealTime {
-                    Label("Live", systemImage: "dot.radiowaves.left.and.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.green)
+                    Text(departure.timestampReason == .observed ? "Observed time" : "Updated time")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(NovaPalette.accent)
+                    Text("Scheduled \(time(departure.scheduled))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 } else {
                     Text("Scheduled")
                         .font(.caption2)
@@ -280,14 +317,15 @@ private struct TransitDepartureRow: View {
                 }
             }
         }
+        .frame(minHeight: 44)
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(departure.line) to \(departure.headsign ?? "") at \(timeText), \(departure.isRealTime ? "live" : "scheduled")"))
     }
 
-    private var timeText: String {
-        guard departure.expected > now else { return String(localized: "Now") }
-        return departure.expected.formatted(date: .omitted, time: .shortened)
+    private func time(_ date: Date) -> String {
+        var format = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+        format.timeZone = departure.timeZone ?? timeZone
+        return date.formatted(format)
     }
 
     private var delayText: String {

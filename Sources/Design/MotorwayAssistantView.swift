@@ -39,13 +39,14 @@ struct MotorwayAssistantView: View {
                 HStack(spacing: 8) {
                     Label("Motorway assistant", systemImage: "road.lanes")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(NovaPalette.accent)
                     Spacer(minLength: 4)
                     if session.guided && session.canModify {
                         Button { onServiceAreas() } label: {
                             Image(systemName: "fuelpump.fill")
                                 .font(.caption2.weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(NovaPalette.accent)
+                                .novaHitTarget()
                         }
                         .accessibilityLabel("Mapped service areas")
                         Menu {
@@ -55,14 +56,15 @@ struct MotorwayAssistantView: View {
                         } label: {
                             Label("Services ahead", systemImage: "fork.knife")
                                 .font(.caption2.weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(NovaPalette.accent)
+                                .frame(minHeight: 44)
                         }
                     } else {
                         Text(verbatim: session.guided
                              ? String(localized: "Stop to search services")
                              : String(localized: "Start navigation to add a service stop"))
                             .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.72))
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -90,19 +92,14 @@ struct MotorwayAssistantView: View {
                     }
                 }
                 .font(.caption2.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .frame(maxWidth: 620, alignment: .leading)
-            .background(NovaPalette.guidanceSecondaryFill,
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-            )
-            .accessibilityElement(children: .combine)
+            .novaGlassCard()
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("motorwayAssistant")
         }
     }

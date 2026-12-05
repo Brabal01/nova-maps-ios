@@ -34,11 +34,12 @@ if [[ -e "$result_path" ]]; then
   result_path="build/NovaMapsTests-$(date +%Y%m%d-%H%M%S).xcresult"
 fi
 
+primary_status=0
 xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
   -destination "id=$simulator_id" -destination-timeout 180 \
   -derivedDataPath build/simulator -resultBundlePath "$result_path" \
   -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
-  test 2>&1 | tee build/logs/simulator-tests.log
+  test 2>&1 | tee build/logs/simulator-tests.log || primary_status=$?
 
 if [[ ${CI:-} == true ]]; then
   # Keep a single active simulator while switching device profiles on the runner.
@@ -78,3 +79,5 @@ for profile in compact large; do
     if [[ ${CI:-} == true ]]; then xcrun simctl shutdown "$device_id" || true; fi
   fi
 done
+
+exit "$primary_status"

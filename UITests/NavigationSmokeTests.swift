@@ -53,6 +53,8 @@ final class NavigationSmokeTests: XCTestCase {
         let free = app.buttons["openFreeDrive"]
         XCTAssertTrue(free.waitForExistence(timeout: 10))
         free.tap()
+        let skipRoadSetup = app.alerts.buttons["Skip road setup"]
+        if skipRoadSetup.waitForExistence(timeout: 3) { skipRoadSetup.tap() }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["Allow While Using App"].firstMatch
         if allow.waitForExistence(timeout: 3) { allow.tap() }
@@ -122,12 +124,14 @@ final class NavigationSmokeTests: XCTestCase {
         freeDrive.tap()
         XCTAssertTrue(app.staticTexts["freeDriveTitle"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.exists)
-        let camera = app.descendants(matching: .any)["roadCameraWarning.fixedSpeed"].firstMatch
+        let camera = app.descendants(matching: .any)["roadAlertCard"].firstMatch
         XCTAssertTrue(camera.waitForExistence(timeout: 12))
+        XCTAssertTrue(camera.label.localizedCaseInsensitiveContains("camera"))
         capture("32-v4-fixed-camera-free-drive")
         if app.descendants(matching: .any)["roadUpcomingLimit"].firstMatch.exists { capture("34-v4-upcoming-speed-limit") }
-        let average = app.descendants(matching: .any)["roadAverageSpeed"].firstMatch
+        let average = app.descendants(matching: .any)["roadAverageSectionHUD"].firstMatch
         XCTAssertTrue(average.waitForExistence(timeout: 15))
+        XCTAssertTrue(average.label.localizedCaseInsensitiveContains("average speed"))
         capture("33-v4-average-speed-free-drive")
         let limit = app.descendants(matching: .any)["roadSpeedLimit"].firstMatch
         let changedLimit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "30 km/h"), object: limit)

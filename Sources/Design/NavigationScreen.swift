@@ -31,6 +31,7 @@ struct NavigationScreen: View {
     let planDrive: () -> Void
 
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -84,7 +85,7 @@ struct NavigationScreen: View {
     }
 
     private func configureRadar() {
-        radar.configure(options: session.roadOptions, hasConsent: session.roadOptions.enabled)
+        radar.configure(options: session.roadOptions, hasConsent: session.roadOptions.allowsRadarMapData)
         guard let point = session.frame?.position,
               let viewport = RadarViewport(center: point, radiusMeters: 1_800) else { return }
         radar.update(viewport)
@@ -504,13 +505,6 @@ struct NavigationScreen: View {
                            tone: session.state == .gpsUnavailable ? .critical : .information)
             }
 
-            if session.mode == .driving, session.state != .arrived, let road = session.road.details {
-                RoadAlertCard(info: road, options: session.roadOptions, units: mapSettings.units,
-                              locale: locale,
-                              speed: session.state == .gpsUnavailable ? nil : session.frame?.speed,
-                              navigation: session.settings)
-            }
-
             if presentationMode == .advanced, session.mode == .driving,
                session.state != .arrived {
                 MotorwayAssistantView(session: session, units: mapSettings.units, locale: locale) { category in
@@ -561,10 +555,10 @@ struct NavigationScreen: View {
     }
 
     private var instructionPanel: some View {
-        let showsDarkHUD = session.validInstructions
+        let showsGuidance = session.validInstructions
         let showsRichContext = presentationMode != .minimal
-        let previewStep = showsDarkHUD ? activePreviewStep : nil
-        let displayedStep = previewStep ?? (showsDarkHUD ? session.progress?.current : nil)
+        let previewStep = showsGuidance ? activePreviewStep : nil
+        let displayedStep = previewStep ?? (showsGuidance ? session.progress?.current : nil)
         let isPreviewing = previewStep != nil
         let maneuvers = upcomingManeuvers
         let activeIdx = maneuverPreview.activeIndex(in: maneuvers)
@@ -587,27 +581,20 @@ struct NavigationScreen: View {
         } ?? false
 
         return VStack(spacing: 0) {
-            if showsDarkHUD && maneuvers.count > 1 {
+            if isPreviewing {
                 HStack(spacing: 8) {
-                    Label("Preview", systemImage: "eye.fill")
+                    Label(camera == .maneuverPreviewManual ? "Exploring preview" : "Maneuver preview",
+                          systemImage: camera == .maneuverPreviewManual ? "hand.draw" : "eye.fill")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2.5)
-                        .background(NovaPalette.accent, in: Capsule())
+                        .foregroundStyle(NovaPalette.accent)
                     Text("\(activeIdx + 1) / \(max(1, maneuvers.count))")
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.82))
+                        .foregroundStyle(.secondary)
                     Spacer()
-                    Text("Swipe to browse steps")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.65))
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 9)
                 .padding(.bottom, 2)
-                .opacity(isPreviewing ? 1 : 0)
-                .accessibilityHidden(!isPreviewing)
                 .accessibilityIdentifier("maneuverPreviewBanner")
                 #if DEBUG
                 .accessibilityValue("\(camera == .maneuverPreviewManual ? "manual" : "auto");span=\(Int(liveMapSpanMeters ?? 0))")
@@ -616,37 +603,33 @@ struct NavigationScreen: View {
 
             ZStack {
             HStack(alignment: .center, spacing: 14) {
-                let badgeFill: Color = if !showsDarkHUD {
+                let badgeFill: Color = if !showsGuidance {
                     NovaPalette.inset
                 } else if isPreviewing {
-                    NovaPalette.accent.opacity(0.28)
-                } else if session.mode == .cycling {
-                    NovaPalette.cyclingFill
-                } else if session.mode == .walking {
-                    NovaPalette.accent
+                    NovaPalette.accent.opacity(0.18)
                 } else {
-                    Color.white.opacity(0.14)
+                    NovaPalette.accent.opacity(0.11)
                 }
 
                 Group {
                     if let details = displayedStep?.roundabout {
                         RoundaboutIconView(
                             details: details,
-                            foregroundColor: showsDarkHUD ? .white : instructionTone.color,
+                            foregroundColor: showsGuidance ? NovaPalette.accent : instructionTone.color,
                             size: 46
                         )
                     } else {
                         Image(systemName: displayedStep?.kind.symbol ?? instructionIcon)
                             .font(.system(size: 30, weight: .bold))
-                            .foregroundStyle(showsDarkHUD ? Color.white : instructionTone.color)
+                            .foregroundStyle(showsGuidance ? NovaPalette.accent : instructionTone.color)
                             .accessibilityHidden(true)
                     }
                 }
-                .frame(width: 54, height: 54)
+                .frame(width: session.mode == .driving ? 54 : 48, height: session.mode == .driving ? 54 : 48)
                 .background(badgeFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 3) {
-                    if showsDarkHUD, let step = displayedStep {
+                    if let step = displayedStep {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             if let distance = displayedDistance {
                                 Text(mapSettings.units.navigationDistance(meters: distance, locale: locale))
@@ -672,16 +655,16 @@ struct NavigationScreen: View {
                             }
                             Text(step.presentationInstruction)
                                 .font(.headline.weight(.semibold))
-                                .lineLimit(2, reservesSpace: true)
+                                .lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
                                 .accessibilityIdentifier("navigationCurrentManeuver.\(step.kind.rawValue)")
                         }
 
-                        let towards = showsRichContext ? (step.signpost?.primaryLabel ?? "") : ""
-                        Text(towards.isEmpty ? " " : towards)
+                        if showsRichContext, let towards = step.signpost?.primaryLabel, !towards.isEmpty {
+                            Text(towards)
                                 .font(.caption.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.76))
-                                .lineLimit(1)
-                                .accessibilityHidden(towards.isEmpty)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
                     } else {
                         Text(stateLabel).font(.headline.weight(.bold))
                     }
@@ -689,11 +672,11 @@ struct NavigationScreen: View {
                     if !isPreviewing {
                         if let message = session.message {
                             Text(message.label).font(.footnote)
-                                .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
+                                .foregroundStyle(.secondary)
                         } else if offline {
                             Label("No internet connection", systemImage: "wifi.slash")
                                 .font(.footnote)
-                                .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.75) : Color.secondary)
+                                .foregroundStyle(.secondary)
                         }
                         if session.state == .gpsUnavailable, let time = session.lastFixTime {
                             TimelineView(.periodic(from: .now, by: 2)) { context in
@@ -717,7 +700,7 @@ struct NavigationScreen: View {
             .transition(maneuverTransition)
             }
             .modifier(ManeuverSwipe(
-                enabled: showsDarkHUD && maneuvers.count > 1,
+                enabled: showsGuidance && maneuvers.count > 1,
                 onInteraction: { maneuverPreview.setInteracting($0) },
                 onStep: { direction in
                     guard maneuverPreview.state.isInteracting else { return }
@@ -738,10 +721,10 @@ struct NavigationScreen: View {
                             }
                         }
                         .font(.caption2.weight(.semibold))
-                        .foregroundStyle(showsDarkHUD ? Color.white.opacity(0.72) : Color.secondary)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                     }
-                    LaneGuidanceStripView(guidance: lanes, onDarkBackground: showsDarkHUD)
+                    LaneGuidanceStripView(guidance: lanes, onDarkBackground: colorScheme == .dark)
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
@@ -753,7 +736,7 @@ struct NavigationScreen: View {
                     signpost: signboard,
                     maneuverKind: displayedStep.kind,
                     countryCode: GlobalRegionEngine.countryCode(at: displayedStep.location),
-                    onDarkBackground: showsDarkHUD
+                    onDarkBackground: colorScheme == .dark
                 )
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
@@ -761,16 +744,16 @@ struct NavigationScreen: View {
             }
 
             // Seamlessly attached "Then ..." secondary maneuver strip (shown in live mode only)
-            if showsDarkHUD, presentationMode != .minimal,
+            if showsGuidance, !isPreviewing, presentationMode != .minimal,
                let next = session.progress?.following,
                let current = session.progress?.current, next.offset - current.offset <= 500 {
                 HStack(spacing: 8) {
                     if let details = next.roundabout {
-                        RoundaboutIconView(details: details, foregroundColor: .white.opacity(0.92), size: 22)
+                        RoundaboutIconView(details: details, foregroundColor: NovaPalette.accent, size: 22)
                     } else {
                         Image(systemName: next.kind.symbol)
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white.opacity(0.92))
+                            .foregroundStyle(NovaPalette.accent)
                     }
                     if let ref = next.roadRef, !ref.isEmpty {
                         RoadShieldBadge(
@@ -782,27 +765,26 @@ struct NavigationScreen: View {
                     }
                     Text("Then \(next.presentationInstruction)")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .lineLimit(1)
+                        .foregroundStyle(.primary)
+                        .lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(NovaPalette.guidanceSecondaryFill)
-                .opacity(isPreviewing ? 0 : 1)
-                .accessibilityHidden(isPreviewing)
+                .background(NovaPalette.card)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .foregroundStyle(showsDarkHUD ? Color.white : Color.primary)
-        .background(showsDarkHUD ? NovaPalette.guidanceFill : NovaPalette.card)
+        .foregroundStyle(Color.primary)
+        .background(NovaPalette.cardSolid)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(isPreviewing ? NovaPalette.accent : (showsDarkHUD ? NovaPalette.guidanceTopHighlight : NovaPalette.cardBorder),
+                .strokeBorder(isPreviewing ? NovaPalette.accent : NovaPalette.cardBorder,
                               lineWidth: isPreviewing ? 2 : 1)
+                .allowsHitTesting(false)
         )
-        .shadow(color: .black.opacity(0.28), radius: 14, y: 6)
+        .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityAdjustableAction { direction in
@@ -949,6 +931,10 @@ struct NavigationScreen: View {
             let speed = session.state == .gpsUnavailable ? nil : session.frame?.speed
             VStack(alignment: .leading, spacing: 8) {
                 if let road = session.road.details {
+                    RoadAlertCard(info: road, options: session.roadOptions, units: mapSettings.units,
+                                  locale: locale, speed: speed, navigation: session.settings)
+                }
+                if let road = session.road.details {
                     RoadContextView(info: road, options: session.roadOptions, units: mapSettings.units,
                                     locale: locale, navigation: session.settings, includeRoadName: false)
                 }
@@ -1041,18 +1027,23 @@ struct NavigationScreen: View {
                                 Text("Free Drive")
                                     .font(.headline.weight(.bold))
                                     .accessibilityIdentifier("freeDriveTitle")
-                                Text("Speed and road alerts active")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                if let currentRoadTitle {
+                                    Text(currentRoadTitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
                             }
                         }
                         Spacer(minLength: 4)
-                        Button("Navigate") {
+                        Button("Find a destination") {
                             session.end()
                             planDrive()
                         }
                         .font(.caption.weight(.bold))
                         .buttonStyle(.borderedProminent)
+                        .tint(NovaPalette.actionFill)
+                        .frame(minHeight: 44)
                         .accessibilityIdentifier("freeDriveNavigate")
                     } else {
                         Text(stateLabel).font(.headline.weight(.bold))
@@ -1063,7 +1054,7 @@ struct NavigationScreen: View {
                         Image(systemName: drawerExpanded ? "chevron.down" : "chevron.up")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.primary)
-                            .frame(width: 40, height: 40)
+                            .novaHitTarget()
                             .background(NovaPalette.inset, in: Circle())
                     }
                     .buttonStyle(.plain)
@@ -1271,7 +1262,18 @@ struct NavigationScreen: View {
 
     @ViewBuilder
     private var stateActions: some View {
-        if session.state == .recalculating {
+        if session.routeEditPending {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Updating itinerary")
+                    .font(.subheadline)
+                Spacer()
+                Button("Cancel", role: .cancel) { session.cancelPendingRouteRequest() }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("navigationCancelChange")
+            }
+            .accessibilityIdentifier("navigationRouteEditPending")
+        } else if session.state == .recalculating {
             Button("Cancel change", systemImage: "xmark.circle") {
                 session.cancelPendingRouteRequest()
             }

@@ -68,6 +68,14 @@ struct RadarCameraDetailView: View {
     let marker: RadarEnforcementMarker
     @Environment(\.dismiss) private var dismiss
 
+    private var isFixture: Bool {
+        #if DEBUG
+        marker.id.hasPrefix("fixture-radar-")
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         Form {
             Section {
@@ -113,7 +121,8 @@ struct RadarCameraDetailView: View {
             }
 
             Section("Source") {
-                LabeledContent("Provider", value: String(localized: "OpenStreetMap"))
+                LabeledContent("Provider", value: isFixture
+                               ? String(localized: "TEST FIXTURE") : String(localized: "OpenStreetMap"))
                 LabeledContent("Object", value: "\(marker.osmType) \(marker.osmID)")
                 if let relationID = marker.relationID {
                     LabeledContent("Enforcement relation", value: String(relationID))
@@ -122,15 +131,17 @@ struct RadarCameraDetailView: View {
                     LabeledContent("Data timestamp",
                                    value: updated.formatted(date: .abbreviated, time: .shortened))
                 }
-                Link(destination: osmURL) {
-                    Label("OpenStreetMap object", systemImage: "arrow.up.right.square")
+                if !isFixture {
+                    Link(destination: osmURL) {
+                        Label("OpenStreetMap object", systemImage: "arrow.up.right.square")
+                    }
                 }
                 Text("Mapped data does not certify that equipment is active. Always follow the posted limit.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("Mapped camera")
+        .navigationTitle(isFixture ? "TEST FIXTURE" : "Mapped camera")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -173,9 +184,9 @@ struct RadarSettingsView: View {
                 Text("Displays independently mapped cameras in browsing, route planning and driving. The layer does not need an active route.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                if !settings.road.enabled {
+                if !settings.road.allowsRadarMapData {
                     Button {
-                        settings.completeRoadSetup(enable: true)
+                        settings.road.radarMapConsent = true
                         radar.configure(options: settings.road, hasConsent: true)
                     } label: {
                         Label("Allow OpenStreetMap radar data", systemImage: "hand.raised.fill")
@@ -184,6 +195,11 @@ struct RadarSettingsView: View {
                     Text("Radar acquisition sends a small map area to the public Overpass service. No route geometry, sampled route points or account data are sent.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                } else {
+                    Button("Revoke radar map consent", role: .destructive) {
+                        settings.road.radarMapConsent = false
+                        radar.configure(options: settings.road, hasConsent: false)
+                    }
                 }
                 LabeledContent("Layer status", value: radar.statusTitle)
                 LabeledContent("Visible mapped cameras", value: radar.visibleMarkers.count.formatted())
@@ -197,7 +213,7 @@ struct RadarSettingsView: View {
                 } label: {
                     Label("Refresh radar data", systemImage: "arrow.clockwise")
                 }
-                .disabled(!settings.road.enabled || !settings.road.radarMapEnabled)
+                .disabled(!settings.road.allowsRadarMapData || !settings.road.radarMapEnabled)
             }
 
             Section("Camera categories") {
@@ -287,12 +303,12 @@ struct RadarSettingsView: View {
         }
         .navigationTitle("Radar and road alerts")
         .task {
-            radar.configure(options: settings.road, hasConsent: settings.road.enabled)
+            radar.configure(options: settings.road, hasConsent: settings.road.allowsRadarMapData)
             await radar.loadCacheBytes()
             cachedBytes = radar.cachedBytes
         }
         .onChange(of: settings.road) { _, value in
-            radar.configure(options: value, hasConsent: value.enabled)
+            radar.configure(options: value, hasConsent: value.allowsRadarMapData)
         }
     }
 }

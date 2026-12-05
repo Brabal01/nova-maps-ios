@@ -527,19 +527,15 @@ final class OSRMMatrixProvider: TravelTimeMatrixProviding {
 
     func matrix(for points: [GeoPoint], mode: RouteMode,
                 preferences: RoutePreferences) async throws -> TravelTimeMatrix {
+        guard let profile = OSRMRoutingProvider.profile(for: mode) else {
+            throw ItineraryOptimizationError.unsupportedMode
+        }
         guard points.count >= 2, points.count <= 10 else {
             throw points.count > 10 ? ItineraryOptimizationError.tooManyLocations
                 : ItineraryOptimizationError.insufficientStops
         }
         guard !preferences.avoidHighways, !preferences.avoidTolls, !preferences.avoidFerries else {
             throw ItineraryOptimizationError.unsupportedPreferences
-        }
-        let profile: String
-        switch mode {
-        case .driving: profile = "driving"
-        case .walking: profile = "foot"
-        case .cycling: profile = "bike"
-        case .transit: throw ItineraryOptimizationError.unsupportedMode
         }
         guard let url = Self.makeURL(baseURL: baseURL, profile: profile, points: points) else {
             throw ItineraryOptimizationError.invalidMatrix

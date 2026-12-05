@@ -166,7 +166,7 @@ final class V642MapSearchNavigationTests: XCTestCase {
             points: [point, end]
         )
         let routeID = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
-        let paint = DrivingRoutePaint(congestion: [slice], traveled: [point])
+        let paint = DrivingRoutePaint(congestion: [slice], traveled: [point, end])
         var first = RouteMapContent()
         first.appendDrivingBands(routeID: routeID, paints: [paint])
         var second = RouteMapContent()

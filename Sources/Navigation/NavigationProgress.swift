@@ -701,6 +701,9 @@ struct NavigationCuePolicy {
 
     private func lanePhrase(lanes: LaneGuidance, current: NavigationManeuver,
                             locale: Locale) -> String? {
+        let language = locale.language.languageCode?.identifier ?? "en"
+        let bundle = Bundle.main.path(forResource: language, ofType: "lproj")
+            .flatMap { Bundle(path: $0) } ?? .main
         let recommended = lanes.lanesInTravelOrder.enumerated().filter {
             $0.element.evidence.isRecommendation
         }
@@ -714,9 +717,9 @@ struct NavigationCuePolicy {
 
         if total == 1, let direction = selected.first?.element.allowed.first(where: { $0 != .unknown }) {
             if direction == .straight {
-                return String(localized: "Continue straight", locale: locale)
+                return String(localized: "Continue straight", bundle: bundle, locale: locale)
             }
-            return String(localized: "Keep in the marked lane", locale: locale)
+            return String(localized: "Keep in the marked lane", bundle: bundle, locale: locale)
         }
 
         if selected.count == 1, let index = indices.first {
@@ -730,21 +733,21 @@ struct NavigationCuePolicy {
             let phrase: String
             if movement == .straight {
                 switch position {
-                case .left: phrase = String(localized: "Continue straight in the left lane", locale: locale)
-                case .middle: phrase = String(localized: "Continue straight in the middle lane", locale: locale)
-                case .right: phrase = String(localized: "Continue straight in the right lane", locale: locale)
-                case .marked: phrase = String(localized: "Continue straight in the marked lane", locale: locale)
+                case .left: phrase = String(localized: "Continue straight in the left lane", bundle: bundle, locale: locale)
+                case .middle: phrase = String(localized: "Continue straight in the middle lane", bundle: bundle, locale: locale)
+                case .right: phrase = String(localized: "Continue straight in the right lane", bundle: bundle, locale: locale)
+                case .marked: phrase = String(localized: "Continue straight in the marked lane", bundle: bundle, locale: locale)
                 }
             } else {
                 switch position {
-                case .left: phrase = String(localized: "Keep in the left lane", locale: locale)
-                case .middle: phrase = String(localized: "Keep in the middle lane", locale: locale)
-                case .right: phrase = String(localized: "Keep in the right lane", locale: locale)
-                case .marked: phrase = String(localized: "Keep in the marked lane", locale: locale)
+                case .left: phrase = String(localized: "Keep in the left lane", bundle: bundle, locale: locale)
+                case .middle: phrase = String(localized: "Keep in the middle lane", bundle: bundle, locale: locale)
+                case .right: phrase = String(localized: "Keep in the right lane", bundle: bundle, locale: locale)
+                case .marked: phrase = String(localized: "Keep in the marked lane", bundle: bundle, locale: locale)
                 }
             }
             if highwayExit {
-                return String(localized: "Prepare for the motorway exit", locale: locale) + " " + phrase
+                return String(localized: "Prepare for the motorway exit", bundle: bundle, locale: locale) + " " + phrase
             }
             return phrase
         }
@@ -757,27 +760,27 @@ struct NavigationCuePolicy {
         let phrase: String
         if isRight {
             if count == 2 {
-                phrase = String(localized: "Use one of the two right lanes", locale: locale)
+                phrase = String(localized: "Use one of the two right lanes", bundle: bundle, locale: locale)
             } else {
-                phrase = String(localized: "Use one of the right lanes", locale: locale)
+                phrase = String(localized: "Use one of the right lanes", bundle: bundle, locale: locale)
             }
         } else if isLeft {
             if count == 2 {
-                phrase = String(localized: "Use one of the two left lanes", locale: locale)
+                phrase = String(localized: "Use one of the two left lanes", bundle: bundle, locale: locale)
             } else {
-                phrase = String(localized: "Use one of the left lanes", locale: locale)
+                phrase = String(localized: "Use one of the left lanes", bundle: bundle, locale: locale)
             }
         } else if isMiddle {
             if count == 2 {
-                phrase = String(localized: "Keep in one of the two middle lanes", locale: locale)
+                phrase = String(localized: "Keep in one of the two middle lanes", bundle: bundle, locale: locale)
             } else {
-                phrase = String(localized: "Keep in one of the middle lanes", locale: locale)
+                phrase = String(localized: "Keep in one of the middle lanes", bundle: bundle, locale: locale)
             }
         } else {
-            phrase = String(localized: "Use one of the marked lanes", locale: locale)
+            phrase = String(localized: "Use one of the marked lanes", bundle: bundle, locale: locale)
         }
         if highwayExit {
-            return String(localized: "Prepare for the motorway exit", locale: locale) + " " + phrase
+            return String(localized: "Prepare for the motorway exit", bundle: bundle, locale: locale) + " " + phrase
         }
         return phrase
     }

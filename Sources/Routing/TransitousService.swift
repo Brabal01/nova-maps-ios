@@ -12,7 +12,7 @@ extension TransitVehicleKind {
              "HIGHSPEED_RAIL", "SUBURBAN", "NIGHT_RAIL": self = .rail
         case "FERRY": self = .ferry
         case "TROLLEYBUS": self = .trolleybus
-        case "FUNICULAR", "CABLE_CAR", "GONDOLA", "AREAL_LIFT": self = .funicular
+        case "FUNICULAR", "CABLE_CAR", "GONDOLA", "AERIAL_LIFT", "AREAL_LIFT": self = .funicular
         default: self = .other
         }
     }
@@ -38,6 +38,8 @@ struct TransitStopSummary: Identifiable, Codable, Equatable, Sendable {
 struct TransitDeparture: Identifiable, Equatable, Sendable {
     let id: String
     let stopID: String
+    let tripID: String?
+    let routeID: String?
     let line: String
     let headsign: String?
     let mode: TransitVehicleKind
@@ -49,6 +51,8 @@ struct TransitDeparture: Identifiable, Equatable, Sendable {
     let platform: String?
     let cancelled: Bool
     let isRealTime: Bool
+    let timestampReason: TransitTimestampReason?
+    let timeZone: TimeZone?
     let wheelchairAccessible: Bool?
 
     var delay: TimeInterval { expected.timeIntervalSince(scheduled) }
@@ -59,9 +63,49 @@ struct TransitDeparture: Identifiable, Equatable, Sendable {
 }
 
 struct TransitBoard: Sendable {
-    let stop: TransitStopSummary
     let departures: [TransitDeparture]
     let fetchedAt: Date
+}
+
+enum TransitTimestampReason: String, Decodable, Equatable, Sendable {
+    case observed = "OBSERVED"
+    case predicted = "PREDICTED"
+    case propagated = "PROPAGATED"
+}
+
+struct TransitTripCall: Equatable, Sendable {
+    let stopID: String?
+    let name: String
+    let timeZone: TimeZone?
+    let scheduledArrival: Date?
+    let scheduledDeparture: Date?
+    let updatedArrival: Date?
+    let updatedDeparture: Date?
+    let arrivalReason: TransitTimestampReason?
+    let departureReason: TransitTimestampReason?
+    let platform: String?
+    let cancelled: Bool
+}
+
+struct TransitTripSegment: Equatable, Sendable {
+    let line: String
+    let headsign: String?
+    let mode: TransitVehicleKind
+    let agency: String?
+    let cancelled: Bool
+    let calls: [TransitTripCall]
+}
+
+struct TransitTripDetails: Equatable, Sendable {
+    let segments: [TransitTripSegment]
+    let fetchedAt: Date
+}
+
+struct TransitLine: Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    let mode: TransitVehicleKind
+    let agency: String?
 }
 
 struct TransitStopResult: Sendable {
@@ -76,16 +120,18 @@ enum TransitServiceError: Error, Equatable {
     case offline
 }
 
-/// Bounded client for the authorised Transitous production API. It only performs stop-map and
-/// departure-board requests; it never scrapes data and never uses staging or internal hosts.
+/// Client for viewport lookups and user-selected timetable details on stable MOTIS v6.
 actor TransitousService {
-    static let baseURL = URL(string: "https://api.transitous.org/api/v6")!
     private let session: URLSession
     private let clock: @Sendable () -> Date
     private var stopCache: [String: (Date, [TransitStopSummary])] = [:]
     private var boardCache: [String: (Date, TransitBoard)] = [:]
+    private var tripCache: [String: (Date, TransitTripDetails)] = [:]
+    private var linesCache: [String: (Date, [TransitLine])] = [:]
     private var lastStopRequest = Date.distantPast
     private var lastBoardRequest = Date.distantPast
+    private var lastTripRequest = Date.distantPast
+    private var lastLinesRequest = Date.distantPast
 
     init(session: URLSession = .shared, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.session = session
@@ -105,7 +151,7 @@ actor TransitousService {
             throw TransitServiceError.throttled
         }
         lastStopRequest = now
-        guard var components = URLComponents(url: Self.baseURL.appendingPathComponent("map/stops"),
+        guard var components = URLComponents(url: TransitousHTTP.baseURL.appendingPathComponent("map/stops"),
                                              resolvingAgainstBaseURL: false) else {
             throw TransitServiceError.invalidResponse
         }
@@ -125,40 +171,37 @@ actor TransitousService {
             throw TransitServiceError.invalidResponse
         }
         let stops = places.compactMap { place -> TransitStopSummary? in
-            guard let point = GeoPoint(latitude: place.lat, longitude: place.lon) else { return nil }
+            guard let id = place.stopId, !id.isEmpty,
+                  let point = GeoPoint(latitude: place.lat, longitude: place.lon) else { return nil }
             let modes = (place.modes ?? []).map(TransitVehicleKind.init(motis:)).filter { $0 != .walk }
-            return TransitStopSummary(id: place.stopId ?? "\(place.lat),\(place.lon)",
+            return TransitStopSummary(id: id,
                                       name: place.name, point: point,
                                       modes: modes.isEmpty ? [.other] : modes,
                                       parentID: place.parentId)
         }
-        stopCache[key] = (now, stops)
-        if stopCache.count > 32 {
-            stopCache = stopCache.filter { now.timeIntervalSince($0.value.0) < 600 }
-        }
-        return TransitStopResult(stops: stops, fetchedAt: now)
+        let fetchedAt = clock()
+        Self.store(stops, at: fetchedAt, key: key, in: &stopCache)
+        return TransitStopResult(stops: stops, fetchedAt: fetchedAt)
     }
 
     func departures(stopID: String, limit: Int = 12, language: String) async throws -> TransitBoard {
         let now = clock()
-        let key = "\(stopID)|\(language)|\(Int(now.timeIntervalSince1970 / 30))"
+        let count = min(30, max(1, limit))
+        let key = "\(stopID)|\(language)|\(count)"
         if let cached = boardCache[key], now.timeIntervalSince(cached.0) < 30 {
             return cached.1
         }
         guard now.timeIntervalSince(lastBoardRequest) >= 0.75 else {
-            if let cached = boardCache.values.max(by: { $0.0 < $1.0 }), cached.1.stop.id == stopID {
-                return cached.1
-            }
             throw TransitServiceError.throttled
         }
         lastBoardRequest = now
-        guard var components = URLComponents(url: Self.baseURL.appendingPathComponent("stoptimes"),
+        guard var components = URLComponents(url: TransitousHTTP.baseURL.appendingPathComponent("stoptimes"),
                                              resolvingAgainstBaseURL: false) else {
             throw TransitServiceError.invalidResponse
         }
         components.queryItems = [
             URLQueryItem(name: "stopId", value: stopID),
-            URLQueryItem(name: "n", value: String(min(30, max(1, limit)))),
+            URLQueryItem(name: "n", value: String(count)),
             URLQueryItem(name: "direction", value: "LATER"),
             URLQueryItem(name: "language", value: language)
         ]
@@ -171,57 +214,98 @@ actor TransitousService {
         } catch {
             throw TransitServiceError.invalidResponse
         }
-        let stop: TransitStopSummary
-        if let place = reply.stopTimes.first?.place {
-            stop = TransitStopSummary(
-                id: place.stopId ?? stopID,
-                name: place.name,
-                point: GeoPoint(latitude: place.lat, longitude: place.lon) ?? GeoPoint(latitude: 0, longitude: 0)!,
-                modes: (place.modes ?? []).map(TransitVehicleKind.init(motis:)),
-                parentID: place.parentId
-            )
-        } else {
-            stop = TransitStopSummary(id: stopID, name: stopID,
-                                      point: GeoPoint(latitude: 0, longitude: 0)!,
-                                      modes: [.other], parentID: nil)
-        }
-        let departures = reply.stopTimes.compactMap { item -> TransitDeparture? in
-            guard let scheduled = Self.date(item.place.scheduledDeparture ?? item.place.scheduledArrival) else {
+        let departures = reply.stopTimes.enumerated().compactMap { index, item -> TransitDeparture? in
+            guard let scheduled = TransitousHTTP.date(item.place.scheduledDeparture) else {
                 return nil
             }
-            let expected = Self.date(item.place.departure ?? item.place.arrival) ?? scheduled
-            let line = item.routeShortName ?? item.displayName ?? item.routeLongName ?? item.mode
+            let time = TransitousHTTP.date(item.place.departure)
+            let reason = item.place.departureTimestampReason.flatMap(TransitTimestampReason.init(rawValue:))
+            let realtime = time != nil && (reason != nil ||
+                (item.place.departureTimestampReason == nil && item.realTime == true))
+            let mode = TransitVehicleKind(motis: item.mode)
+            let line = Self.firstNamed(item.routeShortName, item.displayName, item.routeLongName) ?? mode.title
             return TransitDeparture(
-                id: "\(item.tripId ?? "trip")|\(item.place.stopId ?? stopID)|\(scheduled.timeIntervalSince1970)",
-                stopID: stopID,
+                id: "\(Self.firstNamed(item.tripId) ?? "event-\(index)")|\(item.place.stopId ?? stopID)|\(scheduled.timeIntervalSince1970)",
+                stopID: item.place.stopId ?? stopID,
+                tripID: Self.firstNamed(item.tripId),
+                routeID: Self.firstNamed(item.routeId),
                 line: line,
                 headsign: item.headsign,
-                mode: TransitVehicleKind(motis: item.mode),
+                mode: mode,
                 agencyName: item.agencyName,
                 colorHex: item.routeColor,
                 textColorHex: item.routeTextColor,
                 scheduled: scheduled,
-                expected: expected,
-                platform: item.place.track,
+                expected: realtime ? (time ?? scheduled) : scheduled,
+                platform: Self.firstNamed(item.place.track, item.place.scheduledTrack),
                 cancelled: item.cancelled == true || item.tripCancelled == true || item.place.cancelled == true,
-                isRealTime: item.realTime == true,
-                wheelchairAccessible: item.wheelchairAccessible.map { $0.uppercased() != "NOT_ACCESSIBLE" }
+                isRealTime: realtime,
+                timestampReason: reason,
+                timeZone: item.place.tz.flatMap(TimeZone.init(identifier:)),
+                wheelchairAccessible: item.wheelchairAccessible == "ACCESSIBLE" ? true
+                    : item.wheelchairAccessible == "NOT_ACCESSIBLE" ? false : nil
             )
         }.sorted { $0.expected < $1.expected }
-        let board = TransitBoard(stop: stop, departures: departures, fetchedAt: now)
-        boardCache[key] = (now, board)
-        if boardCache.count > 24 {
-            boardCache = boardCache.filter { now.timeIntervalSince($0.value.0) < 60 }
-        }
+        let board = TransitBoard(departures: Array(departures.prefix(count)), fetchedAt: clock())
+        Self.store(board, at: board.fetchedAt, key: key, in: &boardCache)
         return board
+    }
+
+    func trip(id: String, language: String) async throws -> TransitTripDetails {
+        let key = "\(id)|\(language)"
+        let now = clock()
+        if let cached = tripCache[key], now.timeIntervalSince(cached.0) < 45 { return cached.1 }
+        guard now.timeIntervalSince(lastTripRequest) >= 1 else { throw TransitServiceError.throttled }
+        lastTripRequest = now
+        let url = try Self.url(path: "trip", items: [
+            URLQueryItem(name: "tripId", value: id),
+            URLQueryItem(name: "language", value: language),
+            URLQueryItem(name: "detailedLegs", value: "false"),
+            URLQueryItem(name: "withScheduledSkippedStops", value: "true")
+        ])
+        let reply = try await request(url, as: TransitousTripResponse.self)
+        let segments = reply.legs.map { leg in
+            let mode = TransitVehicleKind(motis: leg.mode)
+            return TransitTripSegment(
+                line: Self.firstNamed(leg.routeShortName, leg.displayName, leg.routeLongName) ?? mode.title,
+                headsign: Self.firstNamed(leg.headsign, leg.to.name),
+                mode: mode,
+                agency: Self.firstNamed(leg.agencyName),
+                cancelled: leg.cancelled == true,
+                calls: ([leg.from] + (leg.intermediateStops ?? []) + [leg.to]).map(\.tripCall)
+            )
+        }
+        guard !segments.isEmpty else { throw TransitServiceError.invalidResponse }
+        let detail = TransitTripDetails(segments: segments, fetchedAt: clock())
+        Self.store(detail, at: detail.fetchedAt, key: key, in: &tripCache)
+        return detail
+    }
+
+    func lines(stopID: String, language: String) async throws -> [TransitLine] {
+        let key = "\(stopID)|\(language)"
+        let now = clock()
+        if let cached = linesCache[key], now.timeIntervalSince(cached.0) < 900 { return cached.1 }
+        guard now.timeIntervalSince(lastLinesRequest) >= 1 else { throw TransitServiceError.throttled }
+        lastLinesRequest = now
+        let url = try Self.url(path: "stop", items: [
+            URLQueryItem(name: "stopId", value: stopID),
+            URLQueryItem(name: "language", value: language)
+        ])
+        let reply = try await request(url, as: TransitousStopLines.self)
+        var seen = Set<String>()
+        let lines = reply.routes.compactMap { line -> TransitLine? in
+            guard !line.routeId.isEmpty, seen.insert(line.routeId).inserted else { return nil }
+            let mode = TransitVehicleKind(motis: line.mode)
+            return TransitLine(id: line.routeId, name: Self.firstNamed(line.routeShortName, line.routeLongName) ?? mode.title,
+                               mode: mode, agency: Self.firstNamed(line.agencyName))
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        Self.store(lines, at: clock(), key: key, in: &linesCache)
+        return lines
     }
 
     private func request<T: Decodable>(_ url: URL, as type: T.Type) async throws -> T {
         try Task.checkCancellation()
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
-        request.setValue("NovaMaps-iOS/3.0 (https://github.com/Brabal01/nova-maps-ios)",
-                         forHTTPHeaderField: "User-Agent")
+        let request = TransitousHTTP.request(to: url)
         do {
             let (data, response) = try await session.data(for: request)
             try Task.checkCancellation()
@@ -244,14 +328,24 @@ actor TransitousService {
         }
     }
 
-    private static func date(_ raw: String?) -> Date? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) { return date }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: raw)
+    private static func firstNamed(_ values: String?...) -> String? {
+        values.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+    }
+
+    private static func url(path: String, items: [URLQueryItem]) throws -> URL {
+        var components = URLComponents(url: TransitousHTTP.baseURL.appendingPathComponent(path),
+                                       resolvingAgainstBaseURL: false)
+        components?.queryItems = items
+        guard let url = components?.url else { throw TransitServiceError.invalidResponse }
+        return url
+    }
+
+    private static func store<Value>(_ value: Value, at time: Date, key: String,
+                                     in cache: inout [String: (Date, Value)]) {
+        cache[key] = (time, value)
+        if cache.count > 32, let oldest = cache.min(by: { $0.value.0 < $1.value.0 }) {
+            cache.removeValue(forKey: oldest.key)
+        }
     }
 }
 
@@ -263,11 +357,29 @@ private struct TransitousPlace: Decodable {
     let lon: Double
     let modes: [String]?
     let track: String?
+    let scheduledTrack: String?
     let arrival: String?
     let departure: String?
     let scheduledArrival: String?
     let scheduledDeparture: String?
     let cancelled: Bool?
+    let tz: String?
+    let arrivalTimestampReason: String?
+    let departureTimestampReason: String?
+
+    var tripCall: TransitTripCall {
+        let arrivalReason = arrivalTimestampReason.flatMap(TransitTimestampReason.init(rawValue:))
+        let departureReason = departureTimestampReason.flatMap(TransitTimestampReason.init(rawValue:))
+        return TransitTripCall(
+            stopID: stopId, name: name, timeZone: tz.flatMap(TimeZone.init(identifier:)),
+            scheduledArrival: TransitousHTTP.date(scheduledArrival),
+            scheduledDeparture: TransitousHTTP.date(scheduledDeparture),
+            updatedArrival: arrivalReason == nil ? nil : TransitousHTTP.date(arrival),
+            updatedDeparture: departureReason == nil ? nil : TransitousHTTP.date(departure),
+            arrivalReason: arrivalReason, departureReason: departureReason,
+            platform: track?.isEmpty == false ? track : scheduledTrack, cancelled: cancelled == true
+        )
+    }
 }
 
 private struct TransitousStopTimes: Decodable {
@@ -275,7 +387,7 @@ private struct TransitousStopTimes: Decodable {
 }
 
 private struct TransitousStopTime: Decodable {
-    let place: TransitousStopPlace
+    let place: TransitousPlace
     let mode: String
     let realTime: Bool?
     let headsign: String?
@@ -286,24 +398,37 @@ private struct TransitousStopTime: Decodable {
     let routeTextColor: String?
     let agencyName: String?
     let tripId: String?
+    let routeId: String?
     let cancelled: Bool?
     let tripCancelled: Bool?
     let wheelchairAccessible: String?
 }
 
-private struct TransitousStopPlace: Decodable {
-    let name: String
-    let stopId: String?
-    let parentId: String?
-    let lat: Double
-    let lon: Double
-    let modes: [String]?
-    let track: String?
-    let arrival: String?
-    let departure: String?
-    let scheduledArrival: String?
-    let scheduledDeparture: String?
-    let cancelled: Bool?
+private struct TransitousTripResponse: Decodable {
+    struct Leg: Decodable {
+        let mode: String
+        let from: TransitousPlace
+        let to: TransitousPlace
+        let intermediateStops: [TransitousPlace]?
+        let routeShortName: String?
+        let routeLongName: String?
+        let displayName: String?
+        let headsign: String?
+        let agencyName: String?
+        let cancelled: Bool?
+    }
+    let legs: [Leg]
+}
+
+private struct TransitousStopLines: Decodable {
+    struct Line: Decodable {
+        let routeId: String
+        let routeShortName: String?
+        let routeLongName: String?
+        let mode: String
+        let agencyName: String?
+    }
+    let routes: [Line]
 }
 
 enum TransitLayerState: String, Equatable, Sendable {

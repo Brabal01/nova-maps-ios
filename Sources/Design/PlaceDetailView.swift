@@ -299,47 +299,37 @@ struct PlaceDetailView: View {
     }
 
     private var actionBar: some View {
-        HStack(spacing: 9) {
+        VStack(spacing: 8) {
             Button(action: {
                 NovaHaptics.impact(.light)
                 onRoute()
             }) {
-                VStack(spacing: 4) {
-                    Image(systemName: "arrow.triangle.turn.up.right.diamond.fill")
-                        .font(.body.weight(.bold))
-                    Text("Directions")
-                        .font(.caption.weight(.bold))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 56)
-                .background(NovaPalette.accentGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: NovaPalette.accent.opacity(0.28), radius: 8, y: 3)
+                Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
             }
-            .buttonStyle(.plain)
+            .buttonStyle(NovaPrimaryActionStyle())
             .accessibilityIdentifier("directionsForPlace")
 
-            if selection.reference != nil {
-                Button {
-                    NovaHaptics.selection()
-                    sheet = .save
-                } label: {
-                    secondaryActionTile(title: "Save", icon: "bookmark.fill", tint: .orange)
+            HStack(spacing: 8) {
+                if selection.reference != nil {
+                    Button {
+                        NovaHaptics.selection()
+                        sheet = .save
+                    } label: {
+                        secondaryActionTile(title: "Save", icon: "bookmark", tint: NovaPalette.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Save place")
+                    .accessibilityIdentifier("savePlaceButton")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Save place")
-                .accessibilityIdentifier("savePlaceButton")
-            }
-
-            if let shareURL {
-                ShareLink(item: shareURL) {
-                    secondaryActionTile(title: "Share", icon: "square.and.arrow.up", tint: NovaPalette.accent)
+                if let shareURL {
+                    ShareLink(item: shareURL) {
+                        secondaryActionTile(title: "Share", icon: "square.and.arrow.up", tint: NovaPalette.accent)
+                    }
                 }
-            }
-
-            if let phone = effectivePhone, let dial = dialURL(phone) {
-                Link(destination: dial) {
-                    secondaryActionTile(title: "Call", icon: "phone.fill", tint: NovaPalette.positive)
+                if let phone = effectivePhone, let dial = dialURL(phone) {
+                    Link(destination: dial) {
+                        secondaryActionTile(title: "Call", icon: "phone", tint: NovaPalette.accent)
+                    }
                 }
             }
         }
@@ -353,10 +343,10 @@ struct PlaceDetailView: View {
             Text(title)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .novaGlassCard(radius: 16)
+        .frame(maxWidth: .infinity, minHeight: 50)
+        .novaGlassCard(radius: 12)
     }
 
     private func photoGallery(_ photos: [PlacePhoto]) -> some View {

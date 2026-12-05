@@ -51,7 +51,11 @@ final class V64DirectionsFlowUITests: XCTestCase {
 
             // Rapid double-tap on the same entry point must not start a second planner.
             close.tap()
-            XCTAssertTrue(search.waitForExistence(timeout: 15), "iteration \(iteration): back to map")
+            XCTAssertTrue(title.waitForExistence(timeout: 15), "iteration \(iteration): return to the same place")
+            app.buttons["closePlaceDetail"].tap()
+            XCTAssertTrue(search.waitForExistence(timeout: 8), "iteration \(iteration): back to search")
+            XCTAssertEqual(search.value as? String, "Fixture")
+            app.buttons["cancelPlaceSearch"].tap()
             XCTAssertEqual(app.state, .runningForeground, "iteration \(iteration): app crashed returning to map")
         }
     }

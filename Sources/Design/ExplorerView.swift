@@ -45,6 +45,7 @@ struct ExplorerView: View {
     #endif
     @FocusState private var searchFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
 
     init(settings: MapSettings) {
@@ -61,6 +62,18 @@ struct ExplorerView: View {
             _search = State(initialValue: SearchEngine(provider: InterfaceFixtures.Places()))
             _routes = State(initialValue: RouteFlow(provider: InterfaceFixtures.Routes(), defaults: InterfaceFixtures.defaults))
             _library = State(initialValue: LocalLibrary(defaults: InterfaceFixtures.defaults))
+        }
+        if InterfaceLayerFixtures.enabled {
+            let defaults = UserDefaults(suiteName: "cz.novamaps.ios.ui-layer-fixtures") ?? InterfaceFixtures.defaults
+            let session = NavigationSession(defaults: defaults)
+            session.settings.road.radarMapEnabled = false
+            session.settings.road.radarMapConsent = false
+            _navigation = State(initialValue: session)
+            _radar = State(initialValue: RadarLayerStore(provider: InterfaceLayerFixtures.Radars()))
+            let service = InterfaceLayerFixtures.transitService()
+            _transitService = State(initialValue: service)
+            _transit = State(initialValue: TransitLayerStore(service: service))
+            _favoriteTransitStops = State(initialValue: FavoriteTransitStopStore(defaults: defaults))
         }
         #endif
     }
@@ -112,18 +125,18 @@ struct ExplorerView: View {
             if !navigation.visible, let viewport = radarViewport() { transit.update(viewport) }
         }
         .onChange(of: navigation.settings.road) { _, value in
-            radar.configure(options: value, hasConsent: value.enabled)
+            radar.configure(options: value, hasConsent: value.allowsRadarMapData)
             if !navigation.visible, let viewport = radarViewport() { radar.update(viewport) }
         }
         .onChange(of: navigation.visible) { _, active in
             guard !active, let viewport = radarViewport() else { return }
-            radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.enabled)
+            radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.allowsRadarMapData)
             radar.update(viewport)
             transit.configure(enabled: settings.transitLayer)
             transit.update(viewport)
         }
         .task {
-            radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.enabled)
+            radar.configure(options: navigation.settings.road, hasConsent: navigation.settings.road.allowsRadarMapData)
             transit.configure(enabled: settings.transitLayer)
             if let viewport = radarViewport() {
                 radar.update(viewport)
@@ -661,8 +674,7 @@ struct ExplorerView: View {
             .padding(.leading, 14)
             .padding(.trailing, search.query.isEmpty ? 12 : 4)
             .frame(minHeight: 48)
-            .background(NovaPalette.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
+            .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
 
             if presentation.context == .search {
                 Button(action: cancelSearch) {
@@ -702,19 +714,21 @@ struct ExplorerView: View {
     }
 
     private var quickActions: some View {
-        HStack(spacing: 10) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
+        return layout {
             quickAction("Routes", icon: "point.topleft.down.to.point.bottomright.curvepath",
-                        tint: NovaPalette.accent, id: "openRoutePlanner") {
+                        id: "openRoutePlanner") {
                 feedback()
                 openRoutePlanner()
             }
             quickAction("Saved places", icon: "bookmark.fill",
-                        tint: .orange, id: "openSavedPlaces") {
+                        id: "openSavedPlaces") {
                 feedback()
                 presentation.sheet = .savedPlaces
             }
             quickAction("Free Drive", icon: "steeringwheel",
-                        tint: NovaPalette.startFill, id: "openFreeDrive") {
+                        id: "openFreeDrive") {
                 feedback()
                 #if DEBUG
                 if DebugRoadFixture.freeDrive {
@@ -727,34 +741,26 @@ struct ExplorerView: View {
         }
     }
 
-    private func quickAction(_ title: LocalizedStringKey, icon: String, tint: Color, id: String,
+    private func quickAction(_ title: LocalizedStringKey, icon: String, id: String,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 4))
+            layout {
                 Image(systemName: icon)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(tint.gradient, in: Circle())
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(NovaPalette.accent)
                     .accessibilityHidden(true)
-                ViewThatFits(in: .horizontal) {
-                    Text(title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Text(title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
-            .padding(.horizontal, 10)
-            .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75)
-            )
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: NovaLayout.tap,
+                   alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center)
+            .padding(.horizontal, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -857,7 +863,9 @@ struct ExplorerView: View {
                            onExpandResults: { resize(.middle) },
                            onSubmit: { submit($0) },
                            onCategory: { searchCategory($0, entryPoint: .mainSearchPanel) },
-                           onSuggestion: searchSuggestion, onResult: selectSearchPlace, onSavedPin: openSavedPin,
+                           onSuggestion: searchSuggestion, onResult: selectSearchPlace,
+                           onDirections: { openRoutePlanner(destination: RouteWaypoint(place: $0)) },
+                           onSavedPin: openSavedPin,
                            onRecentPlace: openRecentPlace,
                            onHistory: { submit($0, entryPoint: .searchHistory) },
                            onShowResults: showSearchResultsOnMap,

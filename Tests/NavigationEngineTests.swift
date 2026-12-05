@@ -135,7 +135,7 @@ final class NavigationEngineTests: XCTestCase {
         let end = point(49, 17.002)
         let index = try XCTUnwrap(RouteGeometryIndex(route([[start, stop], [stop, end]])))
         var tracker = NavigationTracker(mode: .walking, index: index, targets: [.coordinate(stop), .coordinate(end)])
-        XCTAssertNil(tracker.receive(fix(stop, accuracy: 25, speed: 0), now: now)?.arrival)
+        XCTAssertNil(tracker.receive(fix(stop, accuracy: 35, speed: 0), now: now)?.arrival)
         XCTAssertNil(tracker.receive(fix(stop, offset: 2, speed: 0), now: now.addingTimeInterval(2))?.arrival)
         XCTAssertEqual(tracker.receive(fix(stop, offset: 4, speed: 0), now: now.addingTimeInterval(4))?.arrival, .stop(0))
         XCTAssertNil(tracker.receive(fix(stop, offset: 6, speed: 0), now: now.addingTimeInterval(6))?.arrival)
@@ -265,8 +265,15 @@ final class NavigationEngineTests: XCTestCase {
         session.begin(itinerary)
         session.receive(liveFix(start))
         XCTAssertEqual(session.state, .navigating)
+        provider.waitForResponse = true
         session.addStop(.coordinate(inserted), before: 0)
-        try await waitUntil { session.state != .recalculating }
+        try await waitUntil { provider.hasResponse }
+        XCTAssertTrue(session.routeEditPending)
+        XCTAssertEqual(session.state, .navigating)
+        XCTAssertEqual(session.remainingTargets.map(\.point), [stop, end])
+        provider.waitForResponse = false
+        provider.release()
+        try await waitUntil { !session.routeEditPending }
         XCTAssertEqual(session.remainingTargets.map(\.point), [inserted, stop, end])
         XCTAssertEqual(provider.requests.map(\.end), [inserted, stop, end])
 
@@ -278,12 +285,15 @@ final class NavigationEngineTests: XCTestCase {
         other.receive(liveFix(start))
         let oldRoute = other.routeID
         other.skipWaypoint()
-        try await waitUntil { other.state != .recalculating }
+        try await waitUntil { !other.routeEditPending }
         XCTAssertEqual(failing.requests.map(\.end), [end])
         XCTAssertEqual(other.message, .offline)
         XCTAssertEqual(other.state, .navigating)
         XCTAssertEqual(other.routeID, oldRoute)
         XCTAssertEqual(other.remainingTargets.map(\.point), [stop, end])
+        XCTAssertTrue(other.skippedTargets.isEmpty)
+        XCTAssertTrue(other.completedTargets.isEmpty)
+        XCTAssertTrue(other.store.read()?.skippedWaypoints?.isEmpty ?? true)
         XCTAssertFalse(other.needsRefresh)
     }
 

@@ -187,10 +187,11 @@ final class V66SearchRecoveryTests: XCTestCase {
     private func result(_ title: String, latitude: Double, longitude: Double) -> PlaceResult {
         let point = GeoPoint(latitude: latitude, longitude: longitude)!
         let placemark = MKPlacemark(coordinate: point.coordinate)
+        let item = MKMapItem(placemark: placemark)
+        item.name = title
         return PlaceResult(
-            item: MKMapItem(placemark: placemark),
+            item: item,
             point: point,
-            customSubtitle: title,
             customCategory: .restaurants
         )
     }

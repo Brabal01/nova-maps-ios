@@ -30,7 +30,7 @@ struct SettingsView: View {
                     heroHeader
                     appearanceCard
 
-                    sectionGroup("Map and layers") {
+                    sectionGroup("Map and appearance") {
                         NavigationLink {
                             LayersView(settings: settings, embedded: true, navigation: navigation)
                         } label: {
@@ -66,21 +66,25 @@ struct SettingsView: View {
                         .frame(minHeight: 52)
                     }
 
-                    sectionGroup("Routes and navigation") {
+                    sectionGroup("Navigation") {
                         NavigationLink {
                             NavigationSettingsView(settings: navigation, appearance: settings, road: road, radar: radar)
                         } label: {
                             dashboardRow("Navigation settings", icon: "location.north.circle.fill", tint: .blue,
                                          value: Text(navigation.value.startsIn3D ? "3D" : "2D"))
                         }
-                        Divider().padding(.leading, 56)
+                    }
+
+                    sectionGroup("Voice and audio") {
                         NavigationLink {
                             NavigationSettingsView(settings: navigation, appearance: settings, voiceOnly: true)
                         } label: {
                             dashboardRow("Voice and audio", icon: "speaker.wave.2.fill", tint: .purple,
                                          value: Text(navigation.value.voice.label))
                         }
-                        Divider().padding(.leading, 56)
+                    }
+
+                    sectionGroup("Road intelligence") {
                         NavigationLink {
                             RoadIntelligenceSettingsView(settings: navigation, road: road, radar: radar)
                         } label: {
@@ -88,6 +92,27 @@ struct SettingsView: View {
                                          value: Text(LocalizedStringKey(navigation.road.enabled ? "On" : "Off")))
                         }
                         .accessibilityIdentifier("roadIntelligenceSettings")
+                    }
+
+                    sectionGroup("Radar warnings") {
+                        NavigationLink {
+                            RadarSettingsView(settings: navigation, road: road, radar: radar,
+                                              session: session, units: settings.units)
+                        } label: {
+                            dashboardRow("Radar map and alerts", icon: "camera.fill", tint: .orange,
+                                         value: Text(LocalizedStringKey(navigation.road.radarMapEnabled ? "On" : "Off")))
+                        }
+                        .accessibilityIdentifier("radarSettingsLink")
+                    }
+
+                    sectionGroup("Public transport") {
+                        HStack(spacing: 12) {
+                            iconBadge("tram.fill", tint: .teal)
+                            Toggle("Transit stops", isOn: $settings.transitLayer)
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 52)
                         Divider().padding(.leading, 56)
                         NavigationLink {
                             TransitFavoritesView(favorites: transitFavorites)
@@ -96,6 +121,15 @@ struct SettingsView: View {
                                          value: Text(verbatim: "\(transitFavorites.stops.count)"))
                         }
                         .accessibilityIdentifier("transitFavorites")
+                    }
+
+                    sectionGroup("Routing providers") {
+                        NavigationLink {
+                            AdvancedRoutingSettingsView()
+                        } label: {
+                            dashboardRow("Routing provider", icon: "network", tint: .indigo,
+                                         value: Text(preferredProvider.shortName))
+                        }
                         Divider().padding(.leading, 56)
                         NavigationLink {
                             Form {
@@ -128,32 +162,9 @@ struct SettingsView: View {
                                          value: Text(settings.searchProvider.title))
                         }
                         .accessibilityIdentifier("dataProvidersSettingsLink")
-                        Divider().padding(.leading, 56)
-                        NavigationLink {
-                            AdvancedRoutingSettingsView()
-                        } label: {
-                            dashboardRow("Routing provider", icon: "network", tint: .indigo,
-                                         value: Text(preferredProvider.shortName))
-                        }
-                        Divider().padding(.leading, 56)
-                        HStack(spacing: 12) {
-                            iconBadge("tram.fill", tint: .green)
-                            Text("Public transit")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            Text("Transitous")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(NovaPalette.positive)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 4)
-                                .background(NovaPalette.positive.opacity(0.14), in: Capsule())
-                        }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 52)
                     }
 
-                    sectionGroup("Privacy") {
+                    sectionGroup("Saved data and privacy") {
                         HStack(spacing: 12) {
                             iconBadge("clock.arrow.circlepath", tint: .blue)
                             Toggle("Keep route history", isOn: $routes.historyEnabled)
@@ -180,7 +191,7 @@ struct SettingsView: View {
                         .disabled(library.history.isEmpty)
                     }
 
-                    sectionGroup("Advanced") {
+                    sectionGroup("Advanced diagnostics") {
                         NavigationLink {
                             NavigationDiagnosticsView(log: log, settings: settings, navigation: navigation, road: road,
                                                       session: session,
@@ -532,6 +543,11 @@ private struct AdvancedRoutingSettingsView: View {
                 Text("Automatic uses Apple Maps for driving and walking, Valhalla (OpenStreetMap) for cycling, and Transitous for public transit.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if selectedProvider == .osrm {
+                    Text("OSRM supports driving only. Walking and cycling require an eligible fallback provider.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             Section("Roundabout guidance") {
                 Text(roundaboutCapabilityText)
@@ -557,7 +573,7 @@ private struct AdvancedRoutingSettingsView: View {
                     .onChange(of: fallbackEnabled) { _, newValue in
                         RoutingSettingsStore.setFallbackEnabled(newValue)
                     }
-                Text("If the primary provider fails or is throttled, Nova Maps automatically calculates a complete route using an alternative provider without mixing geometries.")
+                Text("When the primary provider is unavailable or does not support the travel mode, Nova Maps can try an eligible provider and shows which provider supplied each route section.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

@@ -27,12 +27,14 @@ final class CompositeRoutingProvider: RoutingProvider {
     }
 
     func options(for request: LegRequest) async throws -> [LegOption] {
-        let chain = providerChain(for: request.mode)
-        guard let primaryKind = chain.first else { throw RoutingIssue.unsupportedMode }
-        var lastError: Error = RoutingIssue.unavailable
+        let order = providerOrder(for: request.mode)
+        let primaryKind = order[0]
+        var lastError: Error = RoutingIssue.unsupportedMode
 
-        for (index, kind) in chain.enumerated() {
-            if index > 0 && !allowFallback() { break }
+        for kind in order {
+            let isFallback = kind != primaryKind
+            if isFallback && !allowFallback() { break }
+            guard kind.capabilities.supportedModes.contains(request.mode) else { continue }
             try Task.checkCancellation()
             do {
                 let rawOptions = try await provider(for: kind).options(for: request)
@@ -40,10 +42,10 @@ final class CompositeRoutingProvider: RoutingProvider {
                     let validated = RouteValidator.normalize(option, start: request.start, end: request.end, rejectStraightLine: true)
                     guard var clean = validated.option else { return nil }
                     let unhonored = Self.unhonoredPreferences(for: kind, mode: request.mode, preferences: request.preferences)
-                    if index > 0 || !unhonored.isEmpty {
+                    if isFallback || !unhonored.isEmpty {
                         clean.providerMetadata = RouteProviderMetadata(
                             provider: kind,
-                            fallbackFrom: index > 0 ? primaryKind : clean.providerMetadata.fallbackFrom,
+                            fallbackFrom: isFallback ? primaryKind : clean.providerMetadata.fallbackFrom,
                             dataQuality: clean.providerMetadata.dataQuality,
                             attribution: kind.attribution,
                             unhonoredPreferences: unhonored
@@ -52,7 +54,7 @@ final class CompositeRoutingProvider: RoutingProvider {
                     return clean
                 }
                 if !normalized.isEmpty {
-                    if index > 0 {
+                    if isFallback {
                         Diagnostics.map.notice("Routing fallback succeeded using \(kind.rawValue, privacy: .public) after \(primaryKind.rawValue, privacy: .public)")
                     }
                     return normalized
@@ -71,35 +73,18 @@ final class CompositeRoutingProvider: RoutingProvider {
         throw (lastError as? RoutingIssue) ?? RoutingIssue.unavailable
     }
 
-    func providerChain(for mode: RouteMode) -> [RoutingProviderKind] {
+    private func providerOrder(for mode: RouteMode) -> [RoutingProviderKind] {
         if mode == .transit {
             return [.transitous]
         }
-        let preference = preferredProvider()
-        switch preference {
-        case .automatic:
-            switch mode {
-            case .driving, .walking:
-                return [.apple, .valhalla, .osrm]
-            case .cycling:
-                if #available(iOS 26, *) {
-                    return [.valhalla, .apple, .osrm]
-                }
-                return [.valhalla, .osrm]
-            case .transit:
-                return [.transitous]
-            }
-        case .apple:
-            if mode == .cycling {
-                if #available(iOS 26, *) { return [.apple, .valhalla, .osrm] }
-                return [.valhalla, .osrm]
-            }
-            return [.apple, .valhalla, .osrm]
+        switch preferredProvider() {
+        case .automatic where mode == .cycling:
+            return [.valhalla, .apple, .osrm]
         case .valhalla:
             return [.valhalla, .osrm, .apple]
         case .osrm:
             return [.osrm, .valhalla, .apple]
-        case .transitous:
+        case .automatic, .apple, .transitous:
             return [.apple, .valhalla, .osrm]
         }
     }
@@ -114,7 +99,7 @@ final class CompositeRoutingProvider: RoutingProvider {
             if preferences.avoidFerries { lost.append("ferries") }
             return lost
         }
-        return []
+        return kind == .apple && preferences.avoidFerries ? ["ferries"] : []
     }
 
     private func provider(for kind: RoutingProviderKind) -> any RoutingProvider {

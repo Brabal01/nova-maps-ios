@@ -183,7 +183,7 @@ enum SearchIntentParser {
             )
         }
 
-        let tokens = norm.split(separator: " ").map(String.init)
+        let tokens = norm.split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "，" }).map(String.init)
         let hasHouseNumber = tokens.count >= 2 && tokens.contains { token in
             token.range(of: #"^\d+[a-z]?(/\d+[a-z]?)?$"#, options: .regularExpression) != nil
         }

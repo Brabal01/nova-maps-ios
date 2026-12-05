@@ -92,7 +92,8 @@ final class TrafficRenderingEngineTests: XCTestCase {
     func testNativeDrivingStyleKeepsCasingAndFillWidthsAcrossMapStyles() {
         let manager = RouteOverlayManager()
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        map.delegate = ImmediateOverlayDelegate(manager: manager)
+        let delegate = ImmediateOverlayDelegate(manager: manager)
+        map.delegate = delegate
 
         let leg = sampleRoutePolyline()
         let content = RouteMapContent(
@@ -103,7 +104,9 @@ final class TrafficRenderingEngineTests: XCTestCase {
         for style in [MapStyle.standard, .satellite, .hybrid] {
             manager.update(on: map, content: content, mapStyle: style, provider: .apple,
                            trafficState: .segmentedActive, trafficSource: .structuredFeed)
-            let renderers = map.overlays.compactMap { map.renderer(for: $0) as? MKPolylineRenderer }
+            let renderers = withExtendedLifetime(delegate) {
+                map.overlays.compactMap { map.renderer(for: $0) as? MKPolylineRenderer }
+            }
             XCTAssertEqual(renderers.count, 2)
             XCTAssertEqual(Set(renderers.map(\.lineWidth)),
                            [RouteStyleSpec.drivingCasingWidth, RouteStyleSpec.drivingFillWidth])

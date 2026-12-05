@@ -15,9 +15,11 @@ final class TransitousRoutingProvider: RoutingProvider {
         let endLon: Int
         let timeMinute: Int
         let arriveBy: Bool
+        let wantsAlternatives: Bool
+        let filters: TransitRoutePreferences
     }
 
-    init(endpoint: URL = URL(string: "https://api.transitous.org/api/v6/plan")!, session: URLSession = .shared) {
+    init(endpoint: URL = TransitousHTTP.baseURL.appendingPathComponent("plan"), session: URLSession = .shared) {
         self.endpoint = endpoint
         self.session = session
     }
@@ -31,16 +33,16 @@ final class TransitousRoutingProvider: RoutingProvider {
             endLat: Int((leg.end.latitude * 10_000).rounded()),
             endLon: Int((leg.end.longitude * 10_000).rounded()),
             timeMinute: Int(targetDate.timeIntervalSince1970 / 60),
-            arriveBy: leg.schedule.isArriveBy
+            arriveBy: leg.schedule.isArriveBy,
+            wantsAlternatives: leg.wantsAlternatives,
+            filters: leg.preferences.transit
         )
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) <= cacheTTL {
             return cached.options
         }
 
         let url = try Self.makeURL(endpoint: endpoint, leg: leg, targetDate: targetDate)
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 14
-        request.setValue("NovaMaps-iOS/3.0 (https://github.com/Brabal01/nova-maps-ios)", forHTTPHeaderField: "User-Agent")
+        let request = TransitousHTTP.request(to: url)
 
         do {
             try Task.checkCancellation()
@@ -50,7 +52,7 @@ final class TransitousRoutingProvider: RoutingProvider {
                 if http.statusCode == 429 { throw RoutingIssue.throttled }
                 if !(200...299).contains(http.statusCode) { throw RoutingIssue.unavailable }
             }
-            let parsed = try Self.decode(data)
+            let parsed = try Self.decode(data, preferences: leg.preferences.transit)
             guard !parsed.isEmpty else { throw RoutingIssue.noRoute }
             cache[key] = (Date(), parsed)
             if cache.count > 25 { cache.removeAll() }
@@ -75,20 +77,40 @@ final class TransitousRoutingProvider: RoutingProvider {
         }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
-        components.queryItems = [
+        var items = [
             URLQueryItem(name: "fromPlace", value: "\(leg.start.latitude),\(leg.start.longitude)"),
             URLQueryItem(name: "toPlace", value: "\(leg.end.latitude),\(leg.end.longitude)"),
             URLQueryItem(name: "time", value: formatter.string(from: targetDate)),
             URLQueryItem(name: "arriveBy", value: leg.schedule.isArriveBy ? "true" : "false"),
             URLQueryItem(name: "numItineraries", value: leg.wantsAlternatives ? "4" : "1")
         ]
+        let preferences = leg.preferences.transit
+        let modes = TransitModeFilter.allCases.filter { preferences.modes.contains($0) }.flatMap(\.providerModes)
+        if !modes.isEmpty { items.append(URLQueryItem(name: "transitModes", value: modes.joined(separator: ","))) }
+        if let transfers = preferences.maximumTransfers {
+            items.append(URLQueryItem(name: "maxTransfers", value: String(max(0, min(transfers, 2)))))
+        }
+        if let minutes = preferences.accessMinutes {
+            let seconds = String(max(5, min(minutes, 15)) * 60)
+            items.append(URLQueryItem(name: "maxPreTransitTime", value: seconds))
+            items.append(URLQueryItem(name: "maxPostTransitTime", value: seconds))
+        }
+        if preferences.wheelchairAccess {
+            items.append(URLQueryItem(name: "pedestrianProfile", value: "WHEELCHAIR"))
+        }
+        components.queryItems = items
         guard let url = components.url else { throw RoutingIssue.unavailable }
         return url
     }
 
-    static func decode(_ data: Data) throws -> [LegOption] {
+    static func decode(_ data: Data, preferences: TransitRoutePreferences = .init()) throws -> [LegOption] {
         let decoded = try JSONDecoder().decode(TransitousResponse.self, from: data)
-        return decoded.itineraries.prefix(4).compactMap(convert)
+        return Array(decoded.itineraries.lazy.filter { itinerary in
+            guard preferences.isFiltered else { return true }
+            let vehicles = itinerary.legs.filter { TransitVehicleKind(motis: $0.mode) != .walk }
+            guard !vehicles.isEmpty else { return false }
+            return !preferences.wheelchairAccess || vehicles.allSatisfy { $0.wheelchairAccessible == "ACCESSIBLE" }
+        }.compactMap(convert).prefix(4))
     }
 
     private static func convert(_ itinerary: TransitousItinerary) -> LegOption? {
@@ -114,12 +136,11 @@ final class TransitousRoutingProvider: RoutingProvider {
                 combinedGeometry.append(contentsOf: legPoints)
             }
 
-            let kind = mapVehicleKind(leg.mode)
+            let kind = TransitVehicleKind(motis: leg.mode)
             let legDistance = leg.distance ?? RouteValidator.polylineLength(legPoints)
             totalDistance += max(0, legDistance)
-            let start = parseDate(leg.startTime) ?? Date()
+            guard let start = parseDate(leg.startTime), let end = parseDate(leg.endTime) else { return nil }
             let scheduledStart = parseDate(leg.scheduledStartTime) ?? start
-            let end = parseDate(leg.endTime) ?? start.addingTimeInterval(leg.duration)
             let scheduledEnd = parseDate(leg.scheduledEndTime) ?? end
             let isRealTime = leg.realTime ?? false
             if isRealTime { hasRealTime = true }
@@ -176,7 +197,11 @@ final class TransitousRoutingProvider: RoutingProvider {
                 distance: max(0, legDistance),
                 duration: max(0, leg.duration),
                 isRealTime: isRealTime,
-                geometry: legPoints
+                geometry: legPoints,
+                cancelled: leg.cancelled == true,
+                wheelchairAccessible: leg.wheelchairAccessible == "ACCESSIBLE" ? true
+                    : leg.wheelchairAccessible == "NOT_ACCESSIBLE" ? false : nil,
+                tripID: leg.tripId
             )
             transitLegs.append(details)
 
@@ -229,28 +254,8 @@ final class TransitousRoutingProvider: RoutingProvider {
         )
     }
 
-    private static func mapVehicleKind(_ raw: String) -> TransitVehicleKind {
-        switch raw.uppercased() {
-        case "WALK": .walk
-        case "BUS": .bus
-        case "TRAM": .tram
-        case "SUBWAY", "METRO": .subway
-        case "RAIL", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "LONG_DISTANCE", "HIGHSPEED_RAIL", "SUBURBAN": .rail
-        case "FERRY": .ferry
-        case "TROLLEYBUS": .trolleybus
-        case "FUNICULAR", "CABLE_CAR", "GONDOLA": .funicular
-        default: .other
-        }
-    }
-
     private static func parseDate(_ raw: String?) -> Date? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) { return date }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        return standard.date(from: raw)
+        TransitousHTTP.date(raw)
     }
 }
 
@@ -283,6 +288,9 @@ private struct TransitousLeg: Decodable {
     let agencyName: String?
     let intermediateStops: [TransitousPlace]?
     let legGeometry: TransitousGeometry?
+    let cancelled: Bool?
+    let wheelchairAccessible: String?
+    let tripId: String?
 }
 
 private struct TransitousPlace: Decodable {

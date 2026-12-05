@@ -70,7 +70,6 @@ final class V7RadarEngineTests: XCTestCase {
         let store = RadarLayerStore(provider: provider)
         var options = NavigationSettings.RoadValues()
         options.radarMapEnabled = true
-        options.fixedCameras = true
         store.configure(options: options, hasConsent: false)
         XCTAssertEqual(store.state, .consentRequired)
 
@@ -84,7 +83,7 @@ final class V7RadarEngineTests: XCTestCase {
     }
 
     @MainActor
-    func testRadarLayerFiltersCategoriesAndHonoursRegionalPolicy() async throws {
+    func testRadarLayerIgnoresWarningPreferencesAndHonoursRegionalPolicy() async throws {
         let provider = FakeRadarProvider(result: Self.fetchResult(point: try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.247))))
         let store = RadarLayerStore(provider: provider)
         var options = NavigationSettings.RoadValues()
@@ -93,8 +92,8 @@ final class V7RadarEngineTests: XCTestCase {
         store.configure(options: options, hasConsent: true)
         store.update(RadarViewport(center: GeoPoint(latitude: 49.591, longitude: 17.247)!, latitudeSpan: 0.03, longitudeSpan: 0.04))
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(store.state, .filteredOut)
-        XCTAssertTrue(store.visibleMarkers.isEmpty)
+        XCTAssertEqual(store.state, .available)
+        XCTAssertEqual(store.visibleMarkers.first?.kind, .fixedSpeed)
 
         let restricted = RadarLayerStore(provider: provider)
         options.fixedCameras = true

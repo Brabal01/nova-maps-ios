@@ -55,11 +55,23 @@ final class CityReplayScenariosTests: XCTestCase {
         XCTAssertEqual(u1.progress?.current?.kind, .exit)
         XCTAssertEqual(u1.progress?.current?.roadRef, "35")
 
-        // Arrive at p2 with 2 fixes spaced 2s apart
-        let a1 = tracker.receive(NavigationFix(point: NavigationMath.offset(p1, bearingDegrees: 150, meters: 192), time: start.addingTimeInterval(20), accuracy: 6, speed: 5, speedAccuracy: 1, course: 150, courseAccuracy: 5, compass: nil, simulated: true), now: start.addingTimeInterval(20))
-        XCTAssertNil(a1?.arrival)
-        let a2 = tracker.receive(NavigationFix(point: p2, time: start.addingTimeInterval(22), accuracy: 6, speed: 2, speedAccuracy: 1, course: 150, courseAccuracy: 5, compass: nil, simulated: true), now: start.addingTimeInterval(22))
-        XCTAssertEqual(a2?.arrival, .destination)
+        func replay(_ point: GeoPoint, after seconds: TimeInterval, speed: Double, course: Double)
+            -> NavigationUpdate? {
+            let time = start.addingTimeInterval(seconds)
+            return tracker.receive(NavigationFix(point: point, time: time, accuracy: 6, speed: speed,
+                                                 speedAccuracy: 1, course: course, courseAccuracy: 5,
+                                                 compass: nil, simulated: true), now: time)
+        }
+        XCTAssertNil(replay(p1, after: 12, speed: 13, course: 150)?.arrival)
+        let near = NavigationMath.offset(p1, bearingDegrees: 150, meters: 192)
+        XCTAssertNil(replay(near, after: 24, speed: 10, course: 150)?.arrival)
+        var arrivals: [NavigationUpdate.Arrival] = []
+        for seconds in [26.0, 28.0, 30.0, 32.0] {
+            if let arrival = replay(p2, after: seconds, speed: 0, course: 150)?.arrival {
+                arrivals.append(arrival)
+            }
+        }
+        XCTAssertEqual(arrivals, [.destination])
     }
 
     func testBrnoOutAndBackParallelRoadDisambiguation() throws {

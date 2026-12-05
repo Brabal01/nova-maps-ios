@@ -120,10 +120,10 @@ final class RouteRenderingAndPerformanceTests: XCTestCase {
         XCTAssertEqual(map.overlays.count, 5)
         let widths = map.overlays.compactMap { (manager.renderer(for: $0) as? MKPolylineRenderer)?.lineWidth }
         XCTAssertEqual(widths.count, 5)
-        // Alternative fill (6.0) sits below selected fill (8.5), which sits below full-width traveled (8.5).
+        // The traveled band above the selected fill covers the full width of a congestion band.
         XCTAssertEqual(widths[1], RouteStyleSpec.alternativeFillWidth, accuracy: 0.1)
         XCTAssertEqual(widths[3], RouteStyleSpec.drivingFillWidth, accuracy: 0.1)
-        XCTAssertEqual(widths[4], RouteStyleSpec.drivingFillWidth, accuracy: 0.1)
+        XCTAssertEqual(widths[4], RouteStyleSpec.drivingBandWidth, accuracy: 0.1)
     }
 
     func testInvalidGeometrySegmentsAreRejectedSafelyWithoutFabricatingLines() {

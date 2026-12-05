@@ -261,8 +261,14 @@ struct NavigationRecovery: Codable, Equatable, Sendable {
         if lifecycle == .arrivedAtStop || lifecycle == .stayingAtStop, arrivedWaypoint == nil {
             return false
         }
-        let all = waypoints + [arrivedWaypoint].compactMap { $0 }
-            + (completedWaypoints ?? []) + (skippedWaypoints ?? [])
+        var all = waypoints + (completedWaypoints ?? []) + (skippedWaypoints ?? [])
+        if let arrivedWaypoint {
+            if let completed = completedWaypoints?.first(where: { $0.id == arrivedWaypoint.id }) {
+                guard completed == arrivedWaypoint else { return false }
+            } else {
+                all.append(arrivedWaypoint)
+            }
+        }
         guard Set(all.map(\.id)).count == all.count else { return false }
         return all.allSatisfy { $0.reference != .some(.currentLocation) }
     }

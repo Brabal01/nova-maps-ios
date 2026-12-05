@@ -44,7 +44,7 @@ final class InterfaceJourneyTests: XCTestCase {
             app.buttons["expandSearchResults"].tap()
         }
         XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(search.value as? String, "Restaurace")
+        XCTAssertEqual(search.value as? String, "Restaurants")
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
         XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 5))
         app.buttons["panelHandle"].tap()
@@ -156,7 +156,7 @@ final class InterfaceJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["openFreeDrive"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Try again"].exists)
         submit("fixture-empty", in: app)
-        XCTAssertTrue(app.staticTexts["No places found"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["searchEmpty"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(markers(in: app).firstMatch.exists)
     }
 

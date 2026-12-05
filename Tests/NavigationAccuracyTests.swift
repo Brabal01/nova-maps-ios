@@ -26,7 +26,8 @@ final class NavigationAccuracyTests: XCTestCase {
         let valid = try cue("Na kruhovém objezdu použijte 2. výjezd", points: circle)
         XCTAssertEqual(valid.kind, .roundabout)
         XCTAssertEqual(valid.exitNumber, 2)
-        XCTAssertEqual(valid.voiceInstruction, "Na kruhovém objezdu použijte 2. výjezd")
+        XCTAssertEqual(valid.presentationInstruction(locale: Locale(identifier: "cs_CZ")),
+                       "Použijte na kruhovém objezdu druhý výjezd.")
         XCTAssertEqual(try cue("Na kruhovém objezdu vyjeďte druhým výjezdem", points: circle).exitNumber, 2)
         XCTAssertNil(try cue("At the roundabout, take the 2.5 exit", points: circle).exitNumber)
         let unknown = try cue("Continue along River Road", points: circle)
@@ -40,7 +41,9 @@ final class NavigationAccuracyTests: XCTestCase {
         let maneuver = try cue(original, points: circle)
         XCTAssertEqual(maneuver.instruction, original)
         XCTAssertEqual(maneuver.exitNumber, 2)
-        XCTAssertEqual(maneuver.presentationInstruction, "Na kruhovém objezdu použijte 2. výjezd")
+        XCTAssertEqual(maneuver.step.presentationInstruction, "Na kruhovém objezdu použijte 2. výjezd")
+        XCTAssertEqual(maneuver.presentationInstruction(locale: Locale(identifier: "cs_CZ")),
+                       "Použijte na kruhovém objezdu druhý výjezd.")
         XCTAssertEqual(maneuver.voiceInstruction, maneuver.presentationInstruction)
         let otherInstructions = [
             "Na kruhovém objezdu použijte 2.5. výjezd",

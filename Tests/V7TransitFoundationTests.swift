@@ -78,6 +78,46 @@ final class V7TransitFoundationTests: XCTestCase {
         XCTAssertFalse(later.stops.isEmpty)
     }
 
+    func testStopDepartureLoadsOrderedTripWithObservedAndPredictedTimes() async throws {
+        let service = TransitousService(session: MockTransitURLProtocol.session())
+        let board = try await service.departures(stopID: "cz-DPMO_tram", language: "cs")
+        let departure = try XCTUnwrap(board.departures.first)
+        let id = try XCTUnwrap(departure.tripID)
+        let detail = try await service.trip(id: id, language: "cs")
+        let segment = try XCTUnwrap(detail.segments.first)
+        XCTAssertEqual(segment.line, "4")
+        XCTAssertEqual(segment.calls.map(\.name), ["Terminal", "Okresní soud", "Pavlovičky"])
+        XCTAssertEqual(segment.calls[0].departureReason, .observed)
+        XCTAssertEqual(segment.calls[1].departureReason, .predicted)
+        XCTAssertEqual(segment.calls[1].platform, "2")
+        XCTAssertTrue(segment.calls[1].cancelled)
+        XCTAssertNil(segment.calls[2].updatedArrival)
+        XCTAssertNotNil(segment.calls[2].scheduledArrival)
+        let lines = try await service.lines(stopID: "cz-DPMO_tram", language: "cs")
+        XCTAssertEqual(lines.first?.id, departure.routeID)
+        XCTAssertEqual(lines.first?.name, "4")
+    }
+
+    @MainActor
+    func testTransitPreferencesUseDocumentedMOTISQueryParameters() throws {
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.58, longitude: 17.24))
+        let destination = try XCTUnwrap(GeoPoint(latitude: 49.60, longitude: 17.27))
+        var preferences = RoutePreferences()
+        preferences.transit = TransitRoutePreferences(modes: [.bus, .rail], maximumTransfers: 0,
+                                                       accessMinutes: 10, wheelchairAccess: true)
+        let request = LegRequest(start: point, end: destination, mode: .transit,
+                                 preferences: preferences, schedule: .now, wantsAlternatives: false)
+        let url = try TransitousRoutingProvider.makeURL(endpoint: TransitousHTTP.baseURL.appendingPathComponent("plan"),
+                                                       leg: request, targetDate: Date())
+        let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        let values = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) })
+        XCTAssertEqual(values["maxTransfers"] ?? nil, "0")
+        XCTAssertEqual(values["maxPreTransitTime"] ?? nil, "600")
+        XCTAssertEqual(values["maxPostTransitTime"] ?? nil, "600")
+        XCTAssertEqual(values["pedestrianProfile"] ?? nil, "WHEELCHAIR")
+        XCTAssertEqual(values["transitModes"] ?? nil, "BUS,COACH,HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,SUBURBAN")
+    }
+
     @MainActor
     func testTransitLayerPublishesStopsForViewportAndStopsWhenDisabled() async throws {
         let session = MockTransitURLProtocol.session()
@@ -127,7 +167,7 @@ private final class MockTransitURLProtocol: URLProtocol {
                     "scheduledDeparture":"2026-12-04T21:36:00Z","cancelled":false},
                    "mode":"TRAM","realTime":true,"headsign":"Pavlovičky","routeShortName":"4",
                    "routeLongName":"4 Pavlovičky","routeColor":"d81e05","routeTextColor":"ffffff",
-                   "agencyName":"DPMO","tripId":"trip-1","cancelled":false,"tripCancelled":false},
+                   "agencyName":"DPMO","tripId":"trip-1","routeId":"tram-4","cancelled":false,"tripCancelled":false},
                   {"place":{"name":"Okresní soud","stopId":"cz-DPMO_tram","lat":49.5917,"lon":17.24933,
                     "modes":["TRAM"],"departure":"2026-12-04T21:48:00Z",
                     "scheduledDeparture":"2026-12-04T21:48:00Z","cancelled":false},
@@ -137,6 +177,24 @@ private final class MockTransitURLProtocol: URLProtocol {
                 ]}
                 """
                 return (200, Data(body.utf8))
+            }
+            if path.hasSuffix("/trip") {
+                let body = """
+                {"legs":[{"mode":"TRAM","routeShortName":"4","headsign":"Pavlovičky","cancelled":false,
+                  "from":{"name":"Terminal","lat":49.59,"lon":17.24,"scheduledDeparture":"2026-12-04T21:30:00Z",
+                    "departure":"2026-12-04T21:31:00Z","departureTimestampReason":"OBSERVED"},
+                  "intermediateStops":[{"name":"Okresní soud","stopId":"cz-DPMO_tram","lat":49.5917,"lon":17.24933,
+                    "scheduledDeparture":"2026-12-04T21:36:00Z","departure":"2026-12-04T21:38:00Z",
+                    "departureTimestampReason":"PREDICTED","track":"2","cancelled":true}],
+                  "to":{"name":"Pavlovičky","lat":49.60,"lon":17.27,"scheduledArrival":"2026-12-04T21:55:00Z",
+                    "arrival":"2026-12-04T21:55:00Z","arrivalTimestampReason":"NO_RT_DATA"}}]}
+                """
+                return (200, Data(body.utf8))
+            }
+            if path.hasSuffix("/stop") {
+                return (200, Data("""
+                {"routes":[{"routeId":"tram-4","routeShortName":"4","mode":"TRAM","agencyName":"DPMO"}]}
+                """.utf8))
             }
             return (404, Data())
         }

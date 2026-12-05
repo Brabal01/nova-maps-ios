@@ -8,7 +8,6 @@ enum RadarLayerState: String, Equatable, Sendable {
     case loading
     case available
     case empty
-    case filteredOut
     case stale
     case unavailable
     case regionRestricted
@@ -64,10 +63,10 @@ final class RadarLayerStore {
     var cachedBytes: Int { cachedBytesValue }
 
     var visibleMarkers: [RadarEnforcementMarker] {
-        let filtered = markers.filter { options.cameraEnabled($0.kind) }
-        guard filtered.count > 160 else { return filtered }
+        guard isEnabled, hasConsent, state != .zoomIn else { return [] }
+        guard markers.count > 160 else { return markers }
         let center = lastViewport?.center
-        return Array(filtered.sorted {
+        return Array(markers.sorted {
             guard let center else { return $0.id < $1.id }
             return $0.point.distance(to: center) < $1.point.distance(to: center)
         }.prefix(160))
@@ -81,7 +80,6 @@ final class RadarLayerStore {
         case .loading: String(localized: "Loading mapped cameras")
         case .available: String(localized: "Mapped cameras available")
         case .empty: String(localized: "No mapped cameras in this area")
-        case .filteredOut: String(localized: "Camera categories are off")
         case .stale: String(localized: "Mapped camera data is stale")
         case .unavailable: String(localized: "Mapped cameras unavailable")
         case .regionRestricted: String(localized: "Radar layer restricted here")
@@ -91,10 +89,6 @@ final class RadarLayerStore {
     }
 
     func configure(options: NavigationSettings.RoadValues, hasConsent: Bool) {
-        let categoryChanged = options.fixedCameras != self.options.fixedCameras
-            || options.redLightCameras != self.options.redLightCameras
-            || options.averageSpeedZones != self.options.averageSpeedZones
-            || options.mobileCameras != self.options.mobileCameras
         let enabledChanged = options.radarMapEnabled != self.options.radarMapEnabled
         let consentChanged = hasConsent != self.hasConsent
         self.options = options
@@ -112,8 +106,8 @@ final class RadarLayerStore {
             state = .consentRequired
             return
         }
-        if state == .disabled || state == .consentRequired || enabledChanged || consentChanged || categoryChanged {
-            state = markers.isEmpty ? .idle : (visibleMarkers.isEmpty ? .filteredOut : .available)
+        if state == .disabled || state == .consentRequired || enabledChanged || consentChanged {
+            state = markers.isEmpty ? .idle : .available
         }
         if (enabledChanged || consentChanged), let lastViewport {
             update(lastViewport)
@@ -138,6 +132,8 @@ final class RadarLayerStore {
         guard let country else {
             cancel()
             markers = []
+            lastRequest = nil
+            lastResultAt = nil
             state = .regionUnknown
             diagnostics.phase = "regionUnknown"
             return
@@ -145,6 +141,8 @@ final class RadarLayerStore {
         guard JurisdictionPolicy.permitsMappedEnforcement(in: country) else {
             cancel()
             markers = []
+            lastRequest = nil
+            lastResultAt = nil
             state = .regionRestricted
             diagnostics.phase = "regionRestricted"
             diagnostics.visibleMarkers = 0
@@ -165,17 +163,17 @@ final class RadarLayerStore {
         if let previous = lastRequest,
            let lastResultAt,
            Date().timeIntervalSince(lastResultAt) < RadarRepository.memoryLifetime,
-           previous.bounds.contains(viewport.center) {
-            state = markers.isEmpty ? .empty : (visibleMarkers.isEmpty ? .filteredOut : .available)
+           previous.bounds.contains(viewport.center) || request == previous {
+            let fresh = diagnostics.sourceUpdatedAt.map {
+                Date().timeIntervalSince($0) <= RadarRepository.sourceLifetime
+            } ?? false
+            state = !fresh ? .stale : markers.isEmpty ? .empty : .available
             diagnostics.visibleMarkers = visibleMarkers.count
             return
         }
-        if request == lastRequest,
-           let lastResultAt,
-           Date().timeIntervalSince(lastResultAt) < RadarRepository.memoryLifetime {
-            state = markers.isEmpty ? .empty : (visibleMarkers.isEmpty ? .filteredOut : .available)
-            diagnostics.visibleMarkers = visibleMarkers.count
-            return
+        if let previous = lastRequest, !previous.bounds.contains(viewport.center) {
+            markers = []
+            diagnostics.visibleMarkers = 0
         }
         schedule(request)
     }
@@ -204,7 +202,11 @@ final class RadarLayerStore {
     }
 
     private func schedule(_ request: RadarRequest) {
-        guard request != lastRequest else { return }
+        if request == lastRequest {
+            if requestTask != nil { return }
+            if diagnostics.lastError != nil, let attemptedAt = diagnostics.lastRequestAt,
+               Date().timeIntervalSince(attemptedAt) < 30 { return }
+        }
         debounceTask?.cancel()
         requestTask?.cancel()
         requestTask = nil
@@ -219,6 +221,7 @@ final class RadarLayerStore {
 
     private func start(_ request: RadarRequest, token: UUID) {
         lastRequest = request
+        lastResultAt = nil
         state = .loading
         diagnostics.phase = "loading"
         diagnostics.source = "OpenStreetMap Overpass"
@@ -256,9 +259,6 @@ final class RadarLayerStore {
             state = .stale
         } else if result.markers.isEmpty {
             state = .empty
-        } else if visibleMarkers.isEmpty {
-            state = .filteredOut
-            diagnostics.phase = "filteredOut"
         } else {
             state = .available
         }

@@ -204,11 +204,12 @@ final class V68ActiveItineraryTests: XCTestCase {
         session.settings.value.voice = .muted
         defer { session.end() }
 
-        let liveNow = Date()
+        let liveNow = Date().addingTimeInterval(-12)
         let start = point(49.0, 17.0)
-        let stop = point(49.0, 17.01)
-        let destination = point(49.0, 17.02)
-        let inserted = point(49.0, 17.005)
+        let approach = NavigationMath.offset(start, bearingDegrees: 90, meters: 69)
+        let stop = NavigationMath.offset(start, bearingDegrees: 90, meters: 80)
+        let inserted = NavigationMath.offset(start, bearingDegrees: 90, meters: 125)
+        let destination = NavigationMath.offset(start, bearingDegrees: 90, meters: 200)
         let route = NavigationRoute(
             alternative: alternative([[start, stop], [stop, destination]]),
             waypoints: [
@@ -222,8 +223,10 @@ final class V68ActiveItineraryTests: XCTestCase {
         session.receive(fix(start, time: liveNow), now: liveNow)
         try await waitUntil { session.state == .navigating }
 
-        let firstArrivalFix = liveNow.addingTimeInterval(1)
-        let secondArrivalFix = liveNow.addingTimeInterval(3)
+        let approaching = liveNow.addingTimeInterval(5)
+        session.receive(fix(approach, time: approaching, speed: 12), now: approaching)
+        let firstArrivalFix = liveNow.addingTimeInterval(10)
+        let secondArrivalFix = liveNow.addingTimeInterval(12)
         session.receive(fix(stop, time: firstArrivalFix), now: firstArrivalFix)
         session.receive(fix(stop, time: secondArrivalFix), now: secondArrivalFix)
         try await waitUntil { session.state == .stoppedAtWaypoint }
@@ -233,7 +236,7 @@ final class V68ActiveItineraryTests: XCTestCase {
         session.continueFromWaypoint()
         XCTAssertEqual(session.state, .navigating)
         session.addStop(.coordinate(inserted, title: "Inserted"), before: 0)
-        try await waitUntil { session.state != .recalculating }
+        try await waitUntil { !session.routeEditPending }
         XCTAssertEqual(session.remainingTargets.map(\.title), ["Inserted", "Destination"])
         XCTAssertEqual(session.completedTargets.map(\.title), ["Pushed"])
     }
@@ -270,9 +273,9 @@ final class V68ActiveItineraryTests: XCTestCase {
         return RouteAlternative(legs: legs)
     }
 
-    private func fix(_ point: GeoPoint, time: Date? = nil) -> NavigationFix {
-        NavigationFix(point: point, time: time ?? now, accuracy: 5, speed: 0,
-                      speedAccuracy: 1, course: 0, courseAccuracy: 5, compass: 0,
+    private func fix(_ point: GeoPoint, time: Date? = nil, speed: Double = 0) -> NavigationFix {
+        NavigationFix(point: point, time: time ?? now, accuracy: 5, speed: speed,
+                      speedAccuracy: 1, course: 90, courseAccuracy: 5, compass: 90,
                       simulated: false)
     }
 

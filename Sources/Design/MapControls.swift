@@ -12,7 +12,7 @@ enum PanelHeight: Int, Equatable {
     }
 
     func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
-        let safeAvailable = max(140, available - 115)
+        let safeAvailable = max(0, available - 115)
         switch self {
         case .compact: return results ? 58 : 0
         case .middle: return results ? min(safeAvailable * 0.34, 250) : min(safeAvailable * 0.46, 330)
@@ -85,7 +85,9 @@ struct CompassControlButton: View {
     let mapHeading: Double
     let orientation: MapOrientationMode
     var size: CGFloat = 44
+    var embedded = false
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isRotatedAwayFromNorth: Bool {
         let normalized = NavigationMath.angle(mapHeading)
@@ -98,7 +100,7 @@ struct CompassControlButton: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
+            let needle = ZStack {
                 if isDynamicMode {
                     Circle()
                         .strokeBorder(NovaPalette.accent.opacity(0.65), lineWidth: 1.5)
@@ -114,13 +116,17 @@ struct CompassControlButton: View {
                         .rotationEffect(.degrees(180))
                 }
                 .rotationEffect(.degrees(-mapHeading))
-                .animation(.easeOut(duration: 0.18), value: mapHeading)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mapHeading)
 
                 Circle()
                     .fill(isDynamicMode ? NovaPalette.accent : Color.primary.opacity(0.75))
                     .frame(width: 4, height: 4)
             }
-            .novaGlassCircle(size: size)
+            if embedded {
+                needle.frame(width: size, height: size).contentShape(Rectangle())
+            } else {
+                needle.novaGlassCircle(size: size)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(LocalizedStringKey(isRotatedAwayFromNorth && orientation == .northUp ? "Orient north" : "Map orientation"))
@@ -153,12 +159,13 @@ struct MapControls: View {
     let onTracking: (TrackingMode) -> Void
 
     var body: some View {
-        let outerLayout = horizontal ? AnyLayout(HStackLayout(spacing: 8)) : AnyLayout(VStackLayout(spacing: 10))
         let groupLayout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        outerLayout {
-            CompassControlButton(mapHeading: heading, orientation: orientation, size: 44, action: onNorth)
-
-            groupLayout {
+        groupLayout {
+            if compassRelevant {
+                CompassControlButton(mapHeading: heading, orientation: orientation,
+                                     embedded: true, action: onNorth)
+                dividerLine
+            }
                 Button(action: onLayers) {
                     Image(systemName: "square.3.layers.3d")
                         .font(.body.weight(.semibold))
@@ -201,9 +208,8 @@ struct MapControls: View {
                 }
                 .accessibilityLabel("Current location")
                 .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
-            }
-            .novaSurface(floatingControl: true, radius: 22)
         }
+        .novaSurface(floatingControl: true, radius: 22)
     }
 
     private var trackingIcon: String {
@@ -271,6 +277,7 @@ struct FloatingLayersPanel: View {
                                isOn: $settings.integrateTrafficIntoRoute)
                 layerToggleRow(title: "Terrain relief", icon: "mountain.2.fill", tint: .green, isOn: $settings.terrain)
                 layerToggleRow(title: "Transit stops", icon: "tram.fill", tint: .teal, isOn: $settings.transitLayer)
+                    .accessibilityIdentifier("transitLayerToggle")
                 if settings.style != .satellite {
                     layerToggleRow(title: "Points of Interest", icon: "mappin.and.ellipse", tint: .pink, isOn: $settings.showPOIs)
                 }
@@ -282,16 +289,13 @@ struct FloatingLayersPanel: View {
                     layerToggleRow(title: "Radar layer", icon: "camera.fill", tint: .red,
                                    isOn: Binding(get: { navigation.road.radarMapEnabled },
                                                  set: { enabled in
-                                                     if enabled && !navigation.road.enabled {
+                                                     if enabled && !navigation.road.allowsRadarMapData {
                                                          showRadarConsent = true
                                                      } else {
                                                          navigation.road.radarMapEnabled = enabled
                                                      }
                                                  }))
-                    if navigation.road.camerasEnabled {
-                        layerToggleRow(title: "Show mapped camera markers", icon: "camera.viewfinder", tint: .orange,
-                                       isOn: $navigation.road.showCameraMarkers)
-                    }
+                        .accessibilityIdentifier("radarLayerToggle")
                 }
             }
         }
@@ -302,7 +306,7 @@ struct FloatingLayersPanel: View {
         .accessibilityIdentifier("floatingLayersPanel")
         .alert("Radar map data", isPresented: $showRadarConsent) {
             Button("Allow OpenStreetMap radar data") {
-                navigation?.road.enabled = true
+                navigation?.road.radarMapConsent = true
                 navigation?.road.radarMapEnabled = true
             }
             Button("Cancel", role: .cancel) {}
@@ -334,6 +338,7 @@ struct FloatingLayersPanel: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
+            .frame(minHeight: 44)
             .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -342,6 +347,7 @@ struct FloatingLayersPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
 }
 

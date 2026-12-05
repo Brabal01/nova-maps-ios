@@ -63,7 +63,7 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                 .simultaneousGesture(drag(binding: $headerDrag, fromScroll: false), including: allowsDrag ? .all : .none)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             Group {
-                if let scrollID {
+                if let scrollID, settled > 0 || visible > 0 {
                     ScrollView {
                         if visible > 0 || settled > 0 { detail() }
                     }
@@ -76,8 +76,9 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                         .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: true),
                                              including: allowsDrag ? .all : .none)
                         .id(scrollID)
+                        .frame(height: visible, alignment: .top)
                         .accessibilityIdentifier("explorerPanelScroll")
-                } else {
+                } else if scrollID == nil {
                     detail().fixedSize(horizontal: false, vertical: true)
                         .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: false),
                                              including: allowsDrag ? .all : .none)

@@ -110,7 +110,7 @@ enum RoutingProviderKind: String, CaseIterable, Codable, Hashable, Sendable {
             )
         case .osrm:
             return RoutingProviderCapabilities(
-                supportedModes: [.driving, .walking, .cycling],
+                supportedModes: [.driving],
                 structuredManeuvers: true,
                 laneGuidance: true,
                 signposts: true,
@@ -180,6 +180,7 @@ struct RoutePreferences: Codable, Equatable, Sendable {
     var avoidHighways = false
     var avoidTolls = false
     var avoidFerries = false
+    var transit = TransitRoutePreferences()
 
     init(avoidHighways: Bool = false, avoidTolls: Bool = false, avoidFerries: Bool = false) {
         self.avoidHighways = avoidHighways
@@ -188,7 +189,7 @@ struct RoutePreferences: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case avoidHighways, avoidTolls, avoidFerries
+        case avoidHighways, avoidTolls, avoidFerries, transit
     }
 
     init(from decoder: Decoder) throws {
@@ -196,6 +197,42 @@ struct RoutePreferences: Codable, Equatable, Sendable {
         avoidHighways = try container.decodeIfPresent(Bool.self, forKey: .avoidHighways) ?? false
         avoidTolls = try container.decodeIfPresent(Bool.self, forKey: .avoidTolls) ?? false
         avoidFerries = try container.decodeIfPresent(Bool.self, forKey: .avoidFerries) ?? false
+        transit = try container.decodeIfPresent(TransitRoutePreferences.self, forKey: .transit) ?? .init()
+    }
+}
+
+struct TransitRoutePreferences: Codable, Equatable, Hashable, Sendable {
+    var modes: Set<TransitModeFilter> = []
+    var maximumTransfers: Int?
+    var accessMinutes: Int?
+    var wheelchairAccess = false
+
+    var isFiltered: Bool {
+        !modes.isEmpty || maximumTransfers != nil || accessMinutes != nil || wheelchairAccess
+    }
+}
+
+enum TransitModeFilter: String, CaseIterable, Codable, Hashable, Sendable {
+    case bus, tram, subway, rail, ferry
+
+    var vehicle: TransitVehicleKind {
+        switch self {
+        case .bus: .bus
+        case .tram: .tram
+        case .subway: .subway
+        case .rail: .rail
+        case .ferry: .ferry
+        }
+    }
+
+    var providerModes: [String] {
+        switch self {
+        case .bus: ["BUS", "COACH"]
+        case .tram: ["TRAM"]
+        case .subway: ["SUBWAY"]
+        case .rail: ["HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL", "REGIONAL_RAIL", "SUBURBAN"]
+        case .ferry: ["FERRY"]
+        }
     }
 }
 
@@ -722,6 +759,9 @@ struct TransitLegDetails: Identifiable, Equatable, Sendable {
     let duration: TimeInterval
     let isRealTime: Bool
     let geometry: [GeoPoint]
+    var cancelled = false
+    var wheelchairAccessible: Bool?
+    var tripID: String?
 
     var isTransitVehicle: Bool { kind != .walk }
     var delaySeconds: TimeInterval { start.timeIntervalSince(scheduledStart) }

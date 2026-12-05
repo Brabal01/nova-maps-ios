@@ -4,16 +4,13 @@ import UIKit
 enum NovaPalette {
     static let accent = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.24, green: 0.56, blue: 1.00, alpha: 1)
-            : UIColor(red: 0.04, green: 0.45, blue: 0.98, alpha: 1)
+            ? UIColor(red: 0.38, green: 0.88, blue: 0.79, alpha: 1)
+            : UIColor(red: 0.00, green: 0.40, blue: 0.37, alpha: 1)
     })
-    static let accentSecondary = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.42, green: 0.44, blue: 1.00, alpha: 1)
-            : UIColor(red: 0.30, green: 0.34, blue: 0.96, alpha: 1)
-    })
+    static let actionFill = Color(red: 0.00, green: 0.38, blue: 0.35)
+    static let accentSecondary = Color(red: 0.02, green: 0.31, blue: 0.32)
     static let accentGradient = LinearGradient(
-        colors: [accent, accentSecondary],
+        colors: [actionFill, accentSecondary],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
@@ -25,12 +22,12 @@ enum NovaPalette {
     static let panel = Color(uiColor: .secondarySystemGroupedBackground)
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.11, green: 0.115, blue: 0.13, alpha: 0.94)
-            : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.94)
+            ? UIColor(red: 0.15, green: 0.16, blue: 0.17, alpha: 1)
+            : UIColor.secondarySystemGroupedBackground.resolvedColor(with: traits)
     })
     static let cardSolid = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.11, green: 0.115, blue: 0.13, alpha: 1.0)
+            ? UIColor(red: 0.10, green: 0.11, blue: 0.12, alpha: 1)
             : UIColor.systemBackground
     })
     static let cardBorder = Color(uiColor: UIColor { traits in
@@ -59,19 +56,8 @@ enum NovaPalette {
         traits.userInterfaceStyle == .dark ? .systemGray3 : .systemGray3
     }
 
-    static let startFill = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.15, green: 0.76, blue: 0.36, alpha: 1)
-            : UIColor(red: 0.13, green: 0.75, blue: 0.34, alpha: 1)
-    })
-    static let startGradient = LinearGradient(
-        colors: [
-            Color(red: 0.16, green: 0.80, blue: 0.38),
-            Color(red: 0.09, green: 0.67, blue: 0.30)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    static let startFill = actionFill
+    static let startGradient = accentGradient
     static let destructiveGradient = LinearGradient(
         colors: [
             Color(red: 0.98, green: 0.25, blue: 0.24),
@@ -81,9 +67,6 @@ enum NovaPalette {
         endPoint: .bottomTrailing
     )
 
-    static let guidanceFill = Color(uiColor: UIColor(red: 0.08, green: 0.09, blue: 0.11, alpha: 0.96))
-    static let guidanceTopHighlight = Color.white.opacity(0.12)
-    static let guidanceSecondaryFill = Color(uiColor: UIColor(red: 0.14, green: 0.15, blue: 0.18, alpha: 0.96))
     static let roadShieldYellow = Color(red: 0.99, green: 0.82, blue: 0.14)
     static let cyclingFill = Color(red: 0.06, green: 0.72, blue: 0.50)
     static let streetPillFill = Color(uiColor: UIColor { traits in
@@ -120,6 +103,23 @@ enum NovaLayout {
     static let cardRadius: CGFloat = 22
     static let panelRadius: CGFloat = 30
     static let pillRadius: CGFloat = 999
+}
+
+struct NovaPrimaryActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline.weight(.semibold))
+            .foregroundStyle(isEnabled ? Color.white : Color.secondary)
+            .padding(.horizontal, NovaLayout.gutter)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(isEnabled ? NovaPalette.actionFill : NovaPalette.inset,
+                        in: RoundedRectangle(cornerRadius: NovaLayout.radius))
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .contentShape(Rectangle())
+    }
 }
 
 @MainActor
@@ -193,31 +193,15 @@ private struct NovaGlassSheetModifier: ViewModifier {
             topTrailingRadius: radius,
             style: .continuous
         )
-        if reduceTransparency || contrast == .increased {
-            content
-                .background(NovaPalette.panel, in: shape)
-                .overlay(shape.strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
-        } else if #available(iOS 26, *) {
-            content
-                .glassEffect(.regular, in: shape)
-                .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 20, y: -4)
-        } else {
-            content
-                .background {
-                    shape
-                        .fill(.ultraThinMaterial)
-                        .overlay(
-                            shape.fill(
-                                Color(uiColor: .systemBackground)
-                                    .opacity(scheme == .dark ? 0.42 : 0.56)
-                            )
-                        )
-                        .overlay(
-                            shape.strokeBorder(NovaPalette.sheetHighlight, lineWidth: 0.75)
-                        )
-                }
-                .shadow(color: .black.opacity(scheme == .dark ? 0.40 : 0.14), radius: 20, y: -4)
-        }
+        content
+            .background(NovaPalette.cardSolid, in: shape)
+            .overlay {
+                shape.strokeBorder(contrast == .increased ? Color.secondary : NovaPalette.cardBorder,
+                                   lineWidth: contrast == .increased ? 1.5 : 1)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(reduceTransparency ? 0 : (scheme == .dark ? 0.25 : 0.12)),
+                    radius: 14, y: -3)
     }
 }
 
@@ -307,32 +291,20 @@ private struct NovaGlassCircleModifier: ViewModifier {
 }
 
 private struct NovaGlassCardModifier: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
     let radius: CGFloat
     let highlighted: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if reduceTransparency || contrast == .increased {
-            content
-                .background(NovaPalette.cardSolid, in: shape)
-                .overlay(
-                    shape.strokeBorder(highlighted ? NovaPalette.accent : NovaPalette.cardBorder,
-                                       lineWidth: highlighted ? 2 : 1)
-                )
-        } else {
-            content
-                .background(NovaPalette.card, in: shape)
-                .overlay(
-                    shape.strokeBorder(
-                        highlighted ? NovaPalette.accent : NovaPalette.cardBorder,
-                        lineWidth: highlighted ? 2 : 0.75
-                    )
-                )
-                .shadow(color: .black.opacity(scheme == .dark ? 0.26 : 0.07), radius: 10, y: 3)
-        }
+        let border: Color = highlighted ? NovaPalette.accent
+            : contrast == .increased ? .secondary : NovaPalette.cardBorder
+        content
+            .background(NovaPalette.card, in: shape)
+            .overlay {
+                shape.strokeBorder(border, lineWidth: highlighted ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
     }
 }
 

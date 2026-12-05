@@ -17,6 +17,7 @@ struct SearchContents: View {
     let onCategory: (PlaceCategory) -> Void
     let onSuggestion: (PlaceSuggestion) -> Void
     let onResult: (PlaceResult) -> Void
+    let onDirections: (PlaceResult) -> Void
     let onSavedPin: (SavedPin) -> Void
     var onRecentPlace: ((RecentPlaceEntry) -> Void)? = nil
     var onHistory: ((String) -> Void)? = nil
@@ -81,7 +82,7 @@ struct SearchContents: View {
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(NovaPalette.accent)
                                 .padding(.horizontal, 11)
-                                .frame(minHeight: 32)
+                                .frame(minHeight: 44)
                                 .background(NovaPalette.accent.opacity(0.12), in: Capsule())
                         }
                         .buttonStyle(.plain)
@@ -115,6 +116,7 @@ struct SearchContents: View {
                 VStack(alignment: .leading, spacing: 10) {
                     NovaNotice(title: offline ? "No internet connection" : "No places found in this area",
                                icon: offline ? "wifi.slash" : "magnifyingglass", tone: offline ? .warning : .information)
+                        .accessibilityIdentifier("searchEmpty")
                     if googleSelected {
                         googleProviderStatus
                     }
@@ -147,6 +149,7 @@ struct SearchContents: View {
                 VStack(alignment: .leading, spacing: 10) {
                     NovaNotice(title: offline ? "No internet connection" : "Search is temporarily unavailable",
                                icon: offline ? "wifi.slash" : "exclamationmark.triangle", tone: .warning)
+                        .accessibilityIdentifier("searchFailed")
                     Button(action: onRetry) {
                         Label("Try again", systemImage: "arrow.clockwise")
                             .font(.subheadline.weight(.semibold))
@@ -224,13 +227,26 @@ struct SearchContents: View {
             ForEach(places) { place in
                 let category = place.category
                 let tint = category.map { Color(uiColor: $0.markerTint) } ?? NovaPalette.accent
-                row(title: Text(place.title), subtitle: place.shortAddress, icon: place.symbol,
-                    tint: tint,
-                    trailing: origin.map { units.format(meters: $0.distance(to: place.point), locale: locale) },
-                    isResult: true) {
-                    onResult(place)
+                HStack(spacing: 4) {
+                    row(title: Text(place.title), subtitle: place.shortAddress, icon: place.symbol,
+                        tint: tint,
+                        trailing: origin.map { units.format(meters: $0.distance(to: place.point), locale: locale) },
+                        isResult: true) {
+                        onResult(place)
+                    }
+                    .accessibilityIdentifier("searchResultRow")
+                    Button {
+                        onDirections(place)
+                    } label: {
+                        Image(systemName: "arrow.triangle.turn.up.right.diamond")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(NovaPalette.accent)
+                            .novaHitTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Directions to \(place.title)")
+                    .accessibilityIdentifier("searchResultDirections")
                 }
-                .accessibilityIdentifier("searchResultRow")
                 if place.id != places.last?.id {
                     Divider().padding(.leading, 56)
                 }
@@ -350,7 +366,7 @@ struct SearchContents: View {
                                     Image(systemName: "xmark")
                                         .font(.caption2.weight(.bold))
                                         .foregroundStyle(.tertiary)
-                                        .frame(width: 28, height: 28)
+                                        .novaHitTarget()
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Remove")
@@ -388,7 +404,7 @@ struct SearchContents: View {
                                     Image(systemName: "xmark")
                                         .font(.caption2.weight(.bold))
                                         .foregroundStyle(.tertiary)
-                                        .frame(width: 28, height: 28)
+                                        .novaHitTarget()
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Remove")

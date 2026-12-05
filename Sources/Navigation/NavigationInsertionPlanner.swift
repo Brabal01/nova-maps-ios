@@ -52,11 +52,9 @@ enum NavigationInsertionPlanner {
                                    in geometry: RouteGeometryIndex) -> Double? {
         var best: (distance: Double, offset: Double)?
         for segment in geometry.segments {
-            let middle = NavigationMath.interpolate(segment.a, segment.b, 0.5)
-            let distance = middle.distance(to: point)
-            if best == nil || distance < best!.distance {
-                best = (distance, segment.start + segment.length * 0.5)
-            }
+            let projection = NavigationMath.project(point, from: segment.a, to: segment.b)
+            if let best, projection.distance >= best.distance { continue }
+            best = (projection.distance, segment.start + segment.length * projection.fraction)
         }
         return best?.offset
     }

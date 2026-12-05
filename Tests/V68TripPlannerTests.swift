@@ -400,7 +400,7 @@ final class V68TripPlannerTests: XCTestCase {
         draft.stops[0].plannedVisitSeconds = 900
         let provider = FixedDurationProvider(duration: 600)
         let engine = RoutePlanningEngine(provider: provider)
-        let plan = try await engine.calculate(draft, now: start)
+        let plan = try await engine.calculate(draft, now: start.addingTimeInterval(-60))
         let legs = try XCTUnwrap(plan.selected?.legs)
         XCTAssertEqual(legs.count, 2)
         XCTAssertEqual(legs[0].departure, start)

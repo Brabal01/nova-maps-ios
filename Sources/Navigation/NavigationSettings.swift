@@ -141,6 +141,8 @@ final class NavigationSettings {
         var cameraVisual = true
         var showCameraMarkers = true
         var radarMapEnabled = false
+        var radarMapConsent: Bool?
+        var allowsRadarMapData: Bool { radarMapConsent ?? enabled }
         var showAverageSpeed = true
         var cameraSound = false
         var cameraVoice = false
@@ -159,7 +161,7 @@ final class NavigationSettings {
             case showMappedLaneLayout
             case showTrafficSignals, showStopSigns, showRailwayCrossings
             case fixedCameras, redLightCameras, averageSpeedZones, mobileCameras, cameraVisual
-            case showCameraMarkers, radarMapEnabled, showAverageSpeed, cameraSound, cameraVoice
+            case showCameraMarkers, radarMapEnabled, radarMapConsent, showAverageSpeed, cameraSound, cameraVoice
             case cameraWarningMode, cameraWarningPreference, cameraDistance
         }
 
@@ -191,6 +193,7 @@ final class NavigationSettings {
             cameraVisual = try c.decodeIfPresent(Bool.self, forKey: .cameraVisual) ?? true
             showCameraMarkers = try c.decodeIfPresent(Bool.self, forKey: .showCameraMarkers) ?? true
             radarMapEnabled = try c.decodeIfPresent(Bool.self, forKey: .radarMapEnabled) ?? false
+            radarMapConsent = try c.decodeIfPresent(Bool.self, forKey: .radarMapConsent)
             showAverageSpeed = try c.decodeIfPresent(Bool.self, forKey: .showAverageSpeed) ?? true
             cameraSound = try c.decodeIfPresent(Bool.self, forKey: .cameraSound) ?? false
             cameraVoice = try c.decodeIfPresent(Bool.self, forKey: .cameraVoice) ?? false
