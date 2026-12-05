@@ -1,12 +1,12 @@
 # Nova Maps — Cross-AI Handover
 
-## V7 Final checkpoint (`3.0.0` build `47`)
+## V7 Final checkpoint (`3.0.0` build `48`)
 
 - Implementation checkpoint `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1` on `feature/v7-radar-engine-public-transport`. Contains transactional route edits, lifecycle recovery, driving-only OSRM, independent radar map consent and warning categories, adaptive teal surfaces, and Transitous trip details, served lines and journey filters.
 - Historical Debug run reconciled to **32 unit failures and nine UI failures**. The first [candidate Xcode run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) passed 433 unit tests with one skip and zero failures, including all 32 earlier unit failures. See the [41-test inventory](docs/V7_REGRESSION_RESOLUTION_REPORT.md).
-- The [unfiltered rerun](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) tests `54f0e3cf87a6cfda454863433881b3aa1132cf4c` after correcting the initial arm64 compile and macOS Bash invocation errors. The [visual baseline](docs/design/V7_VISUAL_QA_REPORT.md) was recovered from the original CI result bundle. Candidate screenshots and physical iPhone 14 evidence remain pending.
+- The [build 47 unfiltered result](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) at `54f0e3cf87a6cfda454863433881b3aa1132cf4c` passed 38 of the original 41 failures and both Release Smoke cases. It exported the [second visual pass](docs/design/V7_VISUAL_QA_REPORT.md). The [build 48 rerun](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524047249) checks the three remaining UI regressions and subsequent corrections.
 - The owner approved [MIT](LICENSE) for original code and documentation with the [third-party notices](THIRD_PARTY_NOTICES.md). The [Transitous eligibility review](docs/V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) records the light live prototype, identifiable headers, attribution and deployment conditions.
-- The [build 47 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47519727316/artifacts/15932238905) compiled and passed package validation at `a7862cce532afe63deeed625b6ef7ec730be666d`. Its manifest identifies an unverified device test build. [Download hashes and device checklist](docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md)
+- The [build 48 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524038222/artifacts/15934072050) compiled and passed package validation at `70c385a552c7d14ba3636ce34570ceeea3917b50`. Its manifest identifies an unverified device test build. [Download hashes and device checklist](docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md)
 
 ## V7 (`3.0.0` build `46`) - Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
 

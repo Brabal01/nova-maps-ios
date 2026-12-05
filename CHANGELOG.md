@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0 build 48 — V7 visual review corrections
+
+- Radar and transit detail sheets use the solid adaptive surface. The road consent action explicitly names what is skipped in English and Czech.
+- The search viewport exposes an accessibility container. The maneuver cue and preview status have separate reading order and interaction regions. The camera test fixture starts stationary to keep the gesture lifecycle under test.
+- The complete unfiltered [verification run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524047249) is tracked separately from the prior build 47 evidence.
+
 ## 3.0.0 build 47 — V7 Final checkpoint
 
 - Active itinerary edits validate replacements while guidance continues. Failed or cancelled skips preserve the accepted itinerary and skipped-stop history. Recovery accepts a stationary stop that also appears in completed history.

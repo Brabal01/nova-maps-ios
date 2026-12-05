@@ -2,6 +2,19 @@
 
 ## V7 Final checkpoint
 
+Version `3.0.0`, build `48`, uses the existing `feature/v7-radar-engine-public-transport` branch at `70c385a552c7d14ba3636ce34570ceeea3917b50`. The Fast workflow compiled and validated the package. Its manifest states `UNVERIFIED — DEVICE TEST BUILD` and `NOT RUN` for automated tests. The unfiltered Full Verification job is separate and runs on the same commit. [Build 48 Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524047249)
+
+| Candidate package | Value |
+|---|---|
+| Download | [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524038222/artifacts/15934072050) |
+| Embedded binary | `NovaMaps-v3.0.0-SideStore.ipa` (5,638,477 bytes) |
+| Artifact ZIP SHA-256 | `3ff80b8e1a67e0b9a3e389a2e9602beda6c9ed2dab5f25003b7255193f6a3758` |
+| IPA SHA-256 | `ef4a8f2d917597ea92e9373a4a0894851b386bf30cbf299791945a3247ff438b` |
+
+Both hashes were checked against the download, the GitHub digest and the manifest. The packaged resources include MIT, third-party notices and the new tone. Five sampled Debug fixture identifiers are absent from the SideStore executable. [Build 48 Fast diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524038222/artifacts/15934396284)
+
+### Build 47 comparison checkpoint
+
 Version `3.0.0`, build `47`, on `feature/v7-radar-engine-public-transport`. The candidate Fast IPA was compiled and validated at `a7862cce532afe63deeed625b6ef7ec730be666d`. Its status is `UNVERIFIED — DEVICE TEST BUILD` and its manifest marks automated tests `NOT RUN`. The [candidate targeted run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) and [unfiltered candidate run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) are separate Xcode jobs with their own exact tested commits.
 
 | Candidate package | Value |

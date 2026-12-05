@@ -4,15 +4,17 @@
 
 Pass 1 recovered 51 named iPhone simulator PNGs from `NovaMapsTests.xcresult` in the [baseline diagnostics archive](https://github.com/Brabal01/nova-maps-ios/actions/runs/47443889943/artifacts/15900369491), tested SHA `cdbae6dd32e73d2938c5a82f626322bed761cc7e`. The workflow never reached the dedicated export step. The images came from result-bundle attachment payloads and retain their original bytes. Eighteen were inspected in three contact sheets. They are baseline frames, including labeled Debug fixtures and warning captures taken by a failed UI test. They do not prove a warning was present.
 
+Pass 2 inspected 24 current images from the build 47 iPhone 14 suite at `54f0e3cf87a6cfda454863433881b3aa1132cf4c`, plus six matched baseline/current pairs. The workflow exported 58 distinct standard frames and two frames for each alternate device. The Free Drive capture from the failed ordinary entry test shows its consent dialog. The separately passing labeled simulation has genuine rendered fixed-camera and partial average-speed displays. [Simulator screenshot archive](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881/artifacts/15933019891)
+
 | Baseline observation | Implemented correction | Review status |
 |---|---|---|
-| Saved and Free Drive labels truncate in both appearances. Map chrome uses separate floating controls. | Stacked icon/label dock with an accessibility-size layout and one enclosed map control rail. | Pass 2 pending. |
-| Map colors bleed through keyboard search, result panels, place detail and planner cards. | Solid adaptive dock, sheets and task cards with glass limited on the map. | Pass 2 pending. |
-| Light driving still uses a black maneuver card. Free Drive and guidance place separate speed, road and warning elements over the map. | Adaptive maneuver sheet, labeled preview ownership, direct destination action and warnings near the speed instruments. | Pass 2 pending. |
-| Planner shows symbol-only mode choices and an ambiguous GO label. Transit journey detail is spread across the route preview. | Mode names where space permits, clear Start navigation, provider identity, and a transit journey timeline. | Pass 2 pending. |
-| Settings and provider disclosures are spread across the first dashboard. | Dedicated navigation, audio, radar, traffic, transit, routing, search, data/privacy and diagnostics groups. | Pass 2 pending. |
+| Saved and Free Drive labels truncate in both appearances. Map chrome uses separate floating controls. | Stacked icon/label dock with an accessibility-size layout and one enclosed map control rail. | Both appearances show the full dock labels. The Czech large-type test passed 44 pt dimensions and hit testing on four controls. |
+| Map colors bleed through keyboard search, result panels, place detail and planner cards. | Solid adaptive dock, sheets and task cards with glass limited on the map. | Main sheets are visually solid. The keyboard test still detects a native scroll accessibility frame extending behind the keyboard. Radar detail and the stop board also retained glass in build 47. Build 48 uses solid modal surfaces. |
+| Light driving still uses a black maneuver card. Free Drive and guidance place separate speed, road and warning elements over the map. | Adaptive maneuver sheet, labeled preview ownership, direct destination action and warnings near the speed instruments. | Light maneuver, lane, roundabout and warning states rendered as intended. Dark guidance was captured before the first reliable simulated position. Free Drive consent and maneuver preview need another pass. |
+| Planner shows symbol-only mode choices and an ambiguous GO label. Transit journey detail is spread across the route preview. | Mode names where space permits, clear Start navigation, provider identity, and a transit journey timeline. | Driving and transit mode controls and Start navigation rendered with proper hierarchy. Fixture screenshots are labeled. |
+| Settings and provider disclosures are spread across the first dashboard. | Dedicated navigation, audio, radar, traffic, transit, routing, search, data/privacy and diagnostics groups. | Light and dark Settings show the new section hierarchy. Dark stopped-trip recovery exposes the remaining destination and the explicit review action. |
 
-The Debug layer journey exercises the production map and marker selection without guidance. It adds named radar map and detail, transit map, departure board, and trip-detail captures. An implementation checkpoint and a test fixture are distinct from simulator screenshot results. Pass 3 cross-screen review, accessibility execution and hardware acceptance remain pending.
+The Debug layer journey passed through production map composition and native marker selection without guidance. Screens 61 and 62 show five radar fixture markers and a selected fixed camera. Screens 63–65 show the transit fixture stop, favorite, departure board and trip. The fixtures are labeled. Radar position, audio and live provider render on hardware remain open. Pass 3 is tied to the [build 48 rerun](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524047249).
 
 ## Source-level contrast check
 
@@ -94,7 +96,7 @@ The configured solid colors yield 7.37:1 for white primary-action text on deep t
 
 - [Build 46 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313) supplies compile and package evidence.
 - The primary-device baseline had 423 passed, 32 unit failures and nine UI failures. Pass 1 uses the 51 named captures recovered from that result bundle.
-- [First candidate diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576/artifacts/15921979196) contain no screenshots because the test invocation failed before launch. The [unfiltered rerun](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) includes new capture points for parked car, stopped-trip recovery, and a Czech large-type dark dock. Physical visual checks remain open.
+- [First candidate diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576/artifacts/15921979196) contain no screenshots because the test invocation failed before launch. The [build 47 screenshots](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881/artifacts/15933019891) include stopped-trip recovery and the Czech large-type dark dock. The ordinary Free Drive test did not reach its parked-car capture. Physical visual checks remain open.
 
 ## Next action
 

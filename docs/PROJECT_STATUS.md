@@ -1,11 +1,12 @@
 # Project status
 
-## V7 Final build 47 checkpoint
+## V7 Final verification
 
 - The [candidate unit run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) passed 433 unit tests with one skip at `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1`. All 32 baseline unit failures passed. [Individual regression results](V7_REGRESSION_RESOLUTION_REPORT.md)
-- The [first unfiltered Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576) at `6b5006179e2e221d8b63be2945294590b94340fd` produced no test results. An exhaustive switch missed the new straight-ramp maneuver and the macOS Debug script expanded an empty array under Bash 3.2 nounset. Both issues are corrected at `54f0e3cf87a6cfda454863433881b3aa1132cf4c`. [Full Verification rerun](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881)
-- Baseline screenshots were inspected. Candidate light/dark review and physical results remain pending. [Visual QA](design/V7_VISUAL_QA_REPORT.md)
+- The [second unfiltered run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) at `54f0e3cf87a6cfda454863433881b3aa1132cf4c` retested all 41 prior failures. Thirty-eight passed. Unit results were 434 passed and one intentional live Apple skip. Debug UI had 36 passed and three failed. SideStore Release Smoke passed both tests. There were zero recovered retries.
+- The [build 47 simulator archive](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881/artifacts/15933019891) includes passed route-free radar and transit detail journeys, paired light/dark screens and a Czech large-type dock. Pass 2 identified three remaining UI test failures, modal map bleed-through and missing parked-car and warmed-up dark guidance captures. [Visual QA](design/V7_VISUAL_QA_REPORT.md)
 - The [build 47 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47519727316/artifacts/15932238905) compiled and passed arm64 package validation at `a7862cce532afe63deeed625b6ef7ec730be666d`. Both download hashes and the bundled license were checked locally. Fast verification status is `UNVERIFIED — DEVICE TEST BUILD`. [Package details](V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md)
+- Build 48 at `70c385a552c7d14ba3636ce34570ceeea3917b50` changes the localized consent action, keyboard viewport accessibility, maneuver preview gesture surface and radar/transit modal backgrounds. The next unfiltered run is in progress. [Build 48 Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47524047249)
 - Keep physical iPhone 14 acceptance separate for fresh install, upgrade, safety, alerts, audio, scheduling, recovery and accessibility. [Device checklist](V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md#physical-iphone-14-acceptance)
 
 ## V7 (`3.0.0` build `46`) - Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
