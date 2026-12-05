@@ -898,7 +898,7 @@ struct AverageSpeedZoneTracker {
         let baseTime = track.entryTime ?? track.firstObservedTime
         let elapsed = max(0, baseTime.duration(to: time).secondsValue)
         let distance = max(0, offset - baseOffset)
-        let mean = track.entryTime != nil && elapsed >= 3 && distance > 0 ? distance / elapsed : nil
+        let mean = elapsed >= 3 && distance > 0 ? distance / elapsed : nil
         let partial = track.entryTime == nil
         let confidence: Double
         if completed {
