@@ -417,7 +417,9 @@ final class V67LaneGuidanceTests: XCTestCase {
         let lanes = LaneGuidance(
             lanesInTravelOrder: [
                 .init(allowed: [.straight], recommended: false),
-                .init(allowed: [.right], recommended: true)
+                .init(allowed: [.straight, .right], recommended: true, evidenceByDirection: [
+                    .init(.straight, .compatible), .init(.right, .recommended)
+                ])
             ],
             approachBearingDegrees: nil,
             appliesBeforeMeters: 350,

@@ -14,9 +14,29 @@ The owner approved adaptive white and charcoal, teal primary actions and the est
 | Free Drive | Current road in compact journey area when known, destination action, speed/limit and warning cluster. | No guided state, GPS and foreground lifecycle, actual sound and muted behavior. |
 | Transit map, departure board and trip detail | Native markers, source links, exact journey times, observed versus predicted events, served lines, trip detail and local favorites. | Test-fixture visual journey, feed-specific browser checks, physical readability. |
 | Transit planning | Provider-backed filters, a detailed timeline and source links. | No-match states, realtime and scheduled cases, operator coverage. |
-| Parking, motorway, itinerary, stop arrival and recovery | Motorway and available existing shared surfaces receive the adaptive treatment. Active guidance edit transaction and recovery validation change. | Dedicated screen-by-screen visual pass, Stay/Continue, park-to-walk, invalid recovery. |
-| Saved places, saved trips, parked car and trip summary | Existing system controls and shared surfaces retain their destinations and actions. | Dedicated consistency, touch-target and accessibility pass. |
+| Parking, motorway, itinerary, stop arrival and recovery | Motorway matches the adaptive guidance surfaces. Stop arrival and recovery expose one primary action and retain explicit Stay and Continue. The active itinerary changes only after a validated route install. | Dedicated screen-by-screen visual pass, Stay/Continue, park-to-walk, invalid recovery. |
+| Saved places, saved trips, parked car and trip summary | Existing system controls and shared surfaces retain their destinations and actions. Parked car gives walking directions primary placement and explains missing GPS. Favorite controls use the shared hit target. | Dedicated consistency, touch-target and accessibility pass. |
 | Settings, diagnostics, permission, GPS loss and offline | Settings regrouped by task. Shared state notices use the same presentation. | Confirm every old preference path, all offline/GPS variants and VoiceOver. |
+
+## Journey comparison
+
+The baseline column combines recovered frames with a source trace when the screen was absent from the capture set. The candidate column describes the implemented controls. Simulator and hardware results are tracked in the visual QA report.
+
+| Journey | Baseline | Build 47 |
+|---|---|---|
+| Search and start navigation | Open the result, open Directions, then select GO. | Choose Directions directly from a result row or inspect the place first. Start navigation names the action. |
+| Enable radar | Layer switch and radar settings both influenced visibility. | Map Layers owns the switch and its explicit map consent. Availability and status are visible on the map. |
+| Inspect radar | Native annotation tap opened mapped details where rendered. | Route-free tap opens native details with evidence, freshness, known values and explicit unknowns. |
+| Enable public transport | Existing map layer switch. | The same layer action in the shared rail opens a named public-transport toggle. |
+| Find a transit stop | Pan or zoom to a covered area and select a marker. | The same direct selection, with a separate status and attribution line. |
+| View departures | Select a stop for its board. | The same entrance, with distinct scheduled and realtime fields and a visible fetch time. |
+| Inspect a trip | Departure row ended at the event summary. | Select the departure to see ordered provider calls and service status. |
+| Save a favorite stop | The stop star toggled local state. | The star has a labeled touch target and announces both favorite states. |
+| Add a waypoint | Open itinerary then choose a stop and apply the edit. | Add stop stays in the planner. An accepted active route continues while an optional edit calculates. |
+| Find parking | Eligible mapped suggestions and a secondary walking action after parking. | Parking continuation commits with the route. The parked-car sheet gives its walking action primary placement. |
+| Return from maneuver preview | Preview camera and resume used symbol controls. | The banner differentiates automatic and manual preview. Resume and recenter have explicit roles. |
+| Change provider | Through Settings or route preferences. | The planner exposes provider selection in context and shows the actual route provider. |
+| Restore navigation | Accepted recovery called Continue, including stationary cases. | The restore sheet shows remaining and historical stops and labels the stationary path Review stopped trip. |
 
 ## Historical design proposal
 

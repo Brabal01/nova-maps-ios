@@ -807,10 +807,10 @@ struct NavigationScreen: View {
     private func exitBadge(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.caption.weight(.bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(NovaPalette.accent)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(Color.white.opacity(0.18), in: Capsule())
+            .background(NovaPalette.inset, in: Capsule())
     }
 
     private func liveDiagnosticsBar(_ progress: NavigationProgress) -> some View {
@@ -1830,7 +1830,7 @@ private extension NavigationMessage {
         case .approximate: "Enable Precise Location for guidance."
         case .stale: "Waiting for a reliable GPS fix."
         case .offline: "Route requests are unavailable offline."
-        case .rerouteFailed: "Apple Maps could not recalculate the route."
+        case .rerouteFailed: "Could not recalculate the route."
         case .throttled: "Please wait before requesting another route."
         case .limits: "Stop editing is unavailable or the itinerary is full."
         case .editFailed: "The change failed. The previous itinerary is still open."

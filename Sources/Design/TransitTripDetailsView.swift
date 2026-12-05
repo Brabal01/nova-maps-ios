@@ -112,18 +112,28 @@ struct TransitTripDetailsView: View {
 
     var body: some View {
         List {
+            if departure.cancelled {
+                Label("Selected departure cancelled", systemImage: "xmark.octagon.fill")
+                    .foregroundStyle(NovaPalette.critical)
+            }
             if let detail {
                 ForEach(Array(detail.segments.enumerated()), id: \.offset) { _, segment in
                     Section {
                         ForEach(Array(segment.calls.enumerated()), id: \.offset) { _, call in
-                            callRow(call)
+                            let selected = (segment.tripID == nil || segment.tripID == departure.tripID)
+                                && call.stopID == departure.stopID
+                                && call.scheduledDeparture == departure.scheduled
+                            callRow(call, selected: selected)
                         }
                     } header: {
                         VStack(alignment: .leading, spacing: 4) {
                             Label(segment.line, systemImage: segment.mode.symbol).font(.headline)
                             if let headsign = segment.headsign { Text(headsign).font(.subheadline) }
                             if let agency = segment.agency { Text(agency) }
-                            if departure.cancelled || segment.cancelled {
+                            if segment.interlineWithPrevious {
+                                Label("Stay on board", systemImage: "arrow.right")
+                            }
+                            if segment.cancelled {
                                 Label("Cancelled", systemImage: "xmark.octagon.fill")
                                     .foregroundStyle(NovaPalette.critical)
                             }
@@ -169,10 +179,10 @@ struct TransitTripDetailsView: View {
         }
     }
 
-    private func callRow(_ call: TransitTripCall) -> some View {
+    private func callRow(_ call: TransitTripCall, selected: Bool) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(call.name).font(.headline)
-            if call.stopID == departure.stopID {
+            if selected {
                 Label("Selected stop", systemImage: "mappin.circle.fill")
                     .foregroundStyle(NovaPalette.accent)
             }

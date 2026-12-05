@@ -222,7 +222,8 @@
 "In %@, %@" = "Za %@ %@";
 "All instructions" = "Všechny pokyny";
 "Allow location access to start guidance." = "Pro navigaci povolte přístup k poloze.";
-"Apple Maps could not recalculate the route." = "Apple Mapy trasu nepřepočítaly.";
+"Could not recalculate the route." = "Trasu se nepodařilo přepočítat.";
+"Compared with plan" = "Srovnání s plánem";
 "Automatic zoom" = "Automatické přiblížení";
 "Category" = "Kategorie";
 "Confirm and recalculate" = "Potvrdit a přepočítat";
@@ -1410,6 +1411,8 @@
 "Journey timeline" = "Přehled spojení";
 "Transfer" = "Přestup";
 "Realtime schedule" = "Časy v reálném čase";
+"Stay on board" = "Zůstaňte ve vozidle";
+"Selected departure cancelled" = "Vybraný odjezd je zrušen";
 "Board at %@" = "Nástup na zastávce %@";
 "Alight at %@" = "Výstup na zastávce %@";
 "Stops to alighting: %lld" = "Zastávek do výstupu: %lld";

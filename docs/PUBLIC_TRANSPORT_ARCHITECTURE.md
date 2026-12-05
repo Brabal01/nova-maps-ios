@@ -2,7 +2,7 @@
 
 ## Build 47 checkpoint
 
-The stop board retains the provider trip and route IDs. A selected departure opens `/api/v6/trip` and shows ordered calls with scheduled, observed or predicted provider times, cancellations, platforms and fetch time. Selecting Lines uses `/api/v6/stop` on demand. Destinations in that view come from matching departure events. The full serving-line list and bounded departure board have different coverage.
+The stop board retains the provider trip and route IDs. A selected departure opens `/api/v6/trip` and shows ordered calls with scheduled, observed or predicted provider times, cancellations, platforms and fetch time. Stay-seated segments remain separate so each service keeps its provider trip identity and destination. The selected call requires the same stop and scheduled departure time. Selecting Lines uses `/api/v6/stop` on demand. Destinations in that view come from matching departure events. The full serving-line list and bounded departure board have different coverage.
 
 The planner requests supported modes, transfers and first/last walk budgets through MOTIS parameters. A wheelchair option uses the provider's walking profile and filters out returned vehicle legs without an affirmative accessibility field. Trolleybus has no distinct documented v6 filter. The default request keeps the provider's mode selection.
 

@@ -120,20 +120,15 @@ struct NavigationStopEditor: View {
                     session.addStop(waypoint, before: insertion)
                     dismiss()
                 } label: {
-                    Text("Confirm and recalculate")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(NovaPalette.accentGradient,
-                                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    Label("Confirm and recalculate", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                 }
-                .buttonStyle(NovaPressButtonStyle())
+                .buttonStyle(NovaPrimaryActionStyle())
                 .disabled(session.remainingTargets.count > RouteDraft.maxStops)
 
                 Button("Choose another place") { selected = nil }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(NovaPalette.accent)
-                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
             }
             .padding(14)
             .novaGlassCard(radius: 20)

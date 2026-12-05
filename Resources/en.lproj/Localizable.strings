@@ -222,7 +222,8 @@
 "In %@, %@" = "In %@, %@";
 "All instructions" = "All instructions";
 "Allow location access to start guidance." = "Allow location access to start guidance.";
-"Apple Maps could not recalculate the route." = "Apple Maps could not recalculate the route.";
+"Could not recalculate the route." = "Could not recalculate the route.";
+"Compared with plan" = "Compared with plan";
 "Automatic zoom" = "Automatic zoom";
 "Category" = "Category";
 "Confirm and recalculate" = "Confirm and recalculate";
@@ -1288,6 +1289,8 @@
 "Journey timeline" = "Journey timeline";
 "Transfer" = "Transfer";
 "Realtime schedule" = "Realtime schedule";
+"Stay on board" = "Stay on board";
+"Selected departure cancelled" = "Selected departure cancelled";
 "Board at %@" = "Board at %@";
 "Alight at %@" = "Alight at %@";
 "Stops to alighting: %lld" = "Stops to alighting: %lld";

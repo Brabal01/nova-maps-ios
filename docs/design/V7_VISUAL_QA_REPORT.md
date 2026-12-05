@@ -14,6 +14,10 @@ Pass 1 recovered 51 named iPhone simulator PNGs from `NovaMapsTests.xcresult` in
 
 The Debug layer journey exercises the production map and marker selection without guidance. It adds named radar map and detail, transit map, departure board, and trip-detail captures. An implementation checkpoint and a test fixture are distinct from simulator screenshot results. Pass 3 cross-screen review, accessibility execution and hardware acceptance remain pending.
 
+## Source-level contrast check
+
+The configured solid colors yield 7.37:1 for white primary-action text on deep teal, 6.86:1 for light-mode teal accents on white, and 10.63:1 for dark-mode mint accents on charcoal. These values refer to the unpressed tokens and their solid surfaces. Rendered contrast over map material, provider-supplied badge colors, VoiceOver operation and display accommodation still need runtime checks. [Contrast calculation](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)
+
 ## Implemented surfaces
 
 ### Radar
@@ -90,7 +94,7 @@ The Debug layer journey exercises the production map and marker selection withou
 
 - [Build 46 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313) supplies compile and package evidence.
 - The primary-device baseline had 423 passed, 32 unit failures and nine UI failures. Pass 1 uses the 51 named captures recovered from that result bundle.
-- [Candidate Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576) will supply the next rendered evidence. Physical visual checks remain open.
+- [First candidate diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576/artifacts/15921979196) contain no screenshots because the test invocation failed before launch. The [unfiltered rerun](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) includes new capture points for parked car, stopped-trip recovery, and a Czech large-type dark dock. Physical visual checks remain open.
 
 ## Next action
 

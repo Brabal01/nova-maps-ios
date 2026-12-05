@@ -88,11 +88,13 @@ struct TransitTripCall: Equatable, Sendable {
 }
 
 struct TransitTripSegment: Equatable, Sendable {
+    let tripID: String?
     let line: String
     let headsign: String?
     let mode: TransitVehicleKind
     let agency: String?
     let cancelled: Bool
+    let interlineWithPrevious: Bool
     let calls: [TransitTripCall]
 }
 
@@ -262,17 +264,20 @@ actor TransitousService {
             URLQueryItem(name: "tripId", value: id),
             URLQueryItem(name: "language", value: language),
             URLQueryItem(name: "detailedLegs", value: "false"),
+            URLQueryItem(name: "joinInterlinedLegs", value: "false"),
             URLQueryItem(name: "withScheduledSkippedStops", value: "true")
         ])
         let reply = try await request(url, as: TransitousTripResponse.self)
         let segments = reply.legs.map { leg in
             let mode = TransitVehicleKind(motis: leg.mode)
             return TransitTripSegment(
+                tripID: Self.firstNamed(leg.tripId),
                 line: Self.firstNamed(leg.routeShortName, leg.displayName, leg.routeLongName) ?? mode.title,
                 headsign: Self.firstNamed(leg.headsign, leg.to.name),
                 mode: mode,
                 agency: Self.firstNamed(leg.agencyName),
                 cancelled: leg.cancelled == true,
+                interlineWithPrevious: leg.interlineWithPreviousLeg == true,
                 calls: ([leg.from] + (leg.intermediateStops ?? []) + [leg.to]).map(\.tripCall)
             )
         }
@@ -412,6 +417,7 @@ private struct TransitousStopTime: Decodable {
 
 private struct TransitousTripResponse: Decodable {
     struct Leg: Decodable {
+        let tripId: String?
         let mode: String
         let from: TransitousPlace
         let to: TransitousPlace
@@ -422,6 +428,7 @@ private struct TransitousTripResponse: Decodable {
         let headsign: String?
         let agencyName: String?
         let cancelled: Bool?
+        let interlineWithPreviousLeg: Bool?
     }
     let legs: [Leg]
 }

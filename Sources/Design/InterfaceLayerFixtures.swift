@@ -42,6 +42,8 @@ enum InterfaceLayerFixtures {
     }
 
     private final class TransitProtocol: URLProtocol {
+        private static let boardTime = Date()
+
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
         override func stopLoading() {}
@@ -49,9 +51,9 @@ enum InterfaceLayerFixtures {
         override func startLoading() {
             guard let url = request.url else { return }
             let formatter = ISO8601DateFormatter()
-            let scheduled = formatter.string(from: Date().addingTimeInterval(300))
-            let predicted = formatter.string(from: Date().addingTimeInterval(480))
-            let arrival = formatter.string(from: Date().addingTimeInterval(1_200))
+            let scheduled = formatter.string(from: Self.boardTime.addingTimeInterval(300))
+            let predicted = formatter.string(from: Self.boardTime.addingTimeInterval(480))
+            let arrival = formatter.string(from: Self.boardTime.addingTimeInterval(1_200))
             let stop = """
                 {"stopId":"fixture-station","name":"Fixture Central","lat":49.5942,"lon":17.2506,"tz":"Europe/Prague","modes":["TRAM"]}
                 """
@@ -79,7 +81,7 @@ enum InterfaceLayerFixtures {
                 status = 200
             case "/api/v6/trip":
                 body = """
-                    {"legs":[{"mode":"TRAM","routeShortName":"T2","agencyName":"Fixture Transit","from":\(boarding),"to":\(end),"intermediateStops":[],"cancelled":false}]}
+                    {"legs":[{"tripId":"fixture-trip","mode":"TRAM","routeShortName":"T2","agencyName":"Fixture Transit","from":\(boarding),"to":\(end),"intermediateStops":[],"cancelled":false}]}
                     """
                 status = 200
             default:

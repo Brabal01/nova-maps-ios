@@ -85,6 +85,9 @@ final class V7TransitFoundationTests: XCTestCase {
         let id = try XCTUnwrap(departure.tripID)
         let detail = try await service.trip(id: id, language: "cs")
         let segment = try XCTUnwrap(detail.segments.first)
+        XCTAssertEqual(segment.tripID, departure.tripID)
+        XCTAssertEqual(detail.segments.last?.tripID, "continuing-trip")
+        XCTAssertEqual(detail.segments.last?.interlineWithPrevious, true)
         XCTAssertEqual(segment.line, "4")
         XCTAssertEqual(segment.calls.map(\.name), ["Terminal", "Okresní soud", "Pavlovičky"])
         XCTAssertEqual(segment.calls[0].departureReason, .observed)
@@ -147,7 +150,8 @@ private final class MockTransitURLProtocol: URLProtocol {
         configuration.protocolClasses = [MockTransitURLProtocol.self]
         lock.lock()
         handler = { request in
-            let path = request.url?.path ?? ""
+            guard let url = request.url else { return (400, Data()) }
+            let path = url.path
             if path.hasSuffix("/map/stops") {
                 let body = """
                 [
@@ -179,15 +183,22 @@ private final class MockTransitURLProtocol: URLProtocol {
                 return (200, Data(body.utf8))
             }
             if path.hasSuffix("/trip") {
+                let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                guard query?.contains(URLQueryItem(name: "joinInterlinedLegs", value: "false")) == true else {
+                    return (400, Data())
+                }
                 let body = """
-                {"legs":[{"mode":"TRAM","routeShortName":"4","headsign":"Pavlovičky","cancelled":false,
+                {"legs":[{"tripId":"trip-1","mode":"TRAM","routeShortName":"4","headsign":"Pavlovičky","cancelled":false,
                   "from":{"name":"Terminal","lat":49.59,"lon":17.24,"scheduledDeparture":"2026-12-04T21:30:00Z",
                     "departure":"2026-12-04T21:31:00Z","departureTimestampReason":"OBSERVED"},
                   "intermediateStops":[{"name":"Okresní soud","stopId":"cz-DPMO_tram","lat":49.5917,"lon":17.24933,
                     "scheduledDeparture":"2026-12-04T21:36:00Z","departure":"2026-12-04T21:38:00Z",
                     "departureTimestampReason":"PREDICTED","track":"2","cancelled":true}],
                   "to":{"name":"Pavlovičky","lat":49.60,"lon":17.27,"scheduledArrival":"2026-12-04T21:55:00Z",
-                    "arrival":"2026-12-04T21:55:00Z","arrivalTimestampReason":"NO_RT_DATA"}}]}
+                    "arrival":"2026-12-04T21:55:00Z","arrivalTimestampReason":"NO_RT_DATA"}},
+                  {"tripId":"continuing-trip","mode":"TRAM","routeShortName":"9","interlineWithPreviousLeg":true,
+                   "from":{"name":"Pavlovičky","lat":49.60,"lon":17.27},
+                   "to":{"name":"Depot","lat":49.61,"lon":17.28}}]}
                 """
                 return (200, Data(body.utf8))
             }

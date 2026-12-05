@@ -3,8 +3,8 @@
 ## V7 Final build 47 checkpoint
 
 - The [41-test inventory](V7_REGRESSION_RESOLUTION_REPORT.md) supersedes the earlier UI failure count. Candidate test results and gesture behavior remain open.
-- The bounded radar Overpass repeat returned HTTP 502 on both attempts. The independent OSM object API confirmed four previously recorded camera nodes and their tags. Candidate app rendering and physical driving remain pending.
-- Stable Transitous returns stop times and timetable geometry. Fintraffic confirmed observed GPS positions in a regional rail feed. Vehicle positions have no production adapter in this checkpoint. The [license review](V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) records the remaining production eligibility work.
+- The bounded radar Overpass repeat returned HTTP 502 on both attempts. A single alternate-instance check returned no usable JSON. The independent OSM object API confirmed four previously recorded camera nodes and their tags. Candidate app rendering and physical driving remain pending.
+- Stable Transitous returns stop times and timetable geometry. Fintraffic and MassDOT returned observed vehicle positions for their regions. Vehicle positions have no production adapter in this checkpoint. The [license review](V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) records the low-volume eligibility conditions, validated feeds and unresolved identity matching.
 - Map, search, planner, place, guidance and settings have received implementation changes. The [QA report](design/V7_VISUAL_QA_REPORT.md) distinguishes baseline screenshots from pending candidate inspections.
 
 ## V7 (`3.0.0` build `46`)

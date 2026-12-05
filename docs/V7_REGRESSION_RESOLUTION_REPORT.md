@@ -8,6 +8,8 @@ The later [unit run 47450774980](https://github.com/Brabal01/nova-maps-ios/actio
 
 The [candidate unit run 47494092475](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) at `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1` executed 434 unit tests. 433 passed, one live Apple probe was skipped, and none failed. It passed all 32 prior unit failures. V7 radar passed 13 tests, existing speed-camera tests passed 10, and Transit Foundation passed seven. The run did not include Debug UI or Release Smoke.
 
+The [first unfiltered build 47 diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576/artifacts/15921979196) at `6b5006179e2e221d8b63be2945294590b94340fd` recorded zero executed tests. The device and Release simulator builds stopped on an incomplete straight-ramp switch. The primary Debug command stopped when macOS Bash expanded an empty options array with nounset. [The next unfiltered run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) tests both corrections at `54f0e3cf87a6cfda454863433881b3aa1132cf4c`.
+
 ## Unit failures
 
 The timing column identifies whether the implicated behavior or fixture existed before V7. It does not imply a matching failed test was executed on the earlier branch. Patched rows need execution on a new SHA.

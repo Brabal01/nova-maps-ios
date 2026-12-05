@@ -715,23 +715,25 @@ struct NavigationCuePolicy {
         let highwayExit = lanes.contextID == nil && current.step.isHighway == true &&
             [.exit, .rampOn, .fork].contains(current.kind)
 
-        if total == 1, let direction = selected.first?.element.allowed.first(where: { $0 != .unknown }) {
-            if direction == .straight {
-                return String(localized: "Continue straight", bundle: bundle, locale: locale)
+        if selected.count == 1, let (index, lane) = selected.first {
+            let recommendedMovements = lane.allowed.filter {
+                $0 != .unknown && lane.evidence(for: $0).isRecommendation
             }
-            return String(localized: "Keep in the marked lane", bundle: bundle, locale: locale)
-        }
+            let continuesStraight = recommendedMovements == [.straight]
+            if total == 1 {
+                return continuesStraight
+                    ? String(localized: "Continue straight", bundle: bundle, locale: locale)
+                    : String(localized: "Keep in the marked lane", bundle: bundle, locale: locale)
+            }
 
-        if selected.count == 1, let index = indices.first {
             let position: LanePosition
             if index == 0 { position = .left }
             else if index == total - 1 { position = .right }
             else if total == 3 && index == 1 { position = .middle }
             else { position = .marked }
 
-            let movement = selected[0].element.allowed.first { $0 != .unknown }
             let phrase: String
-            if movement == .straight {
+            if continuesStraight {
                 switch position {
                 case .left: phrase = String(localized: "Continue straight in the left lane", bundle: bundle, locale: locale)
                 case .middle: phrase = String(localized: "Continue straight in the middle lane", bundle: bundle, locale: locale)

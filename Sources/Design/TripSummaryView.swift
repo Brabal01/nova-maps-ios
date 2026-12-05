@@ -7,6 +7,7 @@ struct TripSummaryView: View {
     let units: DistanceUnits
     let locale: Locale
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(TripHistoryStore.enabledKey) private var historyEnabled = false
 
     var body: some View {
@@ -14,6 +15,7 @@ struct TripSummaryView: View {
             Form {
                 if let summary {
                     Section("This trip") {
+                        observedMetrics(summary)
                         LabeledContent("Mode", value: summary.modeTitle)
                         if let destination = summary.destinationTitle {
                             LabeledContent("Destination", value: destination)
@@ -22,12 +24,8 @@ struct TripSummaryView: View {
                                                                                   time: .shortened))
                         LabeledContent("Finished", value: summary.finishedAt.formatted(date: .abbreviated,
                                                                                      time: .shortened))
-                        LabeledContent("Observed duration",
-                                       value: RouteText.duration(summary.finishedAt.timeIntervalSince(summary.startedAt),
-                                                                 locale: locale))
-                        LabeledContent("Observed distance",
-                                       value: units.navigationDistance(meters: summary.observedDistance,
-                                                                       locale: locale))
+                    }
+                    Section("Compared with plan") {
                         LabeledContent("Planned distance",
                                        value: units.navigationDistance(meters: summary.plannedDistance,
                                                                        locale: locale))
@@ -39,9 +37,6 @@ struct TripSummaryView: View {
                         if let visit = summary.plannedVisitSeconds, visit > 0 {
                             LabeledContent("Planned visit time",
                                            value: RouteText.duration(visit, locale: locale))
-                        }
-                        if let speed = summary.averageSpeedMetersPerSecond {
-                            LabeledContent("Average speed", value: speedText(speed))
                         }
                     }
                     if !summary.completedStops.isEmpty {
@@ -102,13 +97,44 @@ struct TripSummaryView: View {
                     .font(.footnote)
                     .padding(.horizontal, NovaLayout.gutter)
                     .padding(.vertical, 8)
-                    .background(.bar)
+                    .background(NovaPalette.cardSolid)
                     .onChange(of: historyEnabled) { _, value in
                         store.historyEnabled = value
                         if value, let summary { store.record(summary) }
                     }
             }
         }
+    }
+
+    private func observedMetrics(_ summary: TripSummary) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: NovaLayout.spacing))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: NovaLayout.spacing))
+        return layout {
+            metric("Observed distance", value: units.navigationDistance(
+                meters: summary.observedDistance, locale: locale
+            ))
+            metric("Observed duration", value: RouteText.duration(
+                summary.finishedAt.timeIntervalSince(summary.startedAt), locale: locale
+            ))
+            if let speed = summary.averageSpeedMetersPerSecond {
+                metric("Average speed", value: speedText(speed))
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func metric(_ title: LocalizedStringKey, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.headline.weight(.bold).monospacedDigit())
+                .foregroundStyle(NovaPalette.accent)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private func arrivalComparison(_ summary: TripSummary, planned: Date) -> String {
