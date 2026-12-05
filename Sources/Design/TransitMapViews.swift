@@ -20,20 +20,18 @@ struct TransitLayerStatusPill: View {
     let store: TransitLayerStore
 
     var body: some View {
-        Label(store.statusTitle, systemImage: "tram.fill")
-            .font(.caption2.weight(.semibold))
-            .lineLimit(1)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .novaGlassPill()
-            .overlay(alignment: .bottomTrailing) {
-                Text("Transitous")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.trailing, 5)
-                    .padding(.bottom, 1)
-            }
-            .accessibilityIdentifier("transitLayerStatus")
+        VStack(alignment: .leading, spacing: 2) {
+            Label(store.statusTitle, systemImage: "tram.fill")
+                .font(.caption2.weight(.semibold))
+            Text("Transitous")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .novaGlassPill()
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("transitLayerStatus")
     }
 }
 

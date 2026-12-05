@@ -2,6 +2,22 @@ import XCTest
 
 @MainActor
 final class RedesignJourneyTests: XCTestCase {
+    func testRecoveryShowsStationaryStateAndRemainingDestination() {
+        let app = launchNova(arguments: ["--nova-uitest-fixtures", "--nova-uitest-stopped-recovery",
+                                        "-map.appearance", "dark"])
+        let restore = app.buttons["restoreNavigation"]
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        restore.tap()
+        let review = app.buttons["recoveryContinue"]
+        XCTAssertTrue(review.waitForExistence(timeout: 6))
+        XCTAssertEqual(review.label, "Review stopped trip")
+        XCTAssertTrue(app.staticTexts["Fixture stop"].exists)
+        XCTAssertTrue(app.staticTexts["Fixture destination"].exists)
+        capture("66-v7-dark-recovery-fixture")
+        app.navigationBars.buttons["Close"].tap()
+        XCTAssertTrue(restore.waitForExistence(timeout: 6))
+    }
+
     func testKeyboardDoesNotCoverSearchListAndCloseRestoresDock() {
         let app = launchNova(arguments: ["--nova-uitest-fixtures"])
         for _ in 0..<2 {

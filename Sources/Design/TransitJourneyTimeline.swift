@@ -11,7 +11,16 @@ struct TransitJourneyTimeline: View {
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 8)
             ForEach(Array(legs.enumerated()), id: \.element.id) { index, leg in
-                if index > 0 { Divider().padding(.leading, 44) }
+                if index > 0 {
+                    Divider().padding(.leading, 44)
+                    if leg.isTransitVehicle, legs[..<index].contains(where: \.isTransitVehicle) {
+                        Label("Transfer", systemImage: "arrow.left.arrow.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 44)
+                            .padding(.top, 8)
+                    }
+                }
                 journeySegment(leg)
             }
             TransitAttributionLinks()
@@ -35,7 +44,12 @@ struct TransitJourneyTimeline: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 if leg.isTransitVehicle {
-                    Text(leg.shortName ?? leg.lineName ?? leg.kind.title).font(.headline)
+                    Text(leg.shortName ?? leg.lineName ?? leg.kind.title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(NovaPalette.actionFill, in: RoundedRectangle(cornerRadius: 8))
                     if let headsign = leg.headsign { Text(headsign).foregroundStyle(.secondary) }
                     Text("Board at \(leg.boardingStop.name)")
                     if let platform = leg.boardingStop.platform { Text("Platform \(platform)") }

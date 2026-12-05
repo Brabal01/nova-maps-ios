@@ -15,6 +15,25 @@ enum InterfaceFixtures {
         latitudinalMeters: 1_850, longitudinalMeters: 1_850
     )
 
+    static func stoppedTrip() -> NavigationSession {
+        let suite = "cz.novamaps.ios.ui-recovery-fixtures"
+        let defaults = UserDefaults(suiteName: suite) ?? Self.defaults
+        let stop = GeoPoint(coordinate: region.center).map {
+            RouteWaypoint.coordinate($0, title: "Fixture stop")
+        }
+        let destination = GeoPoint(latitude: 49.598, longitude: 17.259).map {
+            RouteWaypoint.coordinate($0, title: "Fixture destination")
+        }
+        if let stop, let destination {
+            NavigationSessionStore(defaults: defaults).store(
+                [destination], arrived: stop, completed: [], skipped: [], mode: .driving,
+                preferences: RoutePreferences(), lifecycle: .stayingAtStop,
+                tripStartedAt: nil, observedDistance: 0
+            )
+        }
+        return NavigationSession(defaults: defaults)
+    }
+
     final class Places: PlaceSearchProvider {
         func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
                      onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void) {

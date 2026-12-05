@@ -108,7 +108,8 @@ final class RoutingArchitectureTests: XCTestCase {
                 "intersections": [{
                   "lanes": [
                     { "indications": ["straight"], "valid": false },
-                    { "indications": ["right"], "valid": true }
+                    { "indications": ["straight", "right"], "valid": true },
+                    { "indications": ["left", "straight"], "valid": true }
                   ]
                 }]
               }]
@@ -124,10 +125,17 @@ final class RoutingArchitectureTests: XCTestCase {
         XCTAssertEqual(step.roadRef, "446")
         XCTAssertEqual(step.signpost?.towardNames, ["Brno", "Prostějov"])
         let lanes = try XCTUnwrap(step.lanes)
-        XCTAssertEqual(lanes.lanesInTravelOrder.count, 2)
+        XCTAssertEqual(lanes.lanesInTravelOrder.count, 3)
         XCTAssertFalse(lanes.lanesInTravelOrder[0].recommended)
-        XCTAssertTrue(lanes.lanesInTravelOrder[1].recommended)
-        XCTAssertEqual(lanes.lanesInTravelOrder[1].allowed, [.right])
+        let matching = lanes.lanesInTravelOrder[1]
+        XCTAssertTrue(matching.recommended)
+        XCTAssertEqual(matching.allowed, [.straight, .right])
+        XCTAssertEqual(matching.evidence(for: .right), .recommended)
+        XCTAssertEqual(matching.evidence(for: .straight), .compatible)
+        let unresolved = lanes.lanesInTravelOrder[2]
+        XCTAssertTrue(unresolved.recommended)
+        XCTAssertEqual(unresolved.allowed, [.left, .straight])
+        XCTAssertEqual(unresolved.evidenceByDirection.map(\.evidence), [.compatible, .compatible])
     }
 
     func testTransitousDecoderParsesPraguePIDTramLeg() throws {

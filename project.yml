@@ -25,6 +25,10 @@ targets:
       - path: Resources
         excludes:
           - Info.plist
+      - path: LICENSE
+        buildPhase: resources
+      - path: THIRD_PARTY_NOTICES.md
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: cz.novamaps.ios

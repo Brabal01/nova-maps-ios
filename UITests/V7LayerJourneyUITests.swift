@@ -44,6 +44,12 @@ final class V7LayerJourneyUITests: XCTestCase {
         let trip = app.buttons["transitDepartureTrip"].firstMatch
         XCTAssertTrue(trip.waitForExistence(timeout: 8))
         XCTAssertTrue(trip.label.contains("Fixture Terminus"))
+        let favorite = app.buttons["favoriteTransitStop"]
+        XCTAssertTrue(favorite.exists)
+        if favorite.label == "Remove favorite stop" { favorite.tap() }
+        XCTAssertEqual(favorite.label, "Save favorite stop")
+        favorite.tap()
+        XCTAssertEqual(favorite.label, "Remove favorite stop")
         capture("64-v7-transit-departure-board-fixture")
         trip.tap()
         XCTAssertTrue(app.navigationBars["Trip details"].waitForExistence(timeout: 6))

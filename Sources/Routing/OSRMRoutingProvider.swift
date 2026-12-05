@@ -115,7 +115,7 @@ final class OSRMRoutingProvider: RoutingProvider {
             let roadName = step.name.isEmpty ? nil : step.name
             let roadRef = step.ref?.isEmpty == false ? step.ref : nil
             let instruction = formatInstruction(kind: kind, roadName: roadName, exitNumber: step.maneuver.exit)
-            let lanes = parseLanes(from: step.intersections, approachBearing: step.maneuver.bearingBefore)
+            let lanes = parseLanes(from: step.intersections, maneuver: step.maneuver)
             let signpost = parseSignpost(destinations: step.destinations, ref: roadRef, exits: step.exits)
             return RouteManeuver(
                 instruction: instruction,
@@ -215,17 +215,17 @@ final class OSRMRoutingProvider: RoutingProvider {
         return "\(base) — \(roadName)"
     }
 
-    private static func parseLanes(from intersections: [OSRMIntersection]?, approachBearing: Double?) -> LaneGuidance? {
+    private static func parseLanes(from intersections: [OSRMIntersection]?, maneuver: OSRMManeuver) -> LaneGuidance? {
         guard let lanes = intersections?.first?.lanes, !lanes.isEmpty else { return nil }
+        let movement = maneuver.modifier.map(mapLaneDirection)
         let parsed: [LaneGuidance.Lane] = lanes.map { lane in
-            var directions = lane.indications.compactMap(mapLaneDirection)
-            if directions.isEmpty { directions = [.unknown] }
+            let directions = lane.indications.isEmpty ? [.unknown] : lane.indications.map(mapLaneDirection)
             let recommended = lane.valid == true
-            let evidence = directions.map { direction in
-                LaneGuidance.DirectionEvidence(
-                    direction,
-                    direction == .unknown ? .unknown : (recommended ? .recommended : .compatible)
-                )
+            let evidence = directions.map { direction -> LaneGuidance.DirectionEvidence in
+                guard direction != .unknown else { return .init(direction, .unknown) }
+                let matchesManeuver = movement == direction
+                return .init(direction, recommended && (directions.count == 1 || matchesManeuver)
+                             ? .recommended : .compatible)
             }
             return LaneGuidance.Lane(
                 allowed: directions,
@@ -236,7 +236,7 @@ final class OSRMRoutingProvider: RoutingProvider {
         guard !parsed.isEmpty else { return nil }
         return LaneGuidance(
             lanesInTravelOrder: parsed,
-            approachBearingDegrees: approachBearing,
+            approachBearingDegrees: maneuver.bearingBefore,
             appliesBeforeMeters: 250,
             source: "OSRM",
             confidence: 0.9,
@@ -244,7 +244,7 @@ final class OSRMRoutingProvider: RoutingProvider {
         )
     }
 
-    private static func mapLaneDirection(_ indication: String) -> LaneGuidance.Direction? {
+    private static func mapLaneDirection(_ indication: String) -> LaneGuidance.Direction {
         switch indication {
         case "left": return .left
         case "sharp left": return .sharpLeft

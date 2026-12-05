@@ -70,6 +70,24 @@ final class ExplorerSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testCzechDockLabelsAndTouchTargetsAtLargeType() {
+        let app = launchNova(arguments: ["-map.appearance", "dark",
+                                         "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
+                             language: "cs", locale: "cs_CZ")
+        let drive = app.buttons["openFreeDrive"]
+        XCTAssertTrue(drive.waitForExistence(timeout: 10))
+        XCTAssertEqual(drive.label, "Jízda bez cíle")
+        let saved = app.buttons["openSavedPlaces"]
+        XCTAssertEqual(saved.label, "Uložená místa")
+        for control in [drive, saved, app.buttons["openRoutePlanner"], app.buttons["openSettings"]] {
+            XCTAssertTrue(control.isHittable)
+            XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(control.frame.height, 44)
+        }
+        capture("68-v7-czech-dark-large-type")
+    }
+
+    @MainActor
     func testFloatingLayersAndSavedPlacesCaptures() {
         let app = launchNova()
         let layers = app.buttons["mapLayersButton"]

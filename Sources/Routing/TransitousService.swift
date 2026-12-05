@@ -132,6 +132,7 @@ actor TransitousService {
     private var lastBoardRequest = Date.distantPast
     private var lastTripRequest = Date.distantPast
     private var lastLinesRequest = Date.distantPast
+    private var resumeAfterThrottle = Date.distantPast
 
     init(session: URLSession = .shared, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.session = session
@@ -305,12 +306,17 @@ actor TransitousService {
 
     private func request<T: Decodable>(_ url: URL, as type: T.Type) async throws -> T {
         try Task.checkCancellation()
+        guard clock() >= resumeAfterThrottle else { throw TransitServiceError.throttled }
         let request = TransitousHTTP.request(to: url)
         do {
             let (data, response) = try await session.data(for: request)
             try Task.checkCancellation()
             if let http = response as? HTTPURLResponse {
-                if http.statusCode == 429 { throw TransitServiceError.throttled }
+                if http.statusCode == 429 {
+                    let retryAt = clock().addingTimeInterval(TransitousHTTP.retryDelay(from: http))
+                    resumeAfterThrottle = max(resumeAfterThrottle, retryAt)
+                    throw TransitServiceError.throttled
+                }
                 guard (200...299).contains(http.statusCode) else { throw TransitServiceError.unavailable }
             }
             return try JSONDecoder().decode(T.self, from: data)

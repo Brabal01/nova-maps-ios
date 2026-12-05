@@ -50,16 +50,19 @@ final class TransitousRoutingProvider: RoutingProvider {
 
         do {
             try Task.checkCancellation()
-            recentRequests.removeAll { now.timeIntervalSince($0) >= 900 }
-            guard now >= nextRequest, recentRequests.count < 12 else { throw RoutingIssue.throttled }
+            recentRequests.removeAll { now.timeIntervalSince($0) >= 3_600 }
+            let lastQuarterHour = recentRequests.filter { now.timeIntervalSince($0) < 900 }
+            guard now >= nextRequest, lastQuarterHour.count < 12, recentRequests.count < 24 else {
+                throw RoutingIssue.throttled
+            }
             recentRequests.append(now)
             nextRequest = now.addingTimeInterval(2)
             let (data, response) = try await session.data(for: request)
             try Task.checkCancellation()
             if let http = response as? HTTPURLResponse {
                 if http.statusCode == 429 {
-                    let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
-                    nextRequest = max(nextRequest, Date().addingTimeInterval(max(60, retryAfter ?? 0)))
+                    let retryAt = Date().addingTimeInterval(TransitousHTTP.retryDelay(from: http))
+                    nextRequest = max(nextRequest, retryAt)
                     throw RoutingIssue.throttled
                 }
                 if !(200...299).contains(http.statusCode) { throw RoutingIssue.unavailable }

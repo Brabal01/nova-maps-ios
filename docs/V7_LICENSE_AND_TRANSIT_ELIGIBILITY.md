@@ -18,7 +18,7 @@ Reviewed 5 December 2026. The owner confirmed that the OpenCode and Nova Maps co
 | Experimental Google Places transport | The repository contains an opt-in implementation that calls a Google Maps web RPC. An MIT license for Nova Maps grants no rights to use this endpoint or redistribute Google content. The [existing integration policy](GOOGLE_PLACES_INTEGRATION_POLICY.md) and source need reconciliation before broad distribution. [Google terms](https://policies.google.com/terms) |
 | Build tooling and Actions | XcodeGen, GitHub Actions, Python and their toolchain dependencies execute during generation and verification. They are outside the IPA's runtime dependency set and retain their upstream terms. |
 
-No identified vendored code forces the Nova Maps application source to adopt a different license. The README and data licensing documentation retain third-party terms. The experimental Google service remains a separate distribution issue.
+No identified vendored code forces the Nova Maps application source to adopt a different license. The README and data licensing documentation retain third-party terms. XcodeGen includes the MIT text and third-party notices in the application bundle. The experimental Google service remains a separate distribution issue.
 
 ## Original V7 replacement assets
 
@@ -38,7 +38,7 @@ The official policy permits light prototype testing before source license public
 
 The app's requests identify NovaMaps-iOS, the installed bundle version, and the repository issue tracker as the public contact URL. The client uses only the stable endpoint `https://api.transitous.org/api/v6`. The production integration uses real provider responses. Offline fixtures exercise application behavior in tests. No Transitous approval or worldwide feed coverage is claimed.
 
-For low-volume noncommercial distribution the license, public source, request identification and visible attribution satisfy the documented application-level conditions. The resource plan uses mode-filter commits, process-local plan pacing, short cached plans and boards, longer stop and line caching, and board refresh only in the foreground. Transitous asks projects that expect significant aggregate demand to coordinate. No such deployment scale has been established for the current personal/device-test release.
+For low-volume noncommercial distribution the license, public source, request identification and visible attribution satisfy the documented application-level conditions. The resource plan uses mode-filter commits, plan pacing of at most 12 calls in 15 minutes and 24 in an hour per client instance, short cached plans and boards, longer stop and line caching, and board refresh only in the foreground. Transitous asks projects that expect significant aggregate demand to coordinate. No such deployment scale has been established for the current personal/device-test release.
 
 The light prototype succeeded with a small public viewport near Olomouc main station. It returned 10 stops, six stop events of which five carried realtime updates, a SC 241 itinerary to Čadca with five intermediate stops, and 135 lines from the selected stop. No cancellation was present in that response. Tests must exercise cancellation using the documented contract. [MOTIS stable endpoint schema](https://github.com/motis-project/motis/blob/master/openapi.yaml)
 

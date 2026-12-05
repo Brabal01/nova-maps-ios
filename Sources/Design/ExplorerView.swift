@@ -75,6 +75,9 @@ struct ExplorerView: View {
             _transit = State(initialValue: TransitLayerStore(service: service))
             _favoriteTransitStops = State(initialValue: FavoriteTransitStopStore(defaults: defaults))
         }
+        if InterfaceFixtures.enabled && ProcessInfo.processInfo.arguments.contains("--nova-uitest-stopped-recovery") {
+            _navigation = State(initialValue: InterfaceFixtures.stoppedTrip())
+        }
         #endif
     }
 

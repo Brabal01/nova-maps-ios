@@ -13,6 +13,12 @@ enum TransitousHTTP {
         return request
     }
 
+    static func retryDelay(from response: HTTPURLResponse) -> TimeInterval {
+        guard let value = response.value(forHTTPHeaderField: "Retry-After"),
+              let seconds = TimeInterval(value), seconds.isFinite else { return 60 }
+        return max(60, seconds)
+    }
+
     static func date(_ raw: String?) -> Date? {
         guard let raw else { return nil }
         let formatter = ISO8601DateFormatter()

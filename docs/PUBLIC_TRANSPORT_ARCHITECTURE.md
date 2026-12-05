@@ -22,7 +22,6 @@ Current stable endpoints used or verified:
 | Routes serving a stop | `GET /api/v6/stop` | Available and displayed on demand |
 | Trip details | `GET /api/v6/trip` | Available from a selected departure with a provider trip ID |
 | Trips in a map box | `GET /api/v6/map/trips` | Trip shapes/timetable, **not observed vehicle positions** |
-| Geocoding | `GET /api/v1/geocode` | Existing provider path |
 
 Requests send `NovaMaps-iOS/<installed-version> (https://github.com/Brabal01/nova-maps-ios/issues)` as the User-Agent. Source and operator attribution are visible alongside transit data. The V7 source carries the MIT license for the project's original material.
 
@@ -53,6 +52,8 @@ A missing realtime timestamp leaves the row scheduled. The UI distinguishes obse
 - stop results are cached for 10 minutes and capped at 120 visible markers,
 - stable stop identities, mode symbols and MapKit clustering.
 
+Timed boards refresh every 60 seconds while foregrounded and back off to two minutes after a failure. A provider throttle response also pauses subsequent metadata requests. Journey planning allows at most 12 requests in 15 minutes and 24 in an hour per client instance, with a two-second minimum gap and a 30-second result cache.
+
 The layer displays stops and their modes. It does **not** invent line geometry or line colours that the stop-map response does not contain.
 
 ## 4. Stop detail and departures
@@ -66,7 +67,7 @@ Tapping a stop opens `TransitStopDetailView`:
 - mode and platform,
 - scheduled time, predicted time and delay,
 - cancellation,
-- “Live” versus “Scheduled” state,
+- realtime versus scheduled state,
 - data freshness and provider attribution,
 - directions to the stop,
 - empty, loading and failure states.

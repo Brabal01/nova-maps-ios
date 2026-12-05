@@ -1408,6 +1408,8 @@
 "Wheelchair access reported" = "Potvrzená přeprava vozíku";
 "Uses the provider’s wheelchair walking profile and shows only vehicle legs with reported wheelchair access." = "Použije profil chůze pro vozíčkáře a zobrazí jen spoje s uvedenou možností přepravy vozíku.";
 "Journey timeline" = "Přehled spojení";
+"Transfer" = "Přestup";
+"Realtime schedule" = "Časy v reálném čase";
 "Board at %@" = "Nástup na zastávce %@";
 "Alight at %@" = "Výstup na zastávce %@";
 "Stops to alighting: %lld" = "Zastávek do výstupu: %lld";

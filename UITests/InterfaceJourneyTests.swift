@@ -210,9 +210,9 @@ final class InterfaceJourneyTests: XCTestCase {
 
 extension XCTestCase {
     @MainActor
-    func launchNova(arguments: [String] = []) -> XCUIApplication {
+    func launchNova(arguments: [String] = [], language: String = "en", locale: String = "en_US") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
+        app.launchArguments += ["-AppleLanguages", "(\(language))", "-AppleLocale", locale] + arguments
         app.launch()
         return app
     }

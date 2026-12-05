@@ -65,6 +65,12 @@ final class NavigationSmokeTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         capture("11-free-drive")
         app.buttons["navigationPitch"].tap()
+        app.buttons["navigationOptions"].tap()
+        app.buttons["Parked car"].tap()
+        XCTAssertTrue(app.navigationBars["Parked car"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["saveParkedCar"].exists || app.buttons["Walk to parked car"].exists)
+        capture("67-v7-parked-car")
+        app.navigationBars.buttons["Done"].tap()
         endActiveNavigation(in: app)
         XCTAssertTrue(free.waitForExistence(timeout: 6))
     }

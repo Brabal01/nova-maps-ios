@@ -109,8 +109,8 @@ struct NavigationRecoveryView: View {
                         onContinue()
                     } label: {
                         Label(
-                            recovery.lifecycle == .stayingAtStop || recovery.lifecycle == .arrivedAtStop
-                                ? "Review stopped trip" : "Continue navigation",
+                            LocalizedStringKey(recovery.lifecycle == .stayingAtStop || recovery.lifecycle == .arrivedAtStop
+                                ? "Review stopped trip" : "Continue navigation"),
                             systemImage: "location.fill"
                         )
                     }

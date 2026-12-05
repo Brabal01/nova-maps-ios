@@ -72,12 +72,18 @@ struct TransitNavigationView: View {
                         .foregroundStyle(.secondary)
                 }
                 if snapshot.isRealTimeSchedule {
-                    Label("Live", systemImage: "dot.radiowaves.left.and.right")
+                    Label("Realtime schedule", systemImage: "clock.fill")
                         .foregroundStyle(NovaPalette.positive)
                 } else { Text("Scheduled") }
             }
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
+
+            if leg.cancelled {
+                Label("Cancelled", systemImage: "xmark.octagon.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(NovaPalette.critical)
+            }
 
             if let next = snapshot.nextLeg {
                 HStack(spacing: 6) {

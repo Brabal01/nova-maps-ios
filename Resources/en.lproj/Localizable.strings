@@ -1286,6 +1286,8 @@
 "Wheelchair access reported" = "Wheelchair access reported";
 "Uses the provider’s wheelchair walking profile and shows only vehicle legs with reported wheelchair access." = "Uses the provider’s wheelchair walking profile and shows only vehicle legs with reported wheelchair access.";
 "Journey timeline" = "Journey timeline";
+"Transfer" = "Transfer";
+"Realtime schedule" = "Realtime schedule";
 "Board at %@" = "Board at %@";
 "Alight at %@" = "Alight at %@";
 "Stops to alighting: %lld" = "Stops to alighting: %lld";
