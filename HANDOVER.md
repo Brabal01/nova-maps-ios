@@ -6,6 +6,7 @@
 - Historical Debug run reconciled to **32 unit failures and nine UI failures**. The first [candidate Xcode run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) passed 433 unit tests with one skip and zero failures, including all 32 earlier unit failures. See the [41-test inventory](docs/V7_REGRESSION_RESOLUTION_REPORT.md).
 - The [unfiltered rerun](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) tests `54f0e3cf87a6cfda454863433881b3aa1132cf4c` after correcting the initial arm64 compile and macOS Bash invocation errors. The [visual baseline](docs/design/V7_VISUAL_QA_REPORT.md) was recovered from the original CI result bundle. Candidate screenshots and physical iPhone 14 evidence remain pending.
 - The owner approved [MIT](LICENSE) for original code and documentation with the [third-party notices](THIRD_PARTY_NOTICES.md). The [Transitous eligibility review](docs/V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) records the light live prototype, identifiable headers, attribution and deployment conditions.
+- The [build 47 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47519727316/artifacts/15932238905) compiled and passed package validation at `a7862cce532afe63deeed625b6ef7ec730be666d`. Its manifest identifies an unverified device test build. [Download hashes and device checklist](docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md)
 
 ## V7 (`3.0.0` build `46`) - Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
 

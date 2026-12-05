@@ -2,7 +2,16 @@
 
 ## V7 Final checkpoint
 
-Version `3.0.0`, build `47`, on `feature/v7-radar-engine-public-transport`. The implementation checkpoint is `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1`. The [candidate targeted run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) is separate from Full Verification with an empty filter. Build 46 remains the last delivered Fast IPA in the historical record below until a build 47 Fast artifact is validated.
+Version `3.0.0`, build `47`, on `feature/v7-radar-engine-public-transport`. The candidate Fast IPA was compiled and validated at `a7862cce532afe63deeed625b6ef7ec730be666d`. Its status is `UNVERIFIED — DEVICE TEST BUILD` and its manifest marks automated tests `NOT RUN`. The [candidate targeted run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) and [unfiltered candidate run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47517194881) are separate Xcode jobs with their own exact tested commits.
+
+| Candidate package | Value |
+|---|---|
+| Download | [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47519727316/artifacts/15932238905) |
+| Embedded binary | `NovaMaps-v3.0.0-SideStore.ipa` (5,638,369 bytes) |
+| Artifact ZIP SHA-256 | `b0d45841f0e20c626124099e5263840f252e911e6d324beacbbf546ed17e842b` |
+| IPA SHA-256 | `2efe8abb4910073daa08eea2811a2fa7c243a65eef99b8df82a0bb73fd3c18af` |
+
+Both hashes were checked against the downloaded files. The archive digest matches GitHub's published digest and the IPA digest matches its manifest. The app bundle contains MIT, third-party notices and the new warning tone. The GPX test file is outside the distribution bundle. A binary string check found none of the four sampled V7 fixture identifiers. The package validator passed arm64, iOS 18 minimum deployment, both localizations and the entitlement checks. [Fast build diagnostics](https://github.com/Brabal01/nova-maps-ios/actions/runs/47519727316/artifacts/15932019723)
 
 - [Baseline and regression dispositions](V7_REGRESSION_RESOLUTION_REPORT.md)
 - [Provider terms, approved MIT scope and live transit prototype](V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md)

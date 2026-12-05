@@ -7,6 +7,8 @@
 - Radar markers have independent map consent and remain visible with driving warning categories disabled. Debug coverage exercises the real marker presentation and camera details.
 - Browse, search, place, planner, guidance, Free Drive and settings use the adaptive white/charcoal and teal system. The teal actions retain the blue driving-route palette.
 - Transitous serves line listings, trip details and ordered stops. Journey filters, scheduled and updated times, cancellations and attribution use the verified provider contract. The online prototype and [distribution conditions](docs/V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) are recorded separately.
+- [MIT](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) ship in the app bundle. Original V7 artwork and a synthesized warning cue replace assets with unresolved provenance.
+- The [build 47 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47519727316/artifacts/15932238905) passed package validation at `a7862cc`. It is an unverified device test build.
 - [Regression inventory](docs/V7_REGRESSION_RESOLUTION_REPORT.md) and [visual baseline](docs/design/V7_VISUAL_QA_REPORT.md) recovered from CI. Full candidate verification and hardware acceptance remain pending.
 
 ## 3.0.0 build 46 - V7 Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
