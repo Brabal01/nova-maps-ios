@@ -34,6 +34,8 @@
 | Fast IPA | [Run 47453014313](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313) succeeded |
 | Final checkpoint IPA | [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313/artifacts/15902997315) — `UNVERIFIED — DEVICE TEST BUILD` |
 
+Final artifact: `NovaMaps-v3.0.0-SideStore.ipa`, 5,462,370 bytes, IPA SHA-256 `875202d029febf456348c3098c2913c0a81b0c2505bc05634593661f2e49d7cf`; artifact ZIP SHA-256 `1befae3414e1a4df7ea0d528eeffc7cca872968dddb685342c55c05276e2d36c`.
+
 The first radar-recovery artifact is [run 47427606881 / artifact 15891611905](https://github.com/Brabal01/nova-maps-ios/actions/runs/47427606881/artifacts/15891611905). The latest build 46 adds the transit foundation, attribution and the tested camera fixes.
 
 Radar build 46 compiled on `bbda9d2`; the final checkpoint compiled on `0a42967`. Targeted verification:
