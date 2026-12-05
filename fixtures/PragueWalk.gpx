@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Nova Maps QA" xmlns="http://www.topografix.com/GPX/1/1">
-  <metadata><name>Prague simulated walking positions</name></metadata>
-  <wpt lat="50.086501" lon="14.411230"><time>2026-01-01T10:00:00Z</time></wpt>
-  <wpt lat="50.086312" lon="14.411520"><time>2026-01-01T10:00:22Z</time></wpt>
-  <wpt lat="50.086095" lon="14.411870"><time>2026-01-01T10:00:46Z</time></wpt>
-  <wpt lat="50.086018" lon="14.412201"><time>2026-01-01T10:01:06Z</time></wpt>
-  <wpt lat="50.085943" lon="14.412514"><time>2026-01-01T10:01:24Z</time></wpt>
+<gpx version="1.1" creator="Nova Maps V7 QA" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>V7 test fixture - generated walking fixes</name></metadata>
+  <wpt lat="50.081400" lon="14.425800"><time>2026-12-05T10:00:00Z</time></wpt>
+  <wpt lat="50.081508" lon="14.425917"><time>2026-12-05T10:00:12Z</time></wpt>
+  <wpt lat="50.081605" lon="14.426042"><time>2026-12-05T10:00:24Z</time></wpt>
+  <wpt lat="50.081704" lon="14.426143"><time>2026-12-05T10:00:36Z</time></wpt>
+  <wpt lat="50.081780" lon="14.426290"><time>2026-12-05T10:00:48Z</time></wpt>
 </gpx>
