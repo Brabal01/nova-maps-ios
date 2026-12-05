@@ -13,12 +13,12 @@ the batch. The local macOS commands recorded below describe earlier handoffs. Us
 
 | ID | State | Evidence / remaining acceptance |
 |---|---|---|
-| SEC-001 | `PŘIPRAVENO K OVĚŘENÍ` | Google transport retired; Release compile and UI run pending |
-| TRANSIT-001 | `PŘIPRAVENO K OVĚŘENÍ` | Fresh-fix boarding protection + tests; XCTest pending |
+| SEC-001 | `OVĚŘENO` | Google transport retired; Release compile and unit suite passed |
+| TRANSIT-001 | `OVĚŘENO` | Fresh-fix boarding protection + unit tests passed; V7 transit UI passed |
 | TRANSIT-002 | `OPEN` | Needs live/snapshot contract and simulator review |
 | TRANSIT-003 | `OPEN` | Request budget ownership remains to verify |
-| SEARCH-001 | `PŘIPRAVENO K OVĚŘENÍ` | Medium multi-result panel + journey tests; UI pending |
-| SEARCH-002 | `PŘIPRAVENO K OVĚŘENÍ` | Address-aware result and suggestion dedup + stub tests |
+| SEARCH-001 | `OVĚŘENO` | Medium multi-result panel + journey tests + Interface UI passed |
+| SEARCH-002 | `OVĚŘENO` | Address-aware result and suggestion dedup + unit tests passed |
 | UI-001 | `PARTIAL` | SheetCoordinator slice; full root/panel ownership pending |
 | UI-002 | `OPEN` | Map input hierarchy pending visual QA |
 | UI-003 | `OPEN` | Layers accessibility/hit-target audit pending |
@@ -275,6 +275,21 @@ and text-search expectations are addressed above; the remaining ones need the ne
   **succeeded** at `6929d882a5758ec51dcd3cc32ce53abf2e7bad7e`: SideStore compile, Debug unit
   tests, test analysis and quality gate passed. UI and Release smoke were intentionally disabled
   for this focused run.
+- Targeted `InterfaceJourneyTests` [47580094487](https://github.com/Brabal01/nova-maps-ios/actions/runs/47580094487)
+  **succeeded** at `c9313a16dc49ec100feb360ce25613203905e724`, including the new visible-result,
+  keyboard, detail and return-context journey.
+- Targeted `V7LayerJourneyUITests` [47577652928](https://github.com/Brabal01/nova-maps-ios/actions/runs/47577652928)
+  **succeeded** at `c9313a16dc49ec100feb360ce25613203905e724` for radar and transit fixture journeys.
+- Targeted `V66CategorySearchUITests` [47581562372](https://github.com/Brabal01/nova-maps-ios/actions/runs/47581562372)
+  failed in the runner setup with `Timed out waiting for AX loaded notification`, not an assertion.
+- Current Fast IPA at `c9313a1`: [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47577645521/artifacts/15957097373)
+  (`5,537,835` bytes), `UNVERIFIED — DEVICE TEST BUILD`, tests `NOT RUN`.
+- The first full UI run exposed remaining pre-existing journeys: Explorer measurement reveal,
+  keyboard viewport, and maneuver-preview pinch zoom. They are not yet closed.
+
+- Targeted V7 layer journey [47577652928](https://github.com/Brabal01/nova-maps-ios/actions/runs/47577652928)
+  **succeeded** at `c9313a16dc49ec100feb360ce25613203905e724` after restoring the proven
+  `radarSelection` sheet entry. Both radar marker and transit fixture journeys passed.
 
 ## Checks actually run in this session
 
