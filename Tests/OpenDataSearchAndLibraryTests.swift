@@ -1,4 +1,5 @@
 import Foundation
+import MapKit
 import XCTest
 @testable import NovaMaps
 
@@ -153,4 +154,65 @@ final class OpenDataSearchAndLibraryTests: XCTestCase {
         XCTAssertEqual(secondImport.collectionsAdded, 0)
         XCTAssertEqual(secondImport.pinsAdded, 0)
     }
+
+    func testPhotonRateLimitAndOfflineAreTypedForFallback() async throws {
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 49.59, longitude: 17.25),
+            span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+        )
+
+        PhotonTransportStub.stub = .status(429)
+        let throttledProvider = PhotonPlaceSearchProvider(session: PhotonTransportStub.session())
+        do {
+            _ = try await throttledProvider.results(for: .text("kavarna"), region: region,
+                                                     inVisibleRegion: false)
+            XCTFail("HTTP 429 must not be treated as an empty result")
+        } catch {
+            XCTAssertEqual(error as? RoutingIssue, .throttled)
+        }
+
+        PhotonTransportStub.stub = .failure(URLError(.notConnectedToInternet))
+        let offlineProvider = PhotonPlaceSearchProvider(session: PhotonTransportStub.session())
+        do {
+            _ = try await offlineProvider.results(for: .text("kavarna"), region: region,
+                                                   inVisibleRegion: false)
+            XCTFail("Offline transport must surface as offline")
+        } catch {
+            XCTAssertEqual(error as? RoutingIssue, .offline)
+        }
+    }
+}
+
+private final class PhotonTransportStub: URLProtocol {
+    enum Stub {
+        case status(Int)
+        case failure(Error)
+    }
+
+    static var stub: Stub = .status(200)
+
+    static func session() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PhotonTransportStub.self]
+        return URLSession(configuration: configuration)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        switch Self.stub {
+        case let .status(code):
+            let response = HTTPURLResponse(url: request.url!, statusCode: code,
+                                           httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data("{}".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        case let .failure(error):
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }

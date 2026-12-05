@@ -204,7 +204,7 @@ final class NavigationEventLog {
         switch result {
         case .saved:
             runtimeHealth.recoveryWrites += 1
-        case .preservedPrevious, .invalid:
+        case .preservedPrevious, .futureSchemaProtected, .invalid:
             runtimeHealth.recoveryWriteFailures += 1
         case .unsupportedMode:
             break

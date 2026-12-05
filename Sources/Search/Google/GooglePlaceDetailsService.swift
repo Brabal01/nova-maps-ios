@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// Process-wide Google Places status used by the search header and diagnostics.
+#if DEBUG
+/// Debug-only Google transport fixture. SEC-001 removed all Release construction paths.
 /// It carries counters and sanitised states only: never queries, coordinates or payloads.
 @MainActor @Observable
 final class GooglePlacesStatusStore {
@@ -174,3 +175,4 @@ final class GooglePlaceDetailsService {
         cache.removeAll()
     }
 }
+#endif

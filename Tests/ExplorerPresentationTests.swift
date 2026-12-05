@@ -41,6 +41,30 @@ final class ExplorerPresentationTests: XCTestCase {
     }
 
     @MainActor
+    func testSheetCoordinatorOwnsOneModalDestinationAndDismissal() {
+        let coordinator = SheetCoordinator()
+        XCTAssertFalse(coordinator.isPresented)
+        coordinator.present(.settings)
+        XCTAssertEqual(coordinator.destination, .settings)
+        coordinator.present(.savedPlaces)
+        XCTAssertEqual(coordinator.destination, .savedPlaces)
+        coordinator.dismiss()
+        XCTAssertNil(coordinator.destination)
+        XCTAssertFalse(coordinator.isPresented)
+
+        let staleGeneration = coordinator.generation
+        coordinator.dismiss()
+        XCTAssertFalse(coordinator.presentIfCurrent(.sheet(.settings), generation: staleGeneration))
+        XCTAssertNil(coordinator.modal)
+        XCTAssertFalse(coordinator.isPresented)
+
+        coordinator.present(.savedPlaces)
+        let currentGeneration = coordinator.generation
+        XCTAssertTrue(coordinator.presentIfCurrent(.sheet(.settings), generation: currentGeneration))
+        XCTAssertEqual(coordinator.destination, .settings)
+    }
+
+    @MainActor
     func testResultMarkersStayStableAndLeaveWithSearchContext() throws {
         let map = MKMapView()
         let markers = SearchMapMarkers()

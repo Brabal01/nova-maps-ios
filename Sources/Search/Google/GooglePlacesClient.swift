@@ -101,14 +101,12 @@ struct GooglePlacesDiagnostics: Equatable, Sendable, Encodable {
     var detailsUnavailableReason: String?
 }
 
-/// Minimal, clean-room HTTP client for the public Google Maps web search interface.
+#if DEBUG
+/// Debug-only clean-room HTTP fixture for the retired Google Maps web interface.
 ///
-/// This deliberately does **not** reuse the GPL client code from Kite Maps or Vela Maps: the
-/// request parameter below is a compact form derived from observed request/response behaviour, and
-/// the parser works on shape rather than on positional field constants copied from those projects.
-///
-/// It never fabricates consent cookies, never bypasses a consent wall, CAPTCHA or authentication,
-/// and treats any such page as `restricted`.
+/// SEC-001 removed the transport from every Release path. Keeping it behind `DEBUG` ensures the
+/// endpoint and request builder cannot be linked into a Release app while parser regressions remain
+/// covered by unit tests.
 actor GooglePlacesClient {
     struct Configuration: Sendable {
         var languageCode: String = "cs"
@@ -467,3 +465,4 @@ actor GooglePlacesClient {
 
     static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 }
+#endif

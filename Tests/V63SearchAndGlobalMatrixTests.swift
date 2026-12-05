@@ -155,6 +155,59 @@ final class V63SearchAndGlobalMatrixTests: XCTestCase {
         XCTAssertEqual(PlaceResult.unique([hotel, hotelDup]).count, 1)
     }
 
+    func testSameNameBranchesWithDifferentAddressesStayAvailable() {
+        // Same brand, same category, ~20 m apart, different street numbers: these are two branches,
+        // not duplicates. The same address at the same point is still a true duplicate.
+        let branchOne = makePlace(title: "Kavárna", lat: 49.59380, lon: 17.25090,
+                                  category: .cafes, provider: .photonOSM,
+                                  subtitle: "Polská 1, Olomouc")
+        let branchTwo = makePlace(title: "Kavárna", lat: 49.59400, lon: 17.25100,
+                                  category: .cafes, provider: .photonOSM,
+                                  subtitle: "Polská 3, Olomouc")
+        let duplicate = makePlace(title: "Kavárna", lat: 49.59381, lon: 17.25091,
+                                  category: .cafes, provider: .appleMaps,
+                                  subtitle: "Polská 1, Olomouc")
+
+        let unique = PlaceResult.unique([branchOne, branchTwo, duplicate])
+        XCTAssertEqual(unique.count, 2)
+        XCTAssertEqual(Set(unique.compactMap(\.shortAddress)),
+                       Set(["Polská 1, Olomouc", "Polská 3, Olomouc"]))
+    }
+
+    func testHybridSuggestionsKeepSameNameBranchesWithDifferentAddresses() {
+        let suite = "V63SuggestionBranches-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = MapSettings(defaults: defaults)
+        settings.searchProvider = .automaticHybrid
+        let point = GeoPoint(latitude: 49.5938, longitude: 17.2509)!
+        let apple = SuggestionStubProvider(suggestions: [
+            suggestion("Kavárna", "Polská 1, Olomouc", point)
+        ])
+        let photon = SuggestionStubProvider(suggestions: [
+            suggestion("Kavárna", "Polská 1, Olomouc", point),
+            suggestion("Kavárna", "Polská 3, Olomouc", point)
+        ])
+        let hybrid = HybridPlaceSearchProvider(settings: settings, apple: apple, photon: photon)
+        let expected = expectation(description: "hybrid suggestions")
+        expected.assertForOverFulfill = false
+        var latest: [PlaceSuggestion] = []
+        hybrid.suggest(
+            "kavarna",
+            region: MKCoordinateRegion(center: point.coordinate,
+                                       span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)),
+            inVisibleRegion: false
+        ) { suggestions in
+            latest = suggestions
+            expected.fulfill()
+        }
+        wait(for: [expected], timeout: 1)
+
+        XCTAssertEqual(latest.count, 2)
+        XCTAssertEqual(Set(latest.map(\.subtitle)),
+                       Set(["Polská 1, Olomouc", "Polská 3, Olomouc"]))
+    }
+
     func testGlobalRankingDoesNotSuppressExactDistantDestination() {
         let olomouc = GeoPoint(latitude: 49.5938, longitude: 17.2509)!
         let tokyoTower = makePlace(title: "Tokyo Tower", lat: 35.6586, lon: 139.7454, category: .sights, subtitle: "Tokyo, Japan")
@@ -214,5 +267,37 @@ final class V63SearchAndGlobalMatrixTests: XCTestCase {
         let reloaded = LocalLibrary(defaults: defaults)
         XCTAssertEqual(reloaded.recentPlaces.first?.title, "Horní náměstí")
         XCTAssertEqual(reloaded.healthState, .healthy)
+    }
+
+    private func suggestion(_ title: String, _ address: String, _ point: GeoPoint) -> PlaceSuggestion {
+        let record = PhotonPlaceRecord(
+            osmID: nil, osmType: nil, name: title, subtitle: address,
+            street: nil, houseNumber: nil, city: "Olomouc", country: "Czechia",
+            osmKey: nil, osmValue: nil, point: point
+        )
+        return PlaceSuggestion(title: title, subtitle: address, provider: .photonOSM,
+                               token: .photon(record))
+    }
+
+    private final class SuggestionStubProvider: PlaceSearchProvider, NearbyRouteSearchProvider {
+        let suggestions: [PlaceSuggestion]
+
+        init(suggestions: [PlaceSuggestion]) {
+            self.suggestions = suggestions
+        }
+
+        func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
+                     onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void) {
+            onUpdate(suggestions)
+        }
+
+        func cancelSuggestions() {}
+
+        func results(for query: SearchQuery, region: MKCoordinateRegion,
+                     inVisibleRegion: Bool) async throws -> [PlaceResult] { [] }
+
+        func nearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) async throws -> [PlaceResult] { [] }
+
+        func cancelSearch() {}
     }
 }

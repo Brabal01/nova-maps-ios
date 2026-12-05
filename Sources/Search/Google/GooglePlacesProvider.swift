@@ -2,13 +2,12 @@ import Contacts
 import MapKit
 import OSLog
 
-/// Experimental Google Places search provider.
+#if DEBUG
+/// Historical Google Places parser/provider fixture.
 ///
-/// The provider is opt-in, never a default and never used silently: it is only reached when the user
-/// selects it in Settings. It performs read-only searches of the public Google Maps web interface with
-/// no account, no API key, no billing and no fabricated consent, and it returns Google-labelled
-/// results that are kept isolated from other providers. Any restriction, consent wall, CAPTCHA, rate
-/// limit or unexpected payload makes it unavailable; the caller then falls back to Apple + Photon.
+/// SEC-001 retired the unofficial web transport from every Release path, including settings,
+/// suggestions, results, along-route search, details and photos. The type remains available only for
+/// Debug parser regressions; no Release search provider constructs it.
 @MainActor
 final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProvider {
     private let client: GooglePlacesClient
@@ -217,3 +216,4 @@ final class GooglePlacesPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSea
         return min(max(span, 1_000), 200_000)
     }
 }
+#endif

@@ -2,6 +2,33 @@ import XCTest
 
 final class InterfaceJourneyTests: XCTestCase {
     @MainActor
+    func testVisibleResultTapOpensDetailAndReturnsToSameBatch() {
+        let app = launchNova(arguments: ["--nova-uitest-fixtures"])
+        let search = app.textFields["placeSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("Restaurace\n")
+
+        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        app.buttons["expandSearchResults"].tap()
+        let rows = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        let batchCount = rows.count
+        XCTAssertGreaterThan(batchCount, 0)
+        rows.firstMatch.tap()
+
+        XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertTrue(app.buttons["directionsForPlace"].waitForExistence(timeout: 5))
+
+        app.buttons["closePlaceDetail"].tap()
+        XCTAssertEqual(search.value as? String, "Restaurace")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(rows.count, batchCount)
+    }
+
+    @MainActor
     func testSearchMapDetailAndFixtureRoute() {
         let app = launchNova(arguments: ["--nova-uitest-fixtures"])
         let search = app.textFields["placeSearch"]

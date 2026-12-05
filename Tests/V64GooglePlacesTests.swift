@@ -112,7 +112,7 @@ final class V64GooglePlacesTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(GooglePlacesPlaceSearchProvider.spanMeters(for: narrow), 1_000)
     }
 
-    func testGoogleSuggestionTokenSelectsInstantly() throws {
+    func testRetiredGoogleSuggestionTokenDoesNotResolveOrFetch() async throws {
         let records = GooglePlacesParser.records(from: payload(record: santovkaRecord))
         let record = try XCTUnwrap(records.first)
         let suggestion = PlaceSuggestion(
@@ -123,11 +123,10 @@ final class V64GooglePlacesTests: XCTestCase {
         )
 
         let coordinator = PlaceSelectionCoordinator()
-        let provider = GooglePlacesPlaceSearchProvider()
         var resolved: PlaceResult?
         coordinator.resolveSuggestion(
             suggestion,
-            provider: provider,
+            provider: ApplePlaceSearchProvider(),
             region: MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 49.59, longitude: 17.25),
                                        span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)),
             inVisibleRegion: false,
@@ -135,8 +134,11 @@ final class V64GooglePlacesTests: XCTestCase {
             onResolved: { resolved = $0 },
             onMultiple: { _ in }
         )
-        let result = try XCTUnwrap(resolved)
-        XCTAssertEqual(result.provider, .googlePlaces)
-        XCTAssertEqual(result.item.name, "Galerie Šantovka")
+        for _ in 0..<20 {
+            if !coordinator.isResolving { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(resolved)
+        XCTAssertFalse(coordinator.isResolving)
     }
 }

@@ -242,6 +242,58 @@ final class PersistenceSafetyAndImportTests: XCTestCase {
         XCTAssertEqual(defaults.data(forKey: RouteLibrarySchema.storeKey), corrupted)
     }
 
+    func testRouteLibraryMigratesLegacySavedAndRecentAndKeepsLegacyBlobs() throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let start = try XCTUnwrap(GeoPoint(latitude: 49.0, longitude: 17.0))
+        let savedDestination = try XCTUnwrap(GeoPoint(latitude: 49.1, longitude: 17.1))
+        let recentDestination = try XCTUnwrap(GeoPoint(latitude: 49.2, longitude: 17.2))
+        let savedItinerary = try makeItinerary(start: start, destination: savedDestination)
+        let recentItinerary = try makeItinerary(start: start, destination: recentDestination)
+        let saved = RouteRecord(
+            id: UUID(), itinerary: savedItinerary, name: "Legacy saved",
+            createdAt: now, lastUsedAt: now, isFavorite: true, notes: "Keep this note"
+        )
+        let recent = RouteRecord(
+            id: UUID(), itinerary: recentItinerary, name: "",
+            createdAt: now, lastUsedAt: now
+        )
+        // Legacy v1 used the default JSONEncoder date strategy; do not switch this to ISO-8601.
+        let savedData = try JSONEncoder().encode([saved])
+        let recentData = try JSONEncoder().encode([recent])
+        defaults.set(savedData, forKey: RouteLibrarySchema.legacySavedKey)
+        defaults.set(recentData, forKey: RouteLibrarySchema.legacyRecentKey)
+
+        let library = RouteLibrary(defaults: defaults)
+        XCTAssertEqual(library.healthState, .healthy)
+        XCTAssertEqual(library.saved.count, 1)
+        XCTAssertEqual(library.saved.first?.name, "Legacy saved")
+        XCTAssertEqual(library.saved.first?.favorite, true)
+        XCTAssertEqual(library.saved.first?.notes, "Keep this note")
+        XCTAssertEqual(library.recent.count, 1)
+        XCTAssertEqual(library.recent.first?.id, recent.id)
+
+        // The v2 envelope is written, but both legacy blobs remain for rollback.
+        let storeData = try XCTUnwrap(defaults.data(forKey: RouteLibrarySchema.storeKey))
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let envelope = try decoder.decode(VersionedStorageEnvelope<RouteLibraryPayload>.self, from: storeData)
+        XCTAssertEqual(envelope.schemaVersion, RouteLibrarySchema.currentVersion)
+        XCTAssertEqual(envelope.payload.saved.map(\.id), [saved.id])
+        XCTAssertEqual(envelope.payload.recent.map(\.id), [recent.id])
+        XCTAssertEqual(defaults.data(forKey: RouteLibrarySchema.legacySavedKey), savedData)
+        XCTAssertEqual(defaults.data(forKey: RouteLibrarySchema.legacyRecentKey), recentData)
+        XCTAssertNotNil(PersistenceBackupStore.listBackups(
+            namespace: RouteLibrarySchema.backupNamespace, defaults: defaults
+        ).first { $0.reason == .preMigration })
+
+        let reloaded = RouteLibrary(defaults: defaults)
+        XCTAssertEqual(reloaded.saved.first?.name, "Legacy saved")
+        XCTAssertEqual(reloaded.recent.first?.id, recent.id)
+    }
+
     // MARK: - Secure Import & Export (F-019)
 
     func testImportRejectsInvalidCoordinates() {
@@ -469,5 +521,12 @@ final class PersistenceSafetyAndImportTests: XCTestCase {
         let backup = try XCTUnwrap(library.backups.first { $0.reason == .preReplace })
         try library.restoreBackup(id: backup.id)
         XCTAssertEqual(library.pins.map(\.name), ["Before Replace"])
+    }
+
+    private func makeItinerary(start: GeoPoint, destination: GeoPoint) throws -> RouteItinerary {
+        try XCTUnwrap(RouteItinerary(draft: RouteDraft(
+            start: .coordinate(start),
+            destination: .coordinate(destination)
+        )))
     }
 }

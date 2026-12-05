@@ -396,7 +396,12 @@ final class NavigationSession {
         guard mode == .transit, var tracker = transitTracker else { return }
         if forward { tracker.stepForward() } else { tracker.stepBackward() }
         transitTracker = tracker
-        transitProgress = tracker.evaluate(at: Date(), location: frame?.position, accuracy: nil)
+        let now = Date()
+        transitProgress = tracker.evaluate(
+            at: now, location: frame?.position, accuracy: frame?.horizontalAccuracy,
+            fixAge: lastFixTime.map { max(0, now.timeIntervalSince($0)) },
+            allowScheduleAdvance: false
+        )
     }
 
     func beginFreeDrive() {
@@ -506,6 +511,8 @@ final class NavigationSession {
         recovery = nil
         recoveryNote = nil
         recoveryWarning = nil
+        // Explicit discard of the visible current recovery. A hidden future-schema slot remains
+        // owned by the newer build and is preserved by `clear()`.
         store.clear()
     }
 
@@ -1737,7 +1744,10 @@ final class NavigationSession {
         }
         deliverPendingRadarAlert(now: now, progress: progress)
         if mode == .transit, var tTracker = transitTracker {
-            transitProgress = tTracker.evaluate(at: now, location: update.position, accuracy: input.accuracy)
+            transitProgress = tTracker.evaluate(
+                at: now, location: update.position, accuracy: input.accuracy,
+                fixAge: max(0, now.timeIntervalSince(input.time))
+            )
             transitTracker = tTracker
         }
         syncActivityState(at: now)
@@ -1799,7 +1809,10 @@ final class NavigationSession {
         }
         refreshGPSQuality(now: now)
         if mode == .transit, var tTracker = transitTracker {
-            transitProgress = tTracker.evaluate(at: now, location: frame?.position, accuracy: nil)
+            transitProgress = tTracker.evaluate(
+                at: now, location: frame?.position, accuracy: frame?.horizontalAccuracy,
+                fixAge: lastFixTime.map { max(0, now.timeIntervalSince($0)) }
+            )
             transitTracker = tTracker
         }
         if let offer, !offer.isFresh(at: now, current: latestReliable(now: now)?.raw.point) { self.offer = nil }
@@ -1923,7 +1936,8 @@ final class NavigationSession {
         tracker = NavigationTracker(mode: mode, index: index, targets: targets, simulated: simulated)
         if mode == .transit && !route.transitLegs.isEmpty {
             var tTracker = TransitNavigationTracker(legs: route.transitLegs)
-            transitProgress = tTracker.evaluate(at: Date(), location: seed?.point, accuracy: seed?.accuracy)
+            transitProgress = tTracker.evaluate(at: Date(), location: seed?.point,
+                                                accuracy: seed?.accuracy, fixAge: 0)
             transitTracker = tTracker
         } else {
             transitTracker = nil
@@ -2152,7 +2166,7 @@ final class NavigationSession {
             return String(localized: "A newer itinerary revision was not saved because these stops could not be stored: \(list). The previous valid recovery was preserved.")
         case .unsupportedMode:
             return String(localized: "Navigation recovery is unavailable for this transport mode.")
-        case .invalid:
+        case .futureSchemaProtected, .invalid:
             return String(localized: "Recovery could not be saved. The previous valid record was preserved.")
         }
     }

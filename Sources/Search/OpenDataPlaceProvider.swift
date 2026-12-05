@@ -296,10 +296,25 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                                              includeCategories: includeCategories) else { return [] }
 
         OpenDataRequestTracker.shared.recordRequest(for: .photonOSM)
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
+        let result: (Data, URLResponse)
+        do {
+            result = try await session.data(from: url)
+        } catch let error as URLError {
+            switch error.code {
+            case .notConnectedToInternet, .networkConnectionLost:
+                throw RoutingIssue.offline
+            case .timedOut:
+                throw RoutingIssue.unavailable
+            case .cancelled:
+                throw CancellationError()
+            default:
+                throw error
+            }
         }
+        let (data, response) = result
+        guard let http = response as? HTTPURLResponse else { throw RoutingIssue.unavailable }
+        if http.statusCode == 429 { throw RoutingIssue.throttled }
+        guard (200..<300).contains(http.statusCode) else { throw RoutingIssue.unavailable }
         // Decode JSON off the main actor so large Photon responses never block UI responsiveness.
         let records = try await Task.detached(priority: .userInitiated) {
             try PhotonPlaceSearchProvider.parseGeoJSON(data)
@@ -441,7 +456,6 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
 final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProvider {
     private let apple: any PlaceSearchProvider & NearbyRouteSearchProvider
     private let photon: any PlaceSearchProvider & NearbyRouteSearchProvider
-    private let google: any PlaceSearchProvider & NearbyRouteSearchProvider
     private let settings: MapSettings
     private var suggestionGeneration = UUID()
     private(set) var lastFallbackUsed: String?
@@ -449,13 +463,11 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     init(
         settings: MapSettings,
         apple: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil,
-        photon: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil,
-        google: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil
+        photon: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil
     ) {
         self.settings = settings
         self.apple = apple ?? ApplePlaceSearchProvider()
         self.photon = photon ?? PhotonPlaceSearchProvider()
-        self.google = google ?? GooglePlacesPlaceSearchProvider()
     }
 
     func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
@@ -480,9 +492,12 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                 self.photon.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] photonSuggestions in
                     guard let self, self.suggestionGeneration == token else { return }
                     var merged = appleSuggestions
-                    let seenTitles = Set(appleSuggestions.map { $0.title.lowercased() })
-                    for item in photonSuggestions where !seenTitles.contains(item.title.lowercased()) {
+                    // SEARCH-002: two branches of the same brand can share a title but have
+                    // different addresses. Deduplicate on title + address, never on title alone.
+                    var seen = Set(appleSuggestions.map(Self.suggestionKey))
+                    for item in photonSuggestions where !seen.contains(Self.suggestionKey(item)) {
                         merged.append(item)
+                        seen.insert(Self.suggestionKey(item))
                         if merged.count >= 8 { break }
                     }
                     onUpdate(merged)
@@ -500,25 +515,6 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                     }
                 }
             }
-        case .googlePlaces:
-            google.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] results in
-                guard let self, self.suggestionGeneration == token else { return }
-                if !results.isEmpty {
-                    onUpdate(results)
-                } else {
-                    // Experimental provider unavailable (restricted, rate limited, changed payload):
-                    // fall back without changing the query or the geographic context.
-                    self.lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
-                    GooglePlacesStatusStore.shared.recordFallback(
-                        provider: "Apple + Photon",
-                        diagnostics: GooglePlacesStatusStore.shared.diagnostics
-                    )
-                    self.apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] appleResults in
-                        guard let self, self.suggestionGeneration == token else { return }
-                        onUpdate(appleResults)
-                    }
-                }
-            }
         }
     }
 
@@ -526,7 +522,6 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         suggestionGeneration = UUID()
         apple.cancelSuggestions()
         photon.cancelSuggestions()
-        google.cancelSuggestions()
     }
 
     func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
@@ -566,20 +561,6 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
             return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
         case .automaticHybrid:
-            return try await runHybridQuery(query, parsed: parsed, region: region,
-                                            inVisibleRegion: inVisibleRegion, center: center)
-        case .googlePlaces:
-            do {
-                let results = try await google.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
-                if !results.isEmpty { return results }
-            } catch {
-                Diagnostics.search.debug("Google Places search failed, falling back to Apple + Photon.")
-            }
-            lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
-            GooglePlacesStatusStore.shared.recordFallback(
-                provider: "Apple + Photon",
-                diagnostics: GooglePlacesStatusStore.shared.diagnostics
-            )
             return try await runHybridQuery(query, parsed: parsed, region: region,
                                             inVisibleRegion: inVisibleRegion, center: center)
         }
@@ -666,7 +647,16 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     func cancelSearch() {
         apple.cancelSearch()
         photon.cancelSearch()
-        google.cancelSearch()
+    }
+
+    private static func suggestionKey(_ suggestion: PlaceSuggestion) -> String {
+        let title = suggestion.title
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = suggestion.subtitle
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(title)|\(address)"
     }
 }
 

@@ -96,28 +96,6 @@ struct NavigationDiagnosticsView: View {
                 if let settings {
                     LabeledContent("Search provider") { Text(settings.searchProvider.title) }
                 }
-                let google = GooglePlacesStatusStore.shared
-                LabeledContent("Google Places", value: googleStatusLabel(google.state))
-                if let outcome = google.lastOutcome {
-                    LabeledContent("Google outcome", value: outcome)
-                }
-                LabeledContent("Google records / converted",
-                               value: "\(google.resultCount.formatted()) / \(google.convertedCount.formatted())")
-                if let fallback = google.fallbackProvider {
-                    LabeledContent("Google fallback", value: fallback)
-                }
-                LabeledContent("Google requests", value: google.diagnostics.searchRequests.formatted())
-                LabeledContent("Google successes", value: google.diagnostics.searchSuccesses.formatted())
-                LabeledContent("Google empty responses", value: google.diagnostics.searchEmpty.formatted())
-                LabeledContent("Google restricted", value: google.diagnostics.searchRestricted.formatted())
-                LabeledContent("Google transport failures", value: google.diagnostics.transportFailures.formatted())
-                if google.diagnostics.photoRequests > 0 {
-                    LabeledContent("Google photos",
-                                   value: "\(google.diagnostics.photoSuccesses)/\(google.diagnostics.photoRequests) ok, \(google.photoCount) loaded")
-                }
-                if let reason = google.diagnostics.detailsUnavailableReason {
-                    LabeledContent("Google detail limit", value: reason)
-                }
                 if let intent = sd.intent {
                     LabeledContent("Search intent", value: intent.rawValue)
                 }
@@ -439,20 +417,6 @@ struct NavigationDiagnosticsView: View {
         return seconds < 10
             ? seconds.formatted(.number.precision(.fractionLength(1))) + " s"
             : seconds.formatted(.number.precision(.fractionLength(0))) + " s"
-    }
-
-    private func googleStatusLabel(_ state: GooglePlacesStatusStore.State) -> String {
-        switch state {
-        case .idle: return "Not used"
-        case .selected: return "Selected"
-        case .connecting: return "Connecting"
-        case .active: return "Active"
-        case .empty: return "No results"
-        case .unsupported: return "Response unsupported"
-        case .unavailable: return "Temporarily unavailable"
-        case .restricted: return "Restricted"
-        case .fallback: return "Apple + Photon fallback"
-        }
     }
 
     private func trafficReason(_ reason: RouteTrafficSnapshot.Unavailability) -> LocalizedStringKey {

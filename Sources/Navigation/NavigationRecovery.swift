@@ -290,6 +290,7 @@ enum NavigationRecoveryWriteResult: Equatable, Sendable {
     case saved(isReviewOnly: Bool)
     case preservedPrevious(missingTitles: [String])
     case unsupportedMode
+    case futureSchemaProtected
     case invalid
 }
 
@@ -349,6 +350,25 @@ struct NavigationSessionStore {
                now: Date = Date()) -> NavigationRecoveryWriteResult {
         guard Self.supportsRecovery(mode) else { return .unsupportedMode }
 
+        let primaryState = storedRecord(forKey: primaryKey)
+        let previousState = storedRecord(forKey: previousKey)
+        let legacyState = storedRecord(forKey: legacyKey)
+
+        // A newer build owns its schema. Never rewrite its primary or backup slot. A normal
+        // autosave may refresh a valid current primary while a newer backup is present, but it
+        // must not rotate the current primary over that backup.
+        if isFuture(primaryState) || isFuture(legacyState) {
+            readState.outcome = .unsupported
+            return .futureSchemaProtected
+        }
+        if isFuture(previousState) {
+            guard case let .current(existing) = primaryState,
+                  case .valid = validity(existing, now: now) else {
+                readState.outcome = .unsupported
+                return .futureSchemaProtected
+            }
+        }
+
         let remaining = waypoints.map(NavigationRecoveryWaypoint.init(waypoint:))
         let missing = remaining.filter { $0.reference == nil }
         // A valid previous record is never replaced by a newer record that cannot route all
@@ -380,9 +400,11 @@ struct NavigationSessionStore {
         guard record.isStructurallyValid else { return .invalid }
 
         guard let envelope = encodeValidated(record) else { return .invalid }
-        // Preserve the last valid record before the primary slot changes. A failed or corrupt new
-        // record can therefore always fall back to a routable itinerary.
-        if let existing = defaults.data(forKey: primaryKey), decodeRecord(existing) != nil {
+        // Preserve the last valid current record before the primary slot changes. A failed or
+        // corrupt new record can therefore always fall back to a routable itinerary. A future
+        // previous slot is never replaced by the current rotation.
+        if case .current = primaryState, !isFuture(previousState),
+           let existing = defaults.data(forKey: primaryKey) {
             defaults.set(existing, forKey: previousKey)
         }
         defaults.set(envelope, forKey: primaryKey)
@@ -392,24 +414,35 @@ struct NavigationSessionStore {
     }
 
     func read(now: Date = Date()) -> NavigationRecovery? {
-        guard let primary = defaults.data(forKey: primaryKey) else {
-            if let legacy = defaults.data(forKey: legacyKey) {
-                return readLegacy(legacy, now: now)
-            }
-            readState.outcome = .none
+        let primaryState = storedRecord(forKey: primaryKey)
+        let previousState = storedRecord(forKey: previousKey)
+
+        switch primaryState {
+        case .future:
+            // The primary slot belongs to a newer build. Its record may not use today's required
+            // fields, structure or digest. Preserve both slots and report the unsupported schema.
+            readState.outcome = .unsupported
             return nil
-        }
-        if let record = decodeRecord(primary) {
+
+        case let .current(record):
             switch validity(record, now: now) {
             case .valid:
                 readState.outcome = .loaded
                 return record
             case .expired:
+                guard !isFuture(previousState) else {
+                    readState.outcome = .unsupported
+                    return nil
+                }
                 readState.outcome = .expired
                 noteOutcome(.expired, record: record, now: now)
                 clearRecords()
                 return nil
             case .unsupported:
+                guard !isFuture(previousState) else {
+                    readState.outcome = .unsupported
+                    return nil
+                }
                 readState.outcome = .unsupported
                 noteOutcome(.unsupported, record: record, now: now)
                 clearRecords()
@@ -417,13 +450,35 @@ struct NavigationSessionStore {
             case .corrupt:
                 break
             }
+
+        case .corrupt:
+            break
+
+        case .empty:
+            if isFuture(previousState) {
+                readState.outcome = .unsupported
+                return nil
+            }
+            if defaults.data(forKey: legacyKey) != nil {
+                return readLegacy(now: now)
+            }
+            readState.outcome = .none
+            return nil
         }
-        // The newest slot is unusable; promote the previously valid record instead of destroying
-        // both copies.
-        if let previous = defaults.data(forKey: previousKey), let record = decodeRecord(previous) {
+
+        // The newest slot is unusable. A newer backup belongs to the future build: preserve both
+        // slots and report unsupported instead of promoting or deleting anything.
+        if isFuture(previousState) {
+            readState.outcome = .unsupported
+            return nil
+        }
+        // Promote the previously valid record instead of destroying both copies.
+        if case let .current(record) = previousState {
             switch validity(record, now: now) {
             case .valid:
-                defaults.set(previous, forKey: primaryKey)
+                if let previous = defaults.data(forKey: previousKey) {
+                    defaults.set(previous, forKey: primaryKey)
+                }
                 readState.outcome = .recoveredPrevious
                 return record
             case .expired:
@@ -451,15 +506,25 @@ struct NavigationSessionStore {
         return note
     }
 
+    /// Normal cleanup after arrival, an ended trip or an explicit discard of the visible recovery.
+    /// It removes only current-format records; a slot written by a newer build remains untouched.
     func clear() {
+        guard !isFuture(storedRecord(forKey: primaryKey)) else { return }
         clearRecords()
         defaults.removeObject(forKey: noteKey)
     }
 
     private func clearRecords() {
+        guard !isFuture(storedRecord(forKey: primaryKey)) else { return }
+        let previousState = storedRecord(forKey: previousKey)
+        let legacyState = storedRecord(forKey: legacyKey)
         defaults.removeObject(forKey: primaryKey)
-        defaults.removeObject(forKey: previousKey)
-        defaults.removeObject(forKey: legacyKey)
+        if !isFuture(previousState) {
+            defaults.removeObject(forKey: previousKey)
+        }
+        if !isFuture(legacyState) {
+            defaults.removeObject(forKey: legacyKey)
+        }
     }
 
     private enum Validity { case valid, expired, unsupported, corrupt }
@@ -473,25 +538,33 @@ struct NavigationSessionStore {
         return .valid
     }
 
-    private func readLegacy(_ data: Data, now: Date) -> NavigationRecovery? {
-        guard let record = try? JSONDecoder().decode(NavigationRecovery.self, from: data) else {
-            defaults.removeObject(forKey: legacyKey)
-            readState.outcome = .corrupt
-            return nil
-        }
-        switch validity(record, now: now) {
-        case .valid:
-            // Migration is completed by the next successful write. Until then the legacy slot stays
-            // readable and preserved.
-            readState.outcome = .recoveredPrevious
-            return record
-        case .expired:
-            defaults.removeObject(forKey: legacyKey)
-            readState.outcome = .expired
-            return nil
-        case .unsupported:
-            defaults.removeObject(forKey: legacyKey)
+    private func readLegacy(now: Date) -> NavigationRecovery? {
+        switch storedRecord(forKey: legacyKey) {
+        case .future:
             readState.outcome = .unsupported
+            return nil
+        case let .current(record):
+            switch validity(record, now: now) {
+            case .valid:
+                // Migration is completed by the next successful write. Until then the legacy slot
+                // stays readable and preserved.
+                readState.outcome = .recoveredPrevious
+                return record
+            case .expired:
+                defaults.removeObject(forKey: legacyKey)
+                readState.outcome = .expired
+                return nil
+            case .unsupported:
+                defaults.removeObject(forKey: legacyKey)
+                readState.outcome = .unsupported
+                return nil
+            case .corrupt:
+                defaults.removeObject(forKey: legacyKey)
+                readState.outcome = .corrupt
+                return nil
+            }
+        case .empty:
+            readState.outcome = .none
             return nil
         case .corrupt:
             defaults.removeObject(forKey: legacyKey)
@@ -511,16 +584,13 @@ struct NavigationSessionStore {
     }
 
     private func hasValidRecord(now: Date) -> Bool {
-        if let data = defaults.data(forKey: primaryKey), let record = decodeRecord(data) {
-            if case .valid = validity(record, now: now) { return true }
-        }
-        if let data = defaults.data(forKey: previousKey), let record = decodeRecord(data) {
-            if case .valid = validity(record, now: now) { return true }
-        }
+        if case let .current(record) = storedRecord(forKey: primaryKey),
+           case .valid = validity(record, now: now) { return true }
+        if case let .current(record) = storedRecord(forKey: previousKey),
+           case .valid = validity(record, now: now) { return true }
         if let data = defaults.data(forKey: legacyKey),
-           let record = try? JSONDecoder().decode(NavigationRecovery.self, from: data) {
-            if case .valid = validity(record, now: now) { return true }
-        }
+           let record = try? JSONDecoder().decode(NavigationRecovery.self, from: data),
+           case .valid = validity(record, now: now) { return true }
         return false
     }
 
@@ -528,6 +598,53 @@ struct NavigationSessionStore {
         let version: Int
         let digest: String
         let record: NavigationRecovery
+    }
+
+    /// Header-only probe. A future envelope may not decode into today's `Envelope` because its
+    /// record, required fields or digest algorithm can differ, so version is checked first.
+    private struct EnvelopeHeader: Decodable {
+        let version: Int?
+        let schemaVersion: Int?
+
+        var effectiveVersion: Int? {
+            [version, schemaVersion].compactMap { $0 }.max()
+        }
+    }
+
+    private enum StoredRecord {
+        case empty
+        case current(NavigationRecovery)
+        case future(version: Int)
+        case corrupt
+    }
+
+    private func storedRecord(forKey key: String) -> StoredRecord {
+        guard let data = defaults.data(forKey: key) else { return .empty }
+
+        if let header = try? JSONDecoder().decode(EnvelopeHeader.self, from: data),
+           let version = header.effectiveVersion,
+           version > NavigationRecovery.currentSchemaVersion {
+            return .future(version: version)
+        }
+
+        if let envelope = try? JSONDecoder().decode(Envelope.self, from: data) {
+            guard envelope.version >= 1,
+                  envelope.version <= NavigationRecovery.currentSchemaVersion,
+                  let recordData = try? encoder.encode(envelope.record),
+                  digest(recordData) == envelope.digest else { return .corrupt }
+            return .current(envelope.record)
+        }
+
+        // Raw V6.8 record without an envelope.
+        guard let record = try? JSONDecoder().decode(NavigationRecovery.self, from: data) else {
+            return .corrupt
+        }
+        return .current(record)
+    }
+
+    private func isFuture(_ state: StoredRecord) -> Bool {
+        if case .future = state { return true }
+        return false
     }
 
     private func encodeValidated(_ record: NavigationRecovery) -> Data? {
@@ -541,18 +658,6 @@ struct NavigationSessionStore {
               digest(decodedRecordData) == decoded.digest,
               decoded.record.isStructurallyValid else { return nil }
         return data
-    }
-
-    private func decodeRecord(_ data: Data) -> NavigationRecovery? {
-        if let envelope = try? JSONDecoder().decode(Envelope.self, from: data) {
-            guard envelope.version <= NavigationRecovery.currentSchemaVersion,
-                  envelope.version >= 1,
-                  let recordData = try? encoder.encode(envelope.record),
-                  digest(recordData) == envelope.digest else { return nil }
-            return envelope.record
-        }
-        // Raw V6.8 record without an envelope.
-        return try? JSONDecoder().decode(NavigationRecovery.self, from: data)
     }
 
     private var encoder: JSONEncoder {

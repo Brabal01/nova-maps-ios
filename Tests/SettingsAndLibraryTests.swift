@@ -41,6 +41,53 @@ final class SettingsAndLibraryTests: XCTestCase {
     }
 
     @MainActor
+    func testRetiredGoogleSearchPreferenceMigratesToAutomaticHybrid() throws {
+        let suite = "NovaMapsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("googlePlaces", forKey: "search.provider")
+
+        let settings = MapSettings(defaults: defaults)
+        XCTAssertEqual(settings.searchProvider, .automaticHybrid)
+        XCTAssertEqual(defaults.string(forKey: "search.provider"),
+                       PlaceProviderPreference.automaticHybrid.rawValue)
+        XCTAssertFalse(PlaceProviderPreference.allCases.contains { $0.rawValue == "googlePlaces" })
+
+        let reloaded = MapSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.searchProvider, .automaticHybrid)
+    }
+
+    @MainActor
+    func testSavedGooglePlaceIdentitySurvivesWithoutGoogleTransport() throws {
+        let suite = "NovaMapsTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let point = try XCTUnwrap(GeoPoint(latitude: 49.5938, longitude: 17.2509))
+        let library = LocalLibrary(defaults: defaults)
+        library.save(
+            reference: .openPlace(provider: .googlePlaces, id: "legacy-google-place", point: point),
+            name: "Legacy Google pin",
+            role: .favorite
+        )
+
+        let restored = LocalLibrary(defaults: defaults)
+        let pin = try XCTUnwrap(restored.pins.first)
+        XCTAssertEqual(pin.name, "Legacy Google pin")
+        XCTAssertEqual(pin.reference,
+                       .openPlace(provider: .googlePlaces, id: "legacy-google-place", point: point))
+
+        let selection = MapSelection(
+            point: point,
+            name: pin.name,
+            provider: .googlePlaces,
+            externalID: PlaceIdentifier(provider: .googlePlaces, rawValue: "legacy-google-place")
+        )
+        XCTAssertEqual(selection.reference,
+                       .openPlace(provider: .googlePlaces, id: "legacy-google-place", point: point))
+        XCTAssertFalse(PlaceEnrichmentPolicy.isEligible(selection))
+    }
+
+    @MainActor
     func testSavedRolesAndHistoryPersist() async throws {
         let suite = "NovaMapsTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

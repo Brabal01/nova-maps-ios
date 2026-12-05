@@ -173,4 +173,132 @@ final class NavigationEngineV5Tests: XCTestCase {
         XCTAssertEqual(snap2?.remainingStops, 1)
         XCTAssertEqual(snap2?.nextStopName, "Staroměstská")
     }
+
+    func testTransitTrackerKeepsMissedBoardingLegWhenLiveGPSIsAtBoardingStop() {
+        let now = Date()
+        let boarding = TransitStop(id: "A", name: "Boarding", point: GeoPoint(latitude: 50.079, longitude: 14.430)!,
+                                   scheduledArrival: nil, arrival: nil, scheduledDeparture: now.addingTimeInterval(-600),
+                                   departure: now.addingTimeInterval(-600), platform: "1")
+        let alight = TransitStop(id: "B", name: "Alight", point: GeoPoint(latitude: 50.083, longitude: 14.423)!,
+                                 scheduledArrival: now.addingTimeInterval(-300), arrival: now.addingTimeInterval(-300),
+                                 scheduledDeparture: nil, departure: nil, platform: nil)
+        let nextBoarding = TransitStop(id: "C", name: "Next boarding", point: GeoPoint(latitude: 50.088, longitude: 14.417)!,
+                                       scheduledArrival: nil, arrival: nil, scheduledDeparture: now.addingTimeInterval(300),
+                                       departure: now.addingTimeInterval(300), platform: "2")
+        let nextAlight = TransitStop(id: "D", name: "Next alight", point: GeoPoint(latitude: 50.090, longitude: 14.410)!,
+                                     scheduledArrival: now.addingTimeInterval(900), arrival: now.addingTimeInterval(900),
+                                     scheduledDeparture: nil, departure: nil, platform: nil)
+        let first = transitLeg(kind: .bus, start: now.addingTimeInterval(-600), end: now.addingTimeInterval(-300),
+                               boarding: boarding, alight: alight)
+        let second = transitLeg(kind: .bus, start: now.addingTimeInterval(300), end: now.addingTimeInterval(900),
+                                boarding: nextBoarding, alight: nextAlight)
+        var tracker = TransitNavigationTracker(legs: [first, second])
+
+        let snapshot = tracker.evaluate(at: now, location: boarding.point, accuracy: 5)
+
+        XCTAssertEqual(snapshot?.activeLegIndex, 0)
+        XCTAssertEqual(snapshot?.missedConnection, true)
+        XCTAssertEqual(snapshot?.isEstimatedPosition, false)
+        XCTAssertFalse(snapshot?.statusSummary.isEmpty ?? true)
+    }
+
+    func testTransitTrackerWithoutGPSUsesEstimatedScheduleProgression() {
+        let now = Date()
+        let boarding = TransitStop(id: "A", name: "Boarding", point: GeoPoint(latitude: 50.079, longitude: 14.430)!,
+                                   scheduledArrival: nil, arrival: nil, scheduledDeparture: now.addingTimeInterval(-600),
+                                   departure: now.addingTimeInterval(-600), platform: "1")
+        let alight = TransitStop(id: "B", name: "Alight", point: GeoPoint(latitude: 50.083, longitude: 14.423)!,
+                                 scheduledArrival: now.addingTimeInterval(-300), arrival: now.addingTimeInterval(-300),
+                                 scheduledDeparture: nil, departure: nil, platform: nil)
+        let nextBoarding = TransitStop(id: "C", name: "Next boarding", point: GeoPoint(latitude: 50.088, longitude: 14.417)!,
+                                       scheduledArrival: nil, arrival: nil, scheduledDeparture: now.addingTimeInterval(300),
+                                       departure: now.addingTimeInterval(300), platform: "2")
+        let nextAlight = TransitStop(id: "D", name: "Next alight", point: GeoPoint(latitude: 50.090, longitude: 14.410)!,
+                                     scheduledArrival: now.addingTimeInterval(900), arrival: now.addingTimeInterval(900),
+                                     scheduledDeparture: nil, departure: nil, platform: nil)
+        let first = transitLeg(kind: .bus, start: now.addingTimeInterval(-600), end: now.addingTimeInterval(-300),
+                               boarding: boarding, alight: alight)
+        let second = transitLeg(kind: .bus, start: now.addingTimeInterval(300), end: now.addingTimeInterval(900),
+                                boarding: nextBoarding, alight: nextAlight)
+        var tracker = TransitNavigationTracker(legs: [first, second])
+
+        let snapshot = tracker.evaluate(at: now, location: nil, accuracy: nil)
+
+        XCTAssertEqual(snapshot?.activeLegIndex, 1)
+        XCTAssertEqual(snapshot?.isEstimatedPosition, true)
+        XCTAssertEqual(snapshot?.missedConnection, false)
+    }
+
+    func testTransitTrackerFreshTickAtBoardingSurvivesScheduledEnd() {
+        let now = Date()
+        let boarding = TransitStop(id: "A", name: "Boarding", point: GeoPoint(latitude: 50.079, longitude: 14.430)!,
+                                   scheduledArrival: nil, arrival: nil, scheduledDeparture: now.addingTimeInterval(-600),
+                                   departure: now.addingTimeInterval(-600), platform: "1")
+        let alight = TransitStop(id: "B", name: "Alight", point: GeoPoint(latitude: 50.083, longitude: 14.423)!,
+                                 scheduledArrival: now.addingTimeInterval(-300), arrival: now.addingTimeInterval(-300),
+                                 scheduledDeparture: nil, departure: nil, platform: nil)
+        let nextBoarding = TransitStop(id: "C", name: "Next boarding", point: GeoPoint(latitude: 50.088, longitude: 14.417)!,
+                                       scheduledArrival: nil, arrival: nil, scheduledDeparture: now.addingTimeInterval(300),
+                                       departure: now.addingTimeInterval(300), platform: "2")
+        let nextAlight = TransitStop(id: "D", name: "Next alight", point: GeoPoint(latitude: 50.090, longitude: 14.410)!,
+                                     scheduledArrival: now.addingTimeInterval(900), arrival: now.addingTimeInterval(900),
+                                     scheduledDeparture: nil, departure: nil, platform: nil)
+        let first = transitLeg(kind: .bus, start: now.addingTimeInterval(-600), end: now.addingTimeInterval(-300),
+                               boarding: boarding, alight: alight)
+        let second = transitLeg(kind: .bus, start: now.addingTimeInterval(300), end: now.addingTimeInterval(900),
+                                boarding: nextBoarding, alight: nextAlight)
+        var tracker = TransitNavigationTracker(legs: [first, second])
+
+        let firstTick = tracker.evaluate(at: now, location: boarding.point, accuracy: 5, fixAge: 0)
+        XCTAssertEqual(firstTick?.activeLegIndex, 0)
+
+        // No new fix, but the last one is still fresh: the scheduled end must not advance the leg.
+        let freshTick = tracker.evaluate(at: now.addingTimeInterval(10), location: boarding.point,
+                                         accuracy: 5, fixAge: 10)
+        XCTAssertEqual(freshTick?.activeLegIndex, 0)
+        XCTAssertEqual(freshTick?.isEstimatedPosition, false)
+        XCTAssertEqual(freshTick?.missedConnection, true)
+
+        // Once freshness expires, clock progression may show an estimate, never a confirmed boarding.
+        let staleTick = tracker.evaluate(at: now.addingTimeInterval(30), location: boarding.point,
+                                        accuracy: 5, fixAge: 30)
+        XCTAssertEqual(staleTick?.activeLegIndex, 1)
+        XCTAssertEqual(staleTick?.isEstimatedPosition, true)
+        XCTAssertEqual(staleTick?.missedConnection, false)
+    }
+
+    func testTransitTrackerSharedBoardingStopDoesNotAdvanceByGPS() {
+        let now = Date()
+        let shared = TransitStop(id: "A", name: "Shared", point: GeoPoint(latitude: 50.079, longitude: 14.430)!,
+                                 scheduledArrival: nil, arrival: nil, scheduledDeparture: now.addingTimeInterval(-60),
+                                 departure: now.addingTimeInterval(-60), platform: "1")
+        let alight = TransitStop(id: "B", name: "Alight", point: GeoPoint(latitude: 50.083, longitude: 14.423)!,
+                                 scheduledArrival: now.addingTimeInterval(240), arrival: now.addingTimeInterval(240),
+                                 scheduledDeparture: nil, departure: nil, platform: nil)
+        let nextAlight = TransitStop(id: "C", name: "Next alight", point: GeoPoint(latitude: 50.090, longitude: 14.410)!,
+                                     scheduledArrival: now.addingTimeInterval(600), arrival: now.addingTimeInterval(600),
+                                     scheduledDeparture: nil, departure: nil, platform: nil)
+        let first = transitLeg(kind: .bus, start: now.addingTimeInterval(-120), end: now.addingTimeInterval(240),
+                               boarding: shared, alight: alight)
+        let second = transitLeg(kind: .bus, start: now.addingTimeInterval(-30), end: now.addingTimeInterval(600),
+                                boarding: shared, alight: nextAlight)
+        var tracker = TransitNavigationTracker(legs: [first, second])
+
+        let snapshot = tracker.evaluate(at: now, location: shared.point, accuracy: 5, fixAge: 0)
+
+        XCTAssertEqual(snapshot?.activeLegIndex, 0)
+        XCTAssertEqual(snapshot?.missedConnection, true)
+    }
+
+    private func transitLeg(kind: TransitVehicleKind, start: Date, end: Date,
+                            boarding: TransitStop, alight: TransitStop) -> TransitLegDetails {
+        TransitLegDetails(
+            kind: kind, lineName: "Line", shortName: "L", headsign: nil,
+            agencyName: "Test", colorHex: nil, textColorHex: nil,
+            boardingStop: boarding, alightStop: alight, intermediateStops: [],
+            scheduledStart: start, start: start, scheduledEnd: end, end: end,
+            distance: 1_000, duration: end.timeIntervalSince(start), isRealTime: false,
+            geometry: [boarding.point, alight.point]
+        )
+    }
 }

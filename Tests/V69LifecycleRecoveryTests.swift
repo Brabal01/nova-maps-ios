@@ -66,6 +66,136 @@ final class V69LifecycleRecoveryTests: XCTestCase {
         XCTAssertEqual(store.lastReadOutcome, .recoveredPrevious)
     }
 
+    func testFutureNavigationRecoveryEnvelopeIsPreservedOnRead() throws {
+        let (store, suite) = try makeStore()
+        defer { store.defaults.removePersistentDomain(forName: suite) }
+
+        let waypoint = NavigationRecoveryWaypoint(
+            waypoint: .coordinate(point(49.01, 17.01), title: "Future trip")
+        )
+        let record = NavigationRecovery(
+            waypoints: [waypoint],
+            arrivedWaypoint: nil,
+            originalDestination: nil,
+            completedWaypoints: nil,
+            skippedWaypoints: nil,
+            mode: .driving,
+            preferences: .init(),
+            updatedAt: now,
+            lifecycle: .navigating,
+            tripStartedAt: now,
+            observedDistance: 100
+        )
+        let recordObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(record))
+        let futureEnvelope = try JSONSerialization.data(withJSONObject: [
+            "version": NavigationRecovery.currentSchemaVersion + 1,
+            "digest": "future-digest",
+            "record": recordObject
+        ], options: [.sortedKeys])
+        let key = "navigation.recovery.v2"
+        store.defaults.set(futureEnvelope, forKey: key)
+
+        // A downgraded build cannot decode the newer record, but it must not delete it either.
+        XCTAssertNil(store.read(now: now))
+        XCTAssertEqual(store.lastReadOutcome, .unsupported)
+        XCTAssertEqual(store.defaults.data(forKey: key), futureEnvelope)
+    }
+
+    func testFutureNavigationRecoveryWithUnreadablePayloadIsPreservedOnRead() throws {
+        let (store, suite) = try makeStore()
+        defer { store.defaults.removePersistentDomain(forName: suite) }
+
+        let futureRecord: [String: Any] = ["futureRequiredField": ["nested": true]]
+        let futureEnvelope = try makeFutureEnvelope(record: futureRecord)
+        let previous = Data("future-backup-untouched".utf8)
+        store.defaults.set(futureEnvelope, forKey: "navigation.recovery.v2")
+        store.defaults.set(previous, forKey: "navigation.recovery.v2.previous")
+
+        XCTAssertNil(store.read(now: now))
+        XCTAssertEqual(store.lastReadOutcome, .unsupported)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2"), futureEnvelope)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2.previous"), previous)
+    }
+
+    func testFuturePrimaryIsNotOverwrittenByWriteOrCleanup() throws {
+        let (store, suite) = try makeStore()
+        defer { store.defaults.removePersistentDomain(forName: suite) }
+
+        let futureEnvelope = try makeFutureEnvelope(record: ["futureRequiredField": "keep-me"])
+        let previous = Data("previous-slot-untouched".utf8)
+        store.defaults.set(futureEnvelope, forKey: "navigation.recovery.v2")
+        store.defaults.set(previous, forKey: "navigation.recovery.v2.previous")
+
+        let result = store.store(
+            [.coordinate(point(49.02, 17.02), title: "Current trip")],
+            mode: .driving, preferences: .init(), stoppedAtWaypoint: false, now: now
+        )
+        XCTAssertEqual(result, .futureSchemaProtected)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2"), futureEnvelope)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2.previous"), previous)
+
+        store.clear()
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2"), futureEnvelope)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2.previous"), previous)
+    }
+
+    func testFutureBackupIsPreservedWhileCurrentPrimaryLoadsAndRefreshes() throws {
+        let (store, suite) = try makeStore()
+        defer { store.defaults.removePersistentDomain(forName: suite) }
+
+        let primaryKey = "navigation.recovery.v2"
+        let previousKey = "navigation.recovery.v2.previous"
+        store.store([.coordinate(point(49.01, 17.01), title: "First")], mode: .driving,
+                    preferences: .init(), stoppedAtWaypoint: false, now: now)
+        let firstPrimary = try XCTUnwrap(store.defaults.data(forKey: primaryKey))
+        let futureEnvelope = try makeFutureEnvelope(record: ["futureRequiredField": "keep-me"])
+        store.defaults.set(futureEnvelope, forKey: previousKey)
+
+        let loaded = try XCTUnwrap(store.read(now: now))
+        XCTAssertEqual(loaded.waypoints.first?.publicTitle, "First")
+        XCTAssertEqual(store.lastReadOutcome, .loaded)
+        XCTAssertEqual(store.defaults.data(forKey: previousKey), futureEnvelope)
+
+        let result = store.store(
+            [.coordinate(point(49.02, 17.02), title: "Second")],
+            mode: .driving, preferences: .init(), stoppedAtWaypoint: false,
+            now: now.addingTimeInterval(1)
+        )
+        XCTAssertEqual(result, .saved(isReviewOnly: false))
+        XCTAssertNotEqual(store.defaults.data(forKey: primaryKey), firstPrimary)
+        XCTAssertEqual(store.defaults.data(forKey: previousKey), futureEnvelope)
+        XCTAssertEqual(store.read(now: now.addingTimeInterval(1))?.waypoints.first?.publicTitle, "Second")
+
+        store.clear()
+        XCTAssertNil(store.defaults.data(forKey: primaryKey))
+        XCTAssertEqual(store.defaults.data(forKey: previousKey), futureEnvelope)
+        XCTAssertNil(store.read(now: now.addingTimeInterval(2)))
+        XCTAssertEqual(store.lastReadOutcome, .unsupported)
+    }
+
+    func testUnusablePrimaryPreservesFutureBackup() throws {
+        let (store, suite) = try makeStore()
+        defer { store.defaults.removePersistentDomain(forName: suite) }
+
+        let corruptPrimary = Data("corrupt-primary".utf8)
+        let futureEnvelope = try makeFutureEnvelope(record: ["futureRequiredField": "keep-me"])
+        store.defaults.set(corruptPrimary, forKey: "navigation.recovery.v2")
+        store.defaults.set(futureEnvelope, forKey: "navigation.recovery.v2.previous")
+
+        XCTAssertNil(store.read(now: now))
+        XCTAssertEqual(store.lastReadOutcome, .unsupported)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2"), corruptPrimary)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2.previous"), futureEnvelope)
+
+        let result = store.store(
+            [.coordinate(point(49.02, 17.02), title: "Current trip")],
+            mode: .driving, preferences: .init(), stoppedAtWaypoint: false, now: now
+        )
+        XCTAssertEqual(result, .futureSchemaProtected)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2"), corruptPrimary)
+        XCTAssertEqual(store.defaults.data(forKey: "navigation.recovery.v2.previous"), futureEnvelope)
+    }
+
     func testUnresolvedNewerRevisionNeverOverwritesValidRecord() throws {
         let (store, suite) = try makeStore()
         defer { store.defaults.removePersistentDomain(forName: suite) }
@@ -193,6 +323,14 @@ final class V69LifecycleRecoveryTests: XCTestCase {
         let suite = "v69-recovery.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         return (NavigationSessionStore(defaults: defaults), suite)
+    }
+
+    private func makeFutureEnvelope(record: Any = ["futureRequiredField": "keep-me"]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "version": NavigationRecovery.currentSchemaVersion + 1,
+            "digest": "future-digest",
+            "record": record
+        ], options: [.sortedKeys])
     }
 
     private func point(_ latitude: Double, _ longitude: Double) -> GeoPoint {

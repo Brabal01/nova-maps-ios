@@ -298,6 +298,48 @@ final class NavigationEngineTests: XCTestCase {
     }
 
     @MainActor
+    func testCancelPendingEditKeepsAcceptedRouteAndIgnoresLateResponse() async throws {
+        let start = point(49, 17)
+        let stop = point(49, 17.004)
+        let end = point(49, 17.008)
+        let inserted = point(49, 17.002)
+        let itinerary = plan([[start, stop], [stop, end]])
+        let provider = SessionRoutingDouble()
+        let (session, suite) = makeSession(provider: provider)
+        defer {
+            provider.release()
+            session.end()
+            session.store.defaults.removePersistentDomain(forName: suite)
+        }
+        session.begin(itinerary)
+        session.receive(liveFix(start))
+        XCTAssertEqual(session.state, .navigating)
+        let acceptedRouteID = session.routeID
+        let acceptedTargets = session.remainingTargets.map(\.point)
+
+        provider.waitForResponse = true
+        session.addStop(.coordinate(inserted), before: 0)
+        try await waitUntil { provider.hasResponse }
+        XCTAssertTrue(session.routeEditPending)
+        XCTAssertEqual(session.state, .navigating)
+        XCTAssertEqual(session.remainingTargets.map(\.point), acceptedTargets)
+
+        session.cancelPendingRouteRequest()
+        XCTAssertFalse(session.routeEditPending)
+        XCTAssertEqual(session.state, .navigating)
+        XCTAssertEqual(session.routeID, acceptedRouteID)
+        XCTAssertEqual(session.remainingTargets.map(\.point), acceptedTargets)
+
+        provider.waitForResponse = false
+        provider.release()
+        try await waitUntil { provider.didReturn }
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(session.routeID, acceptedRouteID)
+        XCTAssertEqual(session.remainingTargets.map(\.point), acceptedTargets)
+        XCTAssertFalse(session.routeEditPending)
+    }
+
+    @MainActor
     func testCancelledReplacementCannotReopenAnEndedSession() async throws {
         let provider = SessionRoutingDouble()
         provider.waitForResponse = true

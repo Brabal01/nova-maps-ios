@@ -104,17 +104,6 @@ final class PlaceSelectionCoordinator {
             return
         }
 
-        // 2b. Google suggestion also carries exact coordinates.
-        if case let .google(record) = suggestion.token {
-            guard let result = GooglePlacesPlaceSearchProvider.makePlaceResult(from: record) else {
-                resolutionError = String(localized: "Place details are unavailable")
-                return
-            }
-            bindBatch([result], selectedID: result.id)
-            onResolved(result)
-            return
-        }
-
         // 3. Apple completion → resolve coordinates asynchronously with stale-token cancellation
         let token = requestToken
         isResolving = true

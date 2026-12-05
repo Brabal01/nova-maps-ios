@@ -15,10 +15,10 @@ struct ExplorerView: View {
     @State private var routes = RouteFlow()
     @State private var navigation = NavigationSession()
     @State private var presentation = ExplorerPresentation()
+    @State private var sheets = SheetCoordinator()
     @State private var selectionCoordinator = PlaceSelectionCoordinator()
     @State private var cameraCoordinator = MapCameraCoordinator()
     @State private var radar = RadarLayerStore()
-    @State private var radarSelection: RadarEnforcementMarker?
     @State private var showRadarSettings = false
     @State private var transit = TransitLayerStore()
     @State private var transitService = TransitousService()
@@ -239,7 +239,7 @@ struct ExplorerView: View {
                               }
                           },
                           onRoutePlaceTap: focusRoutePlace,
-                          onRadarMarker: { radarSelection = $0 },
+                          onRadarMarker: { sheets.presentRadar($0) },
                           onTransitStop: { transitSelection = $0 },
                           onManualMapMove: mapWillMoveManually, onViewportSettled: mapViewportSettled,
                           topOverlayInset: effectiveTopInset,
@@ -442,36 +442,43 @@ struct ExplorerView: View {
                 map.reframeSelection()
             }
         }
-        .sheet(item: $presentation.sheet, onDismiss: finishSheet) { sheet in
-            switch sheet {
-            case .settings:
-                SettingsView(settings: settings, library: library, routes: routes.session.library,
-                             navigation: navigation.settings, road: navigation.road,
-                             radar: radar,
-                             session: navigation, log: navigation.log,
-                             search: search, onSimulation: prepareSimulation)
-            case .layers:
-                LayersView(settings: settings, navigation: navigation.settings)
-            case .savedPlaces:
-                SavedPlacesSheet(
-                    library: library,
-                    onSelect: { pin in
-                        presentation.sheet = nil
-                        openSavedPin(pin)
-                    },
-                    onNavigate: { pin in
-                        presentation.sheet = nil
-                        navigateToSavedPin(pin)
-                    }
-                )
+        .sheet(item: Binding(
+            get: { sheets.modal },
+            set: { newValue in
+                if newValue == nil { sheets.dismiss() }
             }
-        }
-        .sheet(item: $radarSelection) { marker in
-            NavigationStack {
-                RadarCameraDetailView(marker: marker)
+        ), onDismiss: finishSheet) { modal in
+            switch modal {
+            case let .sheet(sheet):
+                switch sheet {
+                case .settings:
+                    SettingsView(settings: settings, library: library, routes: routes.session.library,
+                                 navigation: navigation.settings, road: navigation.road,
+                                 radar: radar,
+                                 session: navigation, log: navigation.log,
+                                 search: search, onSimulation: prepareSimulation)
+                case .layers:
+                    LayersView(settings: settings, navigation: navigation.settings)
+                case .savedPlaces:
+                    SavedPlacesSheet(
+                        library: library,
+                        onSelect: { pin in
+                            sheets.dismiss()
+                            openSavedPin(pin)
+                        },
+                        onNavigate: { pin in
+                            sheets.dismiss()
+                            navigateToSavedPin(pin)
+                        }
+                    )
+                }
+            case let .radar(marker):
+                NavigationStack {
+                    RadarCameraDetailView(marker: marker)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(NovaPalette.cardSolid)
             }
-            .presentationDetents([.medium, .large])
-            .presentationBackground(NovaPalette.cardSolid)
         }
         .sheet(isPresented: $showRadarSettings) {
             NavigationStack {
@@ -704,7 +711,7 @@ struct ExplorerView: View {
             feedback()
             searchFocused = false
             showLayersOverlay = false
-            presentation.sheet = .settings
+            sheets.present(.settings)
         } label: {
             Image(systemName: "gearshape.fill")
                 .font(.body.weight(.semibold))
@@ -730,7 +737,7 @@ struct ExplorerView: View {
             quickAction("Saved places", icon: "bookmark.fill",
                         id: "openSavedPlaces") {
                 feedback()
-                presentation.sheet = .savedPlaces
+                sheets.present(.savedPlaces)
             }
             quickAction("Free Drive", icon: "steeringwheel",
                         id: "openFreeDrive") {
@@ -849,8 +856,7 @@ struct ExplorerView: View {
                                 if let next = selectionCoordinator.stepResult(delta: delta) {
                                     let needsCameraMove = !SearchSpatialAnalyzer.contains(next.point, in: map.region, marginFactor: 0.72)
                                     pick(MapSelection(point: next.point, item: next.item, searchResultID: next.id,
-                                                      provider: next.provider, externalID: next.externalID,
-                                                      googleRecord: next.googleRecord),
+                                                      provider: next.provider, externalID: next.externalID),
                                          focus: needsCameraMove)
                                 }
                             },
@@ -873,10 +879,9 @@ struct ExplorerView: View {
                            onSavedPin: openSavedPin,
                            onRecentPlace: openRecentPlace,
                            onHistory: { submit($0, entryPoint: .searchHistory) },
-                           onShowResults: showSearchResultsOnMap,
+                           onShowResults: { showSearchResultsOnMap(compact: true) },
                            onSearchWider: { searchWiderArea() },
-                           onRetry: { repeatSearch(area: false) },
-                           googleSelected: settings.searchProvider == .googlePlaces)
+                           onRetry: { repeatSearch(area: false) })
         }
     }
 
@@ -1030,7 +1035,7 @@ struct ExplorerView: View {
     private func prepareSimulation(_ mode: RouteMode) {
         #if DEBUG
         pendingSimulation = mode
-        presentation.sheet = nil
+        sheets.dismiss()
         #endif
     }
 
@@ -1311,13 +1316,13 @@ struct ExplorerView: View {
         }
     }
 
-    private func showSearchResultsOnMap() {
+    private func showSearchResultsOnMap(compact: Bool = false) {
         guard !search.places.isEmpty else { return }
         searchFocused = false
         map.tracking = .off
-        // Map-first: multiple results get a compact summary, not a half-screen list. Expanding the
-        // list remains a deliberate user action.
-        resize(.compact)
+        // Automatic multi-result batches stay readable at the medium detent. Only the explicit
+        // "Show on map" action may collapse the list back to the compact map-first summary.
+        resize(compact ? .compact : .middle)
         if let decision = search.lastCameraDecision {
             searchCameraDecision = decision.strategy == .keepCurrent ? nil : decision
         } else {
@@ -1408,8 +1413,7 @@ struct ExplorerView: View {
                                   provider: place.provider, externalID: place.externalID)
         selectionCoordinator.bindBatch(search.places, selectedID: place.id)
         pick(MapSelection(point: place.point, item: place.item, searchResultID: place.id,
-                          provider: place.provider, externalID: place.externalID,
-                          googleRecord: place.googleRecord))
+                          provider: place.provider, externalID: place.externalID))
     }
 
     private func openRecentPlace(_ entry: RecentPlaceEntry) {

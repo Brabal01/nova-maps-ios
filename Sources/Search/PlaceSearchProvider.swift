@@ -9,7 +9,8 @@ enum PlaceProviderKind: String, Codable, CaseIterable, Sendable, Hashable {
     case openStreetMap
     case wikimedia
     case wikidata
-    /// Reserved modular provider identity for V6.3.1 EEA Places UI Kit integration (zero network calls in V6.3).
+    /// Legacy saved-data identity only. The unofficial Google web transport is retired by SEC-001;
+    /// existing pins, recents and identifiers must still decode without activating a request.
     case googlePlaces
 
     var displayName: String {
@@ -57,8 +58,7 @@ struct PhotonPlaceRecord: Hashable, Sendable {
 enum PlaceSuggestionToken {
     case apple(MKLocalSearchCompletion)
     case photon(PhotonPlaceRecord)
-    /// Experimental Google Places result. Carries coordinates so selection is instant and never
-    /// depends on a second network round trip.
+    /// Debug-only parser fixture token. No Release search provider creates it after SEC-001.
     case google(GooglePlaceRecord)
 }
 
@@ -181,7 +181,7 @@ struct PlaceResult: Identifiable {
     let customSubtitle: String?
     let customCategory: PlaceCategory?
     let osmTags: [String: String]?
-    /// Google-only typed metadata. Kept outside `MKMapItem` and never merged with other providers.
+    /// Debug-only Google parser metadata. It is never populated by a Release search path.
     let googleRecord: GooglePlaceRecord?
 
     init(
@@ -369,6 +369,14 @@ struct PlaceResult: Identifiable {
         let lNum = lhs.item.placemark.subThoroughfare?.trimmingCharacters(in: .whitespacesAndNewlines)
         let rNum = rhs.item.placemark.subThoroughfare?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let lNum, let rNum, !lNum.isEmpty, !rNum.isEmpty, lNum.caseInsensitiveCompare(rNum) != .orderedSame {
+            return false
+        }
+
+        // SEARCH-002: two same-name branches can share a building footprint while their displayed
+        // address differs. Keep both when both providers supplied a non-empty, different address.
+        let lAddress = normalize(lhs.shortAddress ?? "")
+        let rAddress = normalize(rhs.shortAddress ?? "")
+        if !lAddress.isEmpty, !rAddress.isEmpty, lAddress != rAddress {
             return false
         }
         return true
@@ -627,9 +635,10 @@ final class ApplePlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProv
                 search = MKLocalSearch(request: request)
             case let .photon(record):
                 return [PhotonPlaceSearchProvider.makePlaceResult(from: record)]
-            case let .google(record):
-                // A Google suggestion carries coordinates and never needs a second lookup.
-                return GooglePlacesPlaceSearchProvider.makePlaceResult(from: record).map { [$0] } ?? []
+            case .google:
+                // SEC-001: the unofficial Google transport is retired. No Release search path
+                // creates this token; a legacy in-memory token must not trigger a lookup.
+                return []
             }
         }
 

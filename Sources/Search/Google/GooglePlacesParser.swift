@@ -1,5 +1,6 @@
 import Foundation
 
+#if DEBUG
 /// Shape-based parser for Google Maps map-search responses.
 ///
 /// Google does not publish this response format and its field positions change. Rather than pinning
@@ -331,3 +332,4 @@ enum GooglePlacesParser {
         return type == "c" || type == "B"
     }
 }
+#endif

@@ -79,14 +79,12 @@ enum PlaceProviderPreference: String, CaseIterable, Codable, Sendable {
     case automaticHybrid
     case appleMaps
     case photonOSM
-    case googlePlaces
 
     var title: LocalizedStringKey {
         switch self {
         case .automaticHybrid: "Automatic hybrid"
         case .appleMaps: "Apple Maps"
         case .photonOSM: "Photon / OpenStreetMap"
-        case .googlePlaces: "Google Places (experimental)"
         }
     }
 
@@ -95,7 +93,6 @@ enum PlaceProviderPreference: String, CaseIterable, Codable, Sendable {
         case .automaticHybrid: "Combines Apple Maps and Photon / OpenStreetMap results with global ranking and safe deduplication."
         case .appleMaps: "Apple Maps search and details only."
         case .photonOSM: "OpenStreetMap search via Photon with automatic Apple Maps fallback."
-        case .googlePlaces: "Experimental Google Maps place search. No account, key or billing. Falls back to Apple + Photon when Google is unavailable or restricts access."
         }
     }
 }
@@ -220,7 +217,15 @@ final class MapSettings {
         appearance = defaults.string(forKey: "map.appearance").flatMap(Appearance.init(rawValue:)) ?? .system
         units = defaults.string(forKey: "map.units").flatMap(DistanceUnits.init(rawValue:)) ?? .system
         haptics = defaults.object(forKey: "map.haptics") as? Bool ?? true
-        searchProvider = defaults.string(forKey: "search.provider").flatMap(PlaceProviderPreference.init(rawValue:)) ?? .automaticHybrid
+        // SEC-001: retire the unofficial Google web transport. A stored experimental preference
+        // migrates to the supported keyless hybrid provider and the retired raw value is replaced.
+        let storedSearchProvider = defaults.string(forKey: "search.provider")
+        if storedSearchProvider == "googlePlaces" {
+            searchProvider = .automaticHybrid
+            defaults.set(PlaceProviderPreference.automaticHybrid.rawValue, forKey: "search.provider")
+        } else {
+            searchProvider = storedSearchProvider.flatMap(PlaceProviderPreference.init(rawValue:)) ?? .automaticHybrid
+        }
         poiProvider = defaults.string(forKey: "search.poiMode").flatMap(POIProviderMode.init(rawValue:)) ?? .automaticHybrid
         externalPlaceEnrichmentEnabled = defaults.object(forKey: "search.externalEnrichment.enabled") as? Bool ?? false
         basemapProvider = defaults.string(forKey: "map.basemapProvider").flatMap(BasemapProviderMode.init(rawValue:)) ?? .appleMapKit

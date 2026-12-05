@@ -754,14 +754,6 @@ private struct DataProvidersSettingsView: View {
                 Text(settings.searchProvider.subtitle)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                LabeledContent("Google Places") {
-                    Text("Experimental")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(NovaPalette.warning)
-                }
-                Text("Google Places is an experimental, independently selectable provider. It uses the public Google Maps place search with no account, API key or billing, never bypasses consent or access controls, and falls back to Apple + Photon whenever Google is unavailable. Place details, opening hours, contact information and photographs are shown only when Google returned them in that public response; review text is not available there and is never simulated.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
 
             Section("Points of Interest") {

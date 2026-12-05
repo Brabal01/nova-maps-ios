@@ -1,0 +1,262 @@
+# Nova Maps — OpenCode implementation progress
+
+Branch: `feature/v7-radar-engine-public-transport`
+Reference audit SHA: `2c4986238c68cc448ab7bd1f202dbeac0933c028`
+Working tree only; no commit, push, CI or IPA in this phase.
+
+Verification environment: GitHub Actions. Use `Full Verification` for XCTest, simulator UI and
+SideStore smoke on the published implementation SHA. Run local static checks while preparing
+the batch. The local macOS commands recorded below describe earlier handoffs. Use the
+[GitHub Actions checklist](LOCAL_RELEASE_CHECKLIST.md) for the next verification run.
+
+## 30-ID registry snapshot
+
+| ID | State | Evidence / remaining acceptance |
+|---|---|---|
+| SEC-001 | `PŘIPRAVENO K OVĚŘENÍ` | Google transport retired; Release compile and UI run pending |
+| TRANSIT-001 | `PŘIPRAVENO K OVĚŘENÍ` | Fresh-fix boarding protection + tests; XCTest pending |
+| TRANSIT-002 | `OPEN` | Needs live/snapshot contract and simulator review |
+| TRANSIT-003 | `OPEN` | Request budget ownership remains to verify |
+| SEARCH-001 | `PŘIPRAVENO K OVĚŘENÍ` | Medium multi-result panel + journey tests; UI pending |
+| SEARCH-002 | `PŘIPRAVENO K OVĚŘENÍ` | Address-aware result and suggestion dedup + stub tests |
+| UI-001 | `PARTIAL` | SheetCoordinator slice; full root/panel ownership pending |
+| UI-002 | `OPEN` | Map input hierarchy pending visual QA |
+| UI-003 | `OPEN` | Layers accessibility/hit-target audit pending |
+| UI-004 | `OPEN` | Guidance hierarchy pending simulator |
+| MAP-001 | `OPEN` | Camera authority unification pending |
+| MAP-002 | `OPEN` | Solid/translucent route rendering evidence pending |
+| ARCH-001 | `OPEN` | Broad view/session ownership pending |
+| NAV-001 | `PARTIAL` | Cancel/late accepted-route test; failure/Stay characterization ongoing |
+| NAV-002 | `OPEN` | Roundabout evidence-dependent behavior |
+| NAV-003 | `OPEN` | Global road metadata availability |
+| NAV-004 | `OPEN` | Tunnel/opposite-direction/walking profile verification |
+| NAV-005 | `OPEN` | Cycling qualification |
+| TRAFFIC-001 | `OPEN` | Structured traffic coverage/freshness |
+| RADAR-001 | `OPEN` | Direction/audio/category independence device matrix |
+| DATA-001 | `PARTIAL` | Export scope + recovery protection; draft/backup gaps remain |
+| DATA-002 | `OPEN` | Off-main import validation |
+| PERF-001 | `OPEN` | Redraw/profiling |
+| PROVIDER-001 | `PARTIAL` | Provider data map; operator qualification open |
+| SEC-002 | `PARTIAL` | Request-field/privacy map; disclosure review open |
+| TEST-001 | `PARTIAL` | Targeted unit tests added; CI/device evidence open |
+| BUILD-001 | `OPEN` | SHA/build/result manifest consolidation |
+| DIST-001 | `OPEN` | Physical iPhone/SideStore acceptance |
+| DOC-001 | `OPEN` | Historical/current evidence separation |
+| LOC-001 | `OVĚŘENO` staticky | 1,330/1,330 keys, no duplicates/differences |
+
+## A1 — DATA-001 / TEST-001
+
+- Added `testRouteLibraryMigratesLegacySavedAndRecentAndKeepsLegacyBlobs` in
+  `Tests/PersistenceSafetyAndImportTests.swift`.
+- Confirmed the limited export scope: `LocalLibrary.exportArchiveData()` contains pins and
+  collections only. Search history, recent places, route library, drafts, navigation recovery,
+  settings, transit favourites and parked car stay in separate keys.
+- Confirmed `LocalLibrary` and `RouteLibrary` current-format future/corruption protection.
+- Recorded the initial future-schema navigation recovery blocker and the separate draft-corruption
+  risk.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest unavailable on Windows).
+
+## A1.1 — future navigation recovery protection
+
+Changed:
+
+- `Sources/Navigation/NavigationRecovery.swift`
+- `Sources/Navigation/NavigationEventLog.swift`
+- `Sources/Navigation/NavigationSession.swift`
+- `Tests/V69LifecycleRecoveryTests.swift`
+
+Implemented a header-first `EnvelopeHeader` probe, `StoredRecord` classification and
+`.futureSchemaProtected` write result. A future primary is never decoded as today's record and
+`read()` returns `.unsupported` without changing primary, previous or legacy bytes. A future backup
+is preserved while a valid current primary still loads. Normal autosave may refresh a valid primary
+but never rotates over a future backup. `clear()` removes current-format records while preserving a
+future slot; explicit `dismissRecovery()` remains the visible-user discard path.
+
+Added tests:
+
+- `testFutureNavigationRecoveryEnvelopeIsPreservedOnRead`
+- `testFutureNavigationRecoveryWithUnreadablePayloadIsPreservedOnRead`
+- `testFuturePrimaryIsNotOverwrittenByWriteOrCleanup`
+- `testFutureBackupIsPreservedWhileCurrentPrimaryLoadsAndRefreshes`
+- `testUnusablePrimaryPreservesFutureBackup`
+
+Required macOS command:
+
+```sh
+xcodegen generate
+xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
+  -destination "platform=iOS Simulator,name=iPhone 14" \
+  -derivedDataPath build/simulator \
+  -resultBundlePath "build/NovaMaps-A1.1-$(date +%Y%m%d-%H%M%S).xcresult" \
+  -only-testing:NovaMapsTests/V69LifecycleRecoveryTests \
+  -only-testing:NovaMapsTests/PersistenceSafetyAndImportTests \
+  test
+```
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN; Windows host has no Xcode).
+
+## A2 — SEC-001 Google transport retirement
+
+Changed:
+
+- `Sources/Settings/MapSettings.swift` — removed the experimental search-provider case; a stored
+  `googlePlaces` value migrates to `automaticHybrid` and is replaced in UserDefaults.
+- `Sources/Search/OpenDataPlaceProvider.swift` — removed the Google provider dependency and both
+  Google suggestion/result branches; hybrid search now uses Apple + Photon only.
+- `Sources/Search/PlaceSelectionCoordinator.swift` — removed the Google instant-selection branch.
+- `Sources/Search/PlaceSearchProvider.swift` — retired Google suggestion resolution returns no
+  results; Google remains a legacy saved-data identity only.
+- `Sources/Design/SettingsView.swift` — removed the Google provider option and explanatory block.
+- `Sources/Design/SearchContents.swift` — removed the Google provider status surface.
+- `Sources/Design/NavigationDiagnosticsView.swift` — removed Google transport counters.
+- `Sources/Design/PlaceDetailView.swift` — removed Google details, opening hours, attributes, photo
+  loading and the external Google Maps link.
+- `Sources/Design/ExplorerView.swift`, `Sources/Map/MapEngine.swift` — removed Google typed metadata
+  from map selections.
+- `Sources/Search/Google/GooglePlacesProvider.swift` — marked as a Debug parser fixture; no Release
+  provider constructs it.
+- `Tests/SettingsAndLibraryTests.swift` — migration and saved-identity tests.
+- `Tests/V64GooglePlacesTests.swift` — retired suggestion-token reachability test.
+
+Preserved: saved pins, collections, routes, recent places and stored Google provenance decode
+unchanged. Their detail opening does not construct the retired transport; enrichment remains
+OSM-only.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+
+Google transport files are now `#if DEBUG`; the Release target retains only the legacy
+`PlaceProviderKind.googlePlaces` identity needed to decode saved pins, recents and identifiers.
+
+## A3 — provider data and transport classification
+
+- Added `docs/audit/PROVIDER_DATA_MAP.md` with the current endpoint, request-field and response map.
+- `PhotonPlaceSearchProvider.fetchRecords` now distinguishes HTTP 429 (`.throttled`), transport
+  offline (`.offline`), timeout (`.unavailable`) and other non-2xx responses (`.unavailable`).
+- Added `testPhotonRateLimitAndOfflineAreTypedForFallback` with an injected `URLProtocol` stub; no
+  live endpoint is contacted.
+- Existing Valhalla, OSRM, Transitous, Overpass and Apple mappings were traced; no new provider or
+  operator consent was introduced.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+
+## A4 — accepted route and explicit Stay
+
+- Added `testCancelPendingEditKeepsAcceptedRouteAndIgnoresLateResponse` in
+  `Tests/NavigationEngineTests.swift`: a pending itinerary edit is cancelled, the accepted route and
+  targets stay stable, and a late provider response cannot replace them.
+- Existing `testEditingKeepsStopOrderAndFailedSkipKeepsCurrentRoute` covers failure preservation and
+  `testExplicitStayOverridesAutomaticContinuation` covers explicit Stay against physical movement.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+
+## B — presentation root, first slice
+
+- Added `Sources/Design/SheetCoordinator.swift` as the single owner of the explorer's modal
+  destination (settings, layers, saved places) and, after the C slice, radar camera details.
+- `ExplorerView` now binds its modal sheet to `SheetCoordinator`; settings and saved-place actions
+  call `present(...)`, radar markers call `presentRadar(...)`, dismissals call `dismiss()`.
+  `ExplorerPresentation` remains the panel/context owner and its legacy `sheet` property is
+  retained for existing presentation tests.
+- Added `testSheetCoordinatorOwnsOneModalDestinationAndDismissal`, including a stale-generation
+  check for a late result.
+
+Not yet migrated: the duplicate floating layers overlay and the full root composition with
+`PresentationState`/`RootView`. Those require a simulator navigation pass before replacing the
+existing panel composition.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (UI navigation NOT RUN).
+
+## C — presentation inventory and first migration
+
+Current `ExplorerView` presentations:
+
+- Common owner: `SheetCoordinator` now owns settings, layers, saved places and radar camera
+  details. `ExplorerModal` is the single modal value and carries a generation token.
+- Still independent: radar settings sheet, transit stop sheet, navigation recovery sheet,
+  location-access alert, and the floating layers overlay.
+- Return behavior: settings/layers/saved places dismiss to the current explore context; radar
+  details dismiss to the map; transit details can dismiss into the route planner with the selected
+  stop; recovery Continue restores navigation and Discard removes the visible recovery.
+
+The radar camera path is the first migration under the common contract. Its existing entry remains
+unchanged. `presentIfCurrent` rejects a late result after dismissal; the test covers open, close and
+the stale-generation defense. Migrating transit/recovery and removing the floating layers duplicate
+is deferred until the simulator pass can verify focus, safe areas and dismissal order.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (UI navigation NOT RUN).
+
+## D — search result presentation
+
+- `ExplorerView.showSearchResultsOnMap(compact:)`: automatic multi-result batches now remain at the
+  medium detent; only the explicit "Show on map" action collapses to compact. This addresses the
+  audit finding that a text query with multiple results programmatically shrank the list.
+- Added `Tests/SearchJourneyTests.swift` covering zero, one and multiple committed results, batch
+  identity retention, search context/medium detent return and Directions waypoint construction.
+- SEARCH-002: `PlaceResult.areLikelySamePlace` now rejects same-name, same-category results when
+  both supply different non-empty addresses, even within 35 m. Added the branch/true-duplicate test
+  in `V63SearchAndGlobalMatrixTests`.
+- Existing single-tap resolved-result and Photon no-network selection tests remain the baseline.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (UI test NOT RUN).
+
+## Localization and provider contracts
+
+- Removed conflicting duplicate keys from both `Localizable.strings` files, keeping the last
+  runtime-winning value so behavior is unchanged.
+- Added the 74 missing English fallback entries for keys already present in Czech and the missing
+  Czech `Minimum` entry.
+- Result: 1,330 unique keys in both files, 0 duplicate keys, 0 only-EN and 0 only-CS differences.
+- Static parity check was run; `plutil`/runtime localization loading could not be run on Windows.
+
+## TRANSIT-001 — fresh-fix boarding protection
+
+- `TransitNavigationTracker.evaluate` now accepts `fixAge` and `allowScheduleAdvance`.
+- `NavigationSession` passes the age of `lastFixTime` on both receive and tick, so a fresh fix at
+  the boarding stop continues to block clock-only leg advancement.
+- After 25 s freshness expiry the UI may show an estimated schedule position, but
+  `isEstimatedPosition` is true and `missedConnection` is false.
+- Two legs sharing or nearly sharing a boarding stop no longer advance from GPS alone; the current
+  boarding distance must be at least 120 m before a later stop is selected.
+- Manual `stepTransitLeg` preserves the selected index with `allowScheduleAdvance: false`.
+- Added three tests in `Tests/NavigationEngineV5Tests.swift`: fresh tick across scheduled end,
+  shared boarding stop, and unavailable-GPS estimate progression.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+
+## D — UI journey and hybrid suggestion branches
+
+- Added `testVisibleResultTapOpensDetailAndReturnsToSameBatch` to `UITests/InterfaceJourneyTests.swift`.
+  It checks keyboard closure, visible-row tap, detail title, Directions availability and return to
+  the same result count/query.
+- `HybridPlaceSearchProvider` suggestion merging now keys on normalized title + address, not title
+  alone. Added a stub test with two different-address branches and one true duplicate.
+
+Status: `PŘIPRAVENO K OVĚŘENÍ` (UI/XCTest NOT RUN).
+
+## Local release checklist
+
+`docs/audit/LOCAL_RELEASE_CHECKLIST.md` records the pre-K static, targeted XCTest, simulator,
+physical-device and release-gate checks. It does not authorize a commit, push, CI run or IPA.
+
+## Checks actually run in this session
+
+- `git diff --check`: clean.
+- Full working-tree diff reviewed after each slice.
+- Localization parity script: EN 1,330 keys, CS 1,330 keys, 0 duplicate keys, 0 only-EN,
+  0 only-CS.
+- XCTest: NOT RUN (Windows host, no Xcode/simulator).
+- SideStore Release build: NOT RUN.
+- CI/IPA: NOT RUN.
+
+## Next executable steps
+
+1. Run the targeted unit suites and the unsiged SideStore compile on macOS; record exact
+   pass/fail/skip counts.
+2. Run `V7LayerJourneyUITests`, `V64DirectionsFlowUITests` and `V66CategorySearchUITests`, then the
+   new visible-result UI test in `InterfaceJourneyTests`.
+3. Consolidate the remaining duplicate layers surface (C) only after the simulator pass confirms the
+   current floating panel behavior.
+4. Provider live qualification (PROVIDER-001) remains dependent on authorized endpoints and terms;
+   no new service was assumed.
+
