@@ -595,6 +595,7 @@ struct NavigationScreen: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 9)
                 .padding(.bottom, 2)
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("maneuverPreviewBanner")
                 #if DEBUG
                 .accessibilityValue("\(camera == .maneuverPreviewManual ? "manual" : "auto");span=\(Int(liveMapSpanMeters ?? 0))")
@@ -708,6 +709,15 @@ struct NavigationScreen: View {
                 }
             ))
             .clipped()
+            .accessibilityElement(children: .combine)
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: stepPreview(1)
+                case .decrement: stepPreview(-1)
+                @unknown default: break
+                }
+            }
+            .accessibilityIdentifier("navigationInstruction")
 
             // V6.2 Milestone 9.4: Lane Guidance panel directly BELOW the main maneuver instruction
             if let lanes = displayedLanes {
@@ -785,16 +795,6 @@ struct NavigationScreen: View {
                 .allowsHitTesting(false)
         )
         .shadow(color: .black.opacity(0.16), radius: 8, y: 3)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: stepPreview(1)
-            case .decrement: stepPreview(-1)
-            @unknown default: break
-            }
-        }
-        .accessibilityIdentifier("navigationInstruction")
     }
 
     private var maneuverTransition: AnyTransition {

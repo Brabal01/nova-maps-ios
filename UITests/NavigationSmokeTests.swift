@@ -165,7 +165,10 @@ final class NavigationSmokeTests: XCTestCase {
         let app = launchNova(arguments: ["-map.appearance", "dark"])
         openSimulation("openNavigationSimulation", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
+        let instruction = app.descendants(matching: .any)["navigationInstruction"].firstMatch
+        let active = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "simulated bend"),
+                                               object: instruction)
+        XCTAssertEqual(XCTWaiter.wait(for: [active], timeout: 10), .completed)
         capture("40-dark-driving-navigation")
         endActiveNavigation(in: app)
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))

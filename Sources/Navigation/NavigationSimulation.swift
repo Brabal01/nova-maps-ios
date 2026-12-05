@@ -29,7 +29,8 @@ final class NavigationSimulation {
 
     func start(on session: NavigationSession) {
         stop()
-        scenario = .follow
+        let isPreviewTest = ProcessInfo.processInfo.arguments.contains("--ui-test-preview-68")
+        scenario = isPreviewTest ? .stopped : .follow
         offset = 0
         lateral = 0
         paused = false

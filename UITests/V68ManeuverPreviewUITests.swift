@@ -13,6 +13,9 @@ final class V68ManeuverPreviewUITests: XCTestCase {
         let instruction = app.descendants(matching: .any)["navigationInstruction"].firstMatch
         let banner = app.descendants(matching: .any)["maneuverPreviewBanner"].firstMatch
         XCTAssertTrue(instruction.waitForExistence(timeout: 8))
+        let first = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Preview Alpha"),
+                                              object: instruction)
+        XCTAssertEqual(XCTWaiter.wait(for: [first], timeout: 8), .completed)
 
         instruction.swipeLeft()
         XCTAssertTrue(banner.waitForExistence(timeout: 5))
@@ -100,7 +103,8 @@ final class V68ManeuverPreviewUITests: XCTestCase {
     }
 
     private func value(of banner: XCUIElement) -> String {
-        (banner.value as? String) ?? ""
+        guard banner.exists else { return "missing" }
+        return (banner.value as? String) ?? ""
     }
 
     private func span(of banner: XCUIElement) -> Double {

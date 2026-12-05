@@ -471,6 +471,7 @@ struct ExplorerView: View {
                 RadarCameraDetailView(marker: marker)
             }
             .presentationDetents([.medium, .large])
+            .presentationBackground(NovaPalette.cardSolid)
         }
         .sheet(isPresented: $showRadarSettings) {
             NavigationStack {
@@ -487,6 +488,7 @@ struct ExplorerView: View {
                                       })
             }
             .presentationDetents([.medium, .large])
+            .presentationBackground(NovaPalette.cardSolid)
         }
         .sheet(isPresented: $showRecovery) {
             NavigationRecoveryView(

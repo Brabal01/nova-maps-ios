@@ -87,6 +87,8 @@ struct InteractivePanel<Header: View, Detail: View>: View {
             .frame(height: visible, alignment: .top)
             .clipped()
             .allowsHitTesting(visible > 1)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("explorerPanelViewport")
             .accessibilityHidden(settled == 0)
         }
         .animation(reduceMotion || translation != 0 ? nil : .snappy(duration: 0.28), value: visible)

@@ -25,13 +25,17 @@ final class RedesignJourneyTests: XCTestCase {
             let keyboard = app.keyboards.firstMatch
             XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
             let scroll = app.scrollViews["explorerPanelScroll"]
+            let viewport = app.descendants(matching: .any)["explorerPanelViewport"].firstMatch
+            XCTAssertTrue(viewport.exists)
             XCTAssertTrue(scroll.exists)
-            XCTAssertLessThanOrEqual(scroll.frame.maxY, keyboard.frame.minY + 1)
+            XCTAssertGreaterThan(viewport.frame.height, 0)
+            XCTAssertLessThanOrEqual(viewport.frame.maxY, keyboard.frame.minY + 1)
             scroll.swipeUp()
             XCTAssertTrue(app.buttons["cancelPlaceSearch"].isHittable)
             app.buttons["cancelPlaceSearch"].tap()
             XCTAssertTrue(app.buttons["openRoutePlanner"].waitForExistence(timeout: 5))
             XCTAssertFalse(scroll.exists)
+            XCTAssertFalse(viewport.exists)
         }
     }
 

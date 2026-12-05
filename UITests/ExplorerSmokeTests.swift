@@ -41,6 +41,9 @@ final class ExplorerSmokeTests: XCTestCase {
     @MainActor
     func testCompactExplorerAtCurrentSize() {
         let app = launchNova()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let location = system.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "While Using")).firstMatch
+        if location.waitForExistence(timeout: 3) { location.tap() }
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["openRoutePlanner"].isHittable)
         XCTAssertTrue(app.buttons["openFreeDrive"].isHittable)

@@ -348,7 +348,7 @@
 "Group of %lld places" = "Skupina míst · %lld";
 
 "Road intelligence" = "Silniční informace";
-"Skip road setup" = "Přeskočit";
+"Skip road setup" = "Přeskočit nastavení";
 "Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings." = "Při jízdě zobrazí zmapované semafory, značky STOP a železniční přejezdy. Nova Maps odešle přibližnou oblast jízdy službě Overpass projektu OpenStreetMap. Volbu můžete změnit v nastavení.";
 "Use OpenStreetMap road data" = "Používat silniční data OpenStreetMap";
 "Road data requests may reveal your approximate location to the OpenStreetMap Overpass service. Nova Maps sends a small geographic area." = "Dotazy na silniční data mohou službě OpenStreetMap Overpass odhalit vaši přibližnou polohu. Nova Maps odesílá malou zeměpisnou oblast.";

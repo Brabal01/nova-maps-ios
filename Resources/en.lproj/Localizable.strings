@@ -348,7 +348,7 @@
 "Group of %lld places" = "Group of %lld places";
 
 "Road intelligence" = "Road intelligence";
-"Skip road setup" = "Skip";
+"Skip road setup" = "Skip road setup";
 "Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings." = "Show mapped traffic signals, stop signs, and railway crossings while driving. Nova Maps sends your approximate driving area to OpenStreetMap’s Overpass service. You can change this in Settings.";
 "Use OpenStreetMap road data" = "Use OpenStreetMap road data";
 "Road data requests may reveal your approximate location to the OpenStreetMap Overpass service. Nova Maps sends a small geographic area." = "Road data requests may reveal your approximate location to the OpenStreetMap Overpass service. Nova Maps sends a small geographic area.";
