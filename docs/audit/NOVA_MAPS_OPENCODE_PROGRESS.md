@@ -152,18 +152,19 @@ Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
 
 ## B — presentation root, first slice
 
-- Added `Sources/Design/SheetCoordinator.swift` as the single owner of the explorer's modal
-  destination (settings, layers, saved places) and, after the C slice, radar camera details.
-- `ExplorerView` now binds its modal sheet to `SheetCoordinator`; settings and saved-place actions
-  call `present(...)`, radar markers call `presentRadar(...)`, dismissals call `dismiss()`.
-  `ExplorerPresentation` remains the panel/context owner and its legacy `sheet` property is
-  retained for existing presentation tests.
+- Added `Sources/Design/SheetCoordinator.swift` as the single owner of the explorer's sheet
+  destinations (settings, layers, saved places).
+- `ExplorerView` binds its modal sheet to `SheetCoordinator`; settings and saved-place actions call
+  `present(...)`, dismissals call `dismiss()`. `ExplorerPresentation` remains the panel/context
+  owner and its legacy `sheet` property is retained for existing presentation tests.
 - Added `testSheetCoordinatorOwnsOneModalDestinationAndDismissal`, including a stale-generation
   check for a late result.
+- Radar marker was temporarily migrated to the coordinator, then restored to its existing
+  `radarSelection` sheet after the first Full Verification UI run showed the radar detail was not
+  presented. The old entry remains functional until a simulator pass proves the replacement.
 
-Not yet migrated: the duplicate floating layers overlay and the full root composition with
-`PresentationState`/`RootView`. Those require a simulator navigation pass before replacing the
-existing panel composition.
+Not yet migrated: transit detail, recovery, radar settings, the duplicate floating layers overlay
+and the full root composition with `PresentationState`/`RootView`.
 
 Status: `PŘIPRAVENO K OVĚŘENÍ` (UI navigation NOT RUN).
 
@@ -171,10 +172,10 @@ Status: `PŘIPRAVENO K OVĚŘENÍ` (UI navigation NOT RUN).
 
 Current `ExplorerView` presentations:
 
-- Common owner: `SheetCoordinator` now owns settings, layers, saved places and radar camera
-  details. `ExplorerModal` is the single modal value and carries a generation token.
-- Still independent: radar settings sheet, transit stop sheet, navigation recovery sheet,
-  location-access alert, and the floating layers overlay.
+- Common owner: `SheetCoordinator` owns settings, layers and saved places, with a generation token.
+- Still independent: radar camera detail (restored after the first UI run), radar settings sheet,
+  transit stop sheet, navigation recovery sheet, location-access alert, and the floating layers
+  overlay.
 - Return behavior: settings/layers/saved places dismiss to the current explore context; radar
   details dismiss to the map; transit details can dismiss into the route planner with the selected
   stop; recovery Continue restores navigation and Discard removes the visible recovery.
@@ -238,6 +239,37 @@ Status: `PŘIPRAVENO K OVĚŘENÍ` (UI/XCTest NOT RUN).
 
 `docs/audit/LOCAL_RELEASE_CHECKLIST.md` records the pre-K static, targeted XCTest, simulator,
 physical-device and release-gate checks. It does not authorize a commit, push, CI run or IPA.
+
+## CI evidence for commit c19ecd0
+
+- Commit `c19ecd0ff7dd1dd04f2e8d2a36ab8757193b5908` pushed to
+  `feature/v7-radar-engine-public-transport`.
+- Fast IPA Build [47564920401](https://github.com/Brabal01/nova-maps-ios/actions/runs/47564920401)
+  **succeeded**; artifact
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47564920401/artifacts/15952000729)
+  (`5,536,975` bytes), status `UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN`.
+- Full Verification [47564967545](https://github.com/Brabal01/nova-maps-ios/actions/runs/47564967545)
+  dispatched with empty `test_filter`, unit/UI/Release smoke enabled and Full compile enabled.
+  SideStore arm64 compile, Full compile and IPA validation passed; Debug unit/UI result pending.
+
+### First Full Verification diagnosis
+
+Run [47564967545](https://github.com/Brabal01/nova-maps-ios/actions/runs/47564967545) compiled
+SideStore and Full successfully but the quality gate found 13 failures. Actions taken:
+
+- `SearchJourneyTests` used two same-name results without addresses in the many-result case; the
+  safe deduplicator correctly merged them. The fixture now uses distinct names.
+- `OpenDataSearchAndLibraryTests` exposed that full formatted addresses are too strict for a true
+  duplicate. Address comparison now uses a normalized street/number signature.
+- Text multi-result searches intentionally moved to the medium panel, so two UI journeys still
+  expected the old compact/expand path. They were updated for medium; category submissions remain
+  compact by checking the search action.
+- Radar detail was restored to the existing `radarSelection` sheet entry because the first UI run
+  did not present the coordinator-based replacement.
+
+Remaining UI failures in that run: `ExplorerSmokeTests` measurement reveal, V66 category compact
+expectations, V7 radar/transit fixture navigation, keyboard viewport and maneuver preview. The V66
+and text-search expectations are addressed above; the remaining ones need the next targeted UI run.
 
 ## Checks actually run in this session
 

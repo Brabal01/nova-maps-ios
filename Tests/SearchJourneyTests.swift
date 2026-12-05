@@ -41,7 +41,7 @@ final class SearchJourneyTests: XCTestCase {
         XCTAssertEqual(engine.batch?.id, batchID)
         XCTAssertEqual(engine.places.map(\.id), [one.id])
 
-        let second = makePlace("Kavárna", latitude: 49.5940, longitude: 17.2510)
+        let second = makePlace("Bistro", latitude: 49.5940, longitude: 17.2510)
         engine.installResolvedBatch([one, second], queryText: "kavarna", region: region)
         guard case let .results(manyResultsPlaces) = engine.state else {
             return XCTFail("Multiple results must finish in the results state")

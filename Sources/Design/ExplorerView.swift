@@ -19,6 +19,7 @@ struct ExplorerView: View {
     @State private var selectionCoordinator = PlaceSelectionCoordinator()
     @State private var cameraCoordinator = MapCameraCoordinator()
     @State private var radar = RadarLayerStore()
+    @State private var radarSelection: RadarEnforcementMarker?
     @State private var showRadarSettings = false
     @State private var transit = TransitLayerStore()
     @State private var transitService = TransitousService()
@@ -239,7 +240,7 @@ struct ExplorerView: View {
                               }
                           },
                           onRoutePlaceTap: focusRoutePlace,
-                          onRadarMarker: { sheets.presentRadar($0) },
+                          onRadarMarker: { radarSelection = $0 },
                           onTransitStop: { transitSelection = $0 },
                           onManualMapMove: mapWillMoveManually, onViewportSettled: mapViewportSettled,
                           topOverlayInset: effectiveTopInset,
@@ -424,7 +425,9 @@ struct ExplorerView: View {
                       let single = batch.places.first {
                 selectSearchPlace(single)
             } else if !batch.places.isEmpty {
-                showSearchResultsOnMap()
+                // Category submissions keep the compact map-first summary; typed text and
+                // suggestions keep the readable medium list.
+                showSearchResultsOnMap(compact: search.diagnostics.action == .category)
             } else {
                 resize(.middle)
             }
@@ -443,42 +446,40 @@ struct ExplorerView: View {
             }
         }
         .sheet(item: Binding(
-            get: { sheets.modal },
+            get: { sheets.destination },
             set: { newValue in
                 if newValue == nil { sheets.dismiss() }
             }
-        ), onDismiss: finishSheet) { modal in
-            switch modal {
-            case let .sheet(sheet):
-                switch sheet {
-                case .settings:
-                    SettingsView(settings: settings, library: library, routes: routes.session.library,
-                                 navigation: navigation.settings, road: navigation.road,
-                                 radar: radar,
-                                 session: navigation, log: navigation.log,
-                                 search: search, onSimulation: prepareSimulation)
-                case .layers:
-                    LayersView(settings: settings, navigation: navigation.settings)
-                case .savedPlaces:
-                    SavedPlacesSheet(
-                        library: library,
-                        onSelect: { pin in
-                            sheets.dismiss()
-                            openSavedPin(pin)
-                        },
-                        onNavigate: { pin in
-                            sheets.dismiss()
-                            navigateToSavedPin(pin)
-                        }
-                    )
-                }
-            case let .radar(marker):
-                NavigationStack {
-                    RadarCameraDetailView(marker: marker)
-                }
-                .presentationDetents([.medium, .large])
-                .presentationBackground(NovaPalette.cardSolid)
+        ), onDismiss: finishSheet) { sheet in
+            switch sheet {
+            case .settings:
+                SettingsView(settings: settings, library: library, routes: routes.session.library,
+                             navigation: navigation.settings, road: navigation.road,
+                             radar: radar,
+                             session: navigation, log: navigation.log,
+                             search: search, onSimulation: prepareSimulation)
+            case .layers:
+                LayersView(settings: settings, navigation: navigation.settings)
+            case .savedPlaces:
+                SavedPlacesSheet(
+                    library: library,
+                    onSelect: { pin in
+                        sheets.dismiss()
+                        openSavedPin(pin)
+                    },
+                    onNavigate: { pin in
+                        sheets.dismiss()
+                        navigateToSavedPin(pin)
+                    }
+                )
             }
+        }
+        .sheet(item: $radarSelection) { marker in
+            NavigationStack {
+                RadarCameraDetailView(marker: marker)
+            }
+            .presentationDetents([.medium, .large])
+            .presentationBackground(NovaPalette.cardSolid)
         }
         .sheet(isPresented: $showRadarSettings) {
             NavigationStack {

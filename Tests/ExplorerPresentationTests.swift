@@ -54,13 +54,13 @@ final class ExplorerPresentationTests: XCTestCase {
 
         let staleGeneration = coordinator.generation
         coordinator.dismiss()
-        XCTAssertFalse(coordinator.presentIfCurrent(.sheet(.settings), generation: staleGeneration))
+        XCTAssertFalse(coordinator.presentIfCurrent(.settings, generation: staleGeneration))
         XCTAssertNil(coordinator.modal)
         XCTAssertFalse(coordinator.isPresented)
 
         coordinator.present(.savedPlaces)
         let currentGeneration = coordinator.generation
-        XCTAssertTrue(coordinator.presentIfCurrent(.sheet(.settings), generation: currentGeneration))
+        XCTAssertTrue(coordinator.presentIfCurrent(.settings, generation: currentGeneration))
         XCTAssertEqual(coordinator.destination, .settings)
     }
 

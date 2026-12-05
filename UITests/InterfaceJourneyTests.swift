@@ -9,9 +9,8 @@ final class InterfaceJourneyTests: XCTestCase {
         search.tap()
         search.typeText("Restaurace\n")
 
-        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
-        app.buttons["expandSearchResults"].tap()
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
         let rows = app.buttons.matching(identifier: "searchResultRow")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
         let batchCount = rows.count
@@ -40,17 +39,14 @@ final class InterfaceJourneyTests: XCTestCase {
         capture("02-search")
         search.typeText("Restaurace\n")
 
-        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
-        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Compact")
+        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
+        let results = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
         let marker = markers(in: app).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 8))
         XCTAssertTrue(marker.isHittable)
         capture("03-search-results")
-        app.buttons["expandSearchResults"].tap()
-        let results = app.buttons.matching(identifier: "searchResultRow")
-        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 8))
-        XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
         app.buttons["panelHandle"].tap()
         app.buttons["panelHandle"].tap()
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))

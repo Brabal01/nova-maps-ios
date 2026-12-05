@@ -373,13 +373,26 @@ struct PlaceResult: Identifiable {
         }
 
         // SEARCH-002: two same-name branches can share a building footprint while their displayed
-        // address differs. Keep both when both providers supplied a non-empty, different address.
-        let lAddress = normalize(lhs.shortAddress ?? "")
-        let rAddress = normalize(rhs.shortAddress ?? "")
-        if !lAddress.isEmpty, !rAddress.isEmpty, lAddress != rAddress {
+        // address differs. Compare the street/number signature, not the full formatted string, so
+        // city/postcode formatting differences on a true duplicate still merge.
+        if let lAddress = addressSignature(lhs.shortAddress),
+           let rAddress = addressSignature(rhs.shortAddress),
+           lAddress != rAddress {
             return false
         }
         return true
+    }
+
+    private static func addressSignature(_ address: String?) -> String? {
+        guard let address else { return nil }
+        let tokens = normalize(address).split(separator: " ")
+        guard let numberIndex = tokens.firstIndex(where: { $0.contains(where: \.isNumber) }) else {
+            return nil
+        }
+        let number = String(tokens[numberIndex].filter(\.isNumber))
+        let street = tokens[..<numberIndex].joined(separator: " ")
+        guard !number.isEmpty, !street.isEmpty else { return nil }
+        return "\(street)|\(number)"
     }
 
     static func ranked(_ places: [PlaceResult], query: String?, around center: GeoPoint) -> [PlaceResult] {
