@@ -1,5 +1,23 @@
 # Known issues & verified limitations
 
+## V7 (`3.0.0` build `46`)
+
+- **Tests are not executed by Fast IPA.** Targeted Full Verification passed the radar, transit and existing speed-camera suites, but the broader unit suite still has 43 legacy failures and the UI suite 8 failures. Do not treat build 46 as fully test-verified.
+- **Radar map display is source/parser-verified, not device-screenshot-verified.** A real Olomouc Overpass check returned 8 standalone cameras; the parser retains them. Actual marker rendering, tap targets and clustering on iPhone 14 remain to be checked.
+- **Directional accuracy depends on OSM evidence.** A camera with no direction tag on a two-way road is intentionally map-only. `direction=both` is not treated as proof of applicability to both carriageways. A one-way road or numeric/cardinal bearing can qualify an alert.
+- **Coverage varies by region and OSM activity.** Only CZ and PL are enabled by policy. No coverage claim is made for other countries.
+- **Mapped data does not certify active equipment.** The UI states this. No synthetic production cameras, limits or directions are inserted.
+- **Overpass is a shared public service.** Requests are bounded to small viewport boxes and cached, but the public endpoint may be busy or rate-limited. Provider failure is reported honestly.
+- **Radar audio acceptance is verified in source and targeted tests only.** Physical speaker, Bluetooth, interruption, mute and busy-navigation behavior remain unverified.
+- **Average-speed tracking is conservatively partial after GPS loss.** Missing fixes never accrue predicted distance.
+- **Transit live vehicle positions are unavailable.** Transitous/MOTIS stable endpoints used here supply timetables, stop times and trip shapes, not observed vehicle coordinates. The app does not animate predicted vehicles.
+- **Transit line geometry and line colours are not drawn on the map layer.** The stop-map response does not contain complete line geometry. Departure rows use provider-supplied line colours.
+- **Transit departure boards depend on source realtime feeds.** Missing realtime is shown as “Scheduled”, never as “On time”.
+- **Transit planner mode filtering/accessibility filters/platform exits are not implemented.** Existing journey planning remains the single accepted path.
+- **The transit layer is not shown inside active navigation.** It is a browsing/planning layer in this foundation.
+- **Premium UI/UX 3.0 and screenshot QA are incomplete.** See [V7 Visual QA](design/V7_VISUAL_QA_REPORT.md). No visual verification is claimed.
+- **Remaining V6.10 audit repairs are not all closed.** OSRM mode-contract transparency, accepted-itinerary edit atomicity, lane-arrow correctness, opening-hours timezone and other audit items remain tracked in [the audit matrix](audit/AUDIT_RESOLUTION_MATRIX.md).
+
 ## V6.8 (`2.0.0` build `42`)
 
 - **Build 42 is the current compile/package candidate:**

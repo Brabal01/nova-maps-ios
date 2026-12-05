@@ -1,5 +1,15 @@
 # Project status
 
+## V7 (`3.0.0` build `46`) - Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
+
+- Branch `feature/v7-radar-engine-public-transport` from latest V6.9 `f4e86ee`; local V6.10 audit docs preserved at `e40793d`. Tracking: [V7](V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md), [Radar 3.0](RADAR_ENGINE_3_0.md), [Public Transport](PUBLIC_TRANSPORT_ARCHITECTURE.md).
+- **Radar root cause:** the Overpass request never asked for standalone `node[highway=speed_camera]`. A live bounded Olomouc check returned 8 standalone cameras and 0 enforcement relations. The old map markers also required an active current-way navigation match, and Free Drive radar audio was inside the guided-progress branch.
+- **Radar 3.0 implemented:** canonical repository, independent viewport layer, standalone and relation support, stable/clustered markers with details, direction-safe approach, pending/delivered audio lifecycle, Free Drive delivery, average-section continuity, topology-only prefetch and diagnostics.
+- **Public transport implemented:** bounded `/api/v6/map/stops` layer, stop detail, scheduled vs predicted departure board, local favorites, unique stop identities, `/api/v6/plan` journey planning. Live vehicle positions are not provided by the authorised stable endpoints and are not fabricated.
+- **Compile evidence:** final build 46 Fast IPA [47453014313](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313) **succeeded** at `0a42967`; artifact [15902997315](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313/artifacts/15902997315), `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN` in the Fast manifest.
+- **Test evidence:** Targeted Full Verification passed `V7RadarEngineTests` (13), `V7TransitFoundationTests` (5) and `SpeedCameraTests` (10). A broader unit run executed 430 tests with 43 legacy failures outside radar/transit; UI tests executed with 8 failures. Release smoke, screenshots and physical iPhone 14 checks remain open.
+- **Open:** transit build confirmation, Full Verification, screenshot/visual QA, Premium UI/UX 3.0 completion, remaining V6.10 audit repairs and physical iPhone 14 radar/audio/transit acceptance.
+
 ## V6.9 (`2.1.0` build `43`/`44`/`45`) - Background Navigation, Battery Intelligence, Long-Trip Stability
 
 - Branch `feature/v6-9-background-navigation-battery-stability` from V6.8 at `188b9c2`. Tracking:

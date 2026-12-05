@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.0.0 build 46 - V7 Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
+
+- **Radar acquisition:** standalone `node[highway=speed_camera]`, documented enforcement relations and relation member geometry are requested in a bounded Overpass query. The old relation-only query could not return the 8 standalone Olomouc cameras found by a live check.
+- **Canonical repository:** stable source identities, source timestamps, direction evidence, limits, section length, deduplication by node identity, bounded 6 h/48 h cache, 20 s pacing, cancellation and backoff.
+- **Independent map layer:** radar markers no longer require a route, road match, speed limit or audio permission. States distinguish loading, available, empty, stale, unavailable, restricted, unknown region, consent required and too-wide zoom. Markers cluster and open a source-honest detail sheet.
+- **Approach and alerts:** fixed, red-light, average and standalone devices use direction-safe current-way and unambiguous forward-corridor matching. Unknown direction remains map-only. Free Drive and guided driving share an explicit detected/pending/delivered/expired/suppressed lifecycle; busy audio is retried instead of consumed.
+- **Average speed:** graph replacement preserves tracking only for equivalent section length; GPS gaps remain partial; no distance is inferred from predicted positions.
+- **Prefetch:** predictive topology requests no longer include enforcement; enforcement acquisition is current-fix only.
+- **Settings/diagnostics:** redesigned Radar and road alerts settings, consent flow, category/audio separation, preview tone and privacy-safe diagnostics.
+- **Public transport:** Transitous `/api/v6/map/stops` layer, stop detail, realtime-aware departure board, local favorite stops, and `/api/v6/plan` journey planning. Live vehicle positions are not invented because the stable API does not expose observed coordinates.
+- **Verification:** Fast IPA [47453014313](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313) compiled and packaged build 46 at `0a42967`; artifact [15902997315](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313/artifacts/15902997315), `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN` in the Fast manifest. Targeted Full Verification passed 13 radar, 5 transit and 10 existing speed-camera tests ([camera run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014411)). The broader unit suite executed 430 tests with 43 legacy failures outside radar/transit. Screenshots and device checks remain open.
+- **Open:** Premium UI/UX 3.0 redesign, screenshot QA, remaining V6.10 functional audit repairs and physical iPhone 14 acceptance.
+
 ## 2.1.0 build 45 - V6.9 Background Navigation, Battery Intelligence & Long-Trip Stability
 
 - **Recovery v2:** canonical lifecycle (navigating, paused, arrived at stop, staying at stop, preparing, awaiting confirmation, completed) plus separate completed/skipped visit history. A restored arrived/staying stop reopens stationary, requires explicit Continue, never repeats the completed stop and never drops the next destination. Legacy V6.8 records migrate.

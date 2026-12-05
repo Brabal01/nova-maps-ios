@@ -1,5 +1,14 @@
 # Nova Maps — Cross-AI Handover
 
+## V7 (`3.0.0` build `46`) - Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
+
+- **Branch:** `feature/v7-radar-engine-public-transport`, branched from the latest remote V6.9 head `f4e86ee`. The local V6.10 audit intake survives as commit `e40793d`. Tracking document: [docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md](docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md).
+- **Radar root cause:** the old query requested enforcement relations only, never standalone `highway=speed_camera` nodes. A real Olomouc probe returned 8 standalone nodes and 0 relations. Map markers also existed only after a current-way navigation match, and Free Drive audio was inside the guided-progress branch. Full analysis: [docs/RADAR_ENGINE_3_0.md](docs/RADAR_ENGINE_3_0.md).
+- **Radar 3.0:** independent viewport layer (`RadarLayerStore`), canonical parser/repository, standalone-node and off-road relation support, stable annotations with clustering and detail, direction-safe approach matching, explicit pending/delivered alert lifecycle, Free Drive delivery, average-section continuity, topology-only prefetch and radar diagnostics.
+- **Public transport:** bounded Transitous `/api/v6/map/stops` layer, stop detail, scheduled/predicted departure board, local favorite stops, planner moved to `/api/v6/plan`. Live vehicle positions are **not supported** by the authorised stable endpoints and are not fabricated. See [docs/PUBLIC_TRANSPORT_ARCHITECTURE.md](docs/PUBLIC_TRANSPORT_ARCHITECTURE.md).
+- **Verification:** radar checkpoint compiled and packaged as Fast IPA [47427606881](https://github.com/Brabal01/nova-maps-ios/actions/runs/47427606881). Final build 46 Fast IPA [47453014313](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313), artifact [15902997315](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313/artifacts/15902997315), `UNVERIFIED - DEVICE TEST BUILD`, tests `NOT RUN` in the Fast manifest. Targeted Full Verification passed 13 radar, 5 transit and 10 existing camera tests; the broader unit suite still has 43 legacy failures outside these suites. Physical iPhone 14 checks remain mandatory.
+- **Open:** complete Premium UI/UX 3.0, screenshot review, remaining V6.10 audit repairs, physical radar/audio validation and final V7 IPA.
+
 ## V6.10 Functional Recovery and Premium UI/UX 3.0
 
 - Local branch `feature/v6-10-functional-recovery-premium-ui` starts at audited V6.9 `8e7f9d8`. Build 45 is the independently checked compile/package baseline and remains an unverified device-test build.
