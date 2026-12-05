@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0 build 47 — V7 Final checkpoint
+
+- Active itinerary edits validate replacements while guidance continues. Failed or cancelled skips preserve the accepted itinerary and skipped-stop history. Recovery accepts a stationary stop that also appears in completed history.
+- The OSRM deployment serves driving only. Routing and matrix requests enforce the same mode rule. Route previews identify actual providers, fallback and unsupported avoidance preferences.
+- Radar markers have independent map consent and remain visible with driving warning categories disabled. Debug coverage exercises the real marker presentation and camera details.
+- Browse, search, place, planner, guidance, Free Drive and settings use the adaptive white/charcoal and teal system. The teal actions retain the blue driving-route palette.
+- Transitous serves line listings, trip details and ordered stops. Journey filters, scheduled and updated times, cancellations and attribution use the verified provider contract. The online prototype and [distribution conditions](docs/V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) are recorded separately.
+- [Regression inventory](docs/V7_REGRESSION_RESOLUTION_REPORT.md) and [visual baseline](docs/design/V7_VISUAL_QA_REPORT.md) recovered from CI. Full candidate verification and hardware acceptance remain pending.
+
 ## 3.0.0 build 46 - V7 Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
 
 - **Radar acquisition:** standalone `node[highway=speed_camera]`, documented enforcement relations and relation member geometry are requested in a bounded Overpass query. The old relation-only query could not return the 8 standalone Olomouc cameras found by a live check.

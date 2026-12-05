@@ -2,7 +2,17 @@
 
 ## Status
 
-No screenshot-driven visual verification has been executed in this workspace. This Windows environment has no iOS simulator or Xcode, and the Fast IPA workflow compiles and packages the app but does not export screenshots. The report therefore records the implemented visual surfaces, the review checklist and the unverified states. It does not claim a completed Premium UI/UX 3.0 review.
+Pass 1 recovered 51 named iPhone simulator PNGs from `NovaMapsTests.xcresult` in the [baseline diagnostics archive](https://github.com/Brabal01/nova-maps-ios/actions/runs/47443889943/artifacts/15900369491), tested SHA `cdbae6dd32e73d2938c5a82f626322bed761cc7e`. The workflow never reached the dedicated export step. The images came from result-bundle attachment payloads and retain their original bytes. Eighteen were inspected in three contact sheets. They are baseline frames, including labeled Debug fixtures and warning captures taken by a failed UI test. They do not prove a warning was present.
+
+| Baseline observation | Implemented correction | Review status |
+|---|---|---|
+| Saved and Free Drive labels truncate in both appearances. Map chrome uses separate floating controls. | Stacked icon/label dock with an accessibility-size layout and one enclosed map control rail. | Pass 2 pending. |
+| Map colors bleed through keyboard search, result panels, place detail and planner cards. | Solid adaptive dock, sheets and task cards with glass limited on the map. | Pass 2 pending. |
+| Light driving still uses a black maneuver card. Free Drive and guidance place separate speed, road and warning elements over the map. | Adaptive maneuver sheet, labeled preview ownership, direct destination action and warnings near the speed instruments. | Pass 2 pending. |
+| Planner shows symbol-only mode choices and an ambiguous GO label. Transit journey detail is spread across the route preview. | Mode names where space permits, clear Start navigation, provider identity, and a transit journey timeline. | Pass 2 pending. |
+| Settings and provider disclosures are spread across the first dashboard. | Dedicated navigation, audio, radar, traffic, transit, routing, search, data/privacy and diagnostics groups. | Pass 2 pending. |
+
+The Debug layer journey exercises the production map and marker selection without guidance. It adds named radar map and detail, transit map, departure board, and trip-detail captures. An implementation checkpoint and a test fixture are distinct from simulator screenshot results. Pass 3 cross-screen review, accessibility execution and hardware acceptance remain pending.
 
 ## Implemented surfaces
 
@@ -78,10 +88,9 @@ No screenshot-driven visual verification has been executed in this workspace. Th
 
 ## Evidence available
 
-- Source and tests only.
-- Fast IPA compile/package evidence for build 46: run 47453014313.
-- Full Verification executed Debug unit and UI tests: 423 passed and 41 failed in the first complete run; 8 UI tests failed. Screenshots were not requested, so no screenshot artifact exists.
-- No current screenshots, no simulator captures, no physical-device captures.
+- [Build 46 Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47453014313) supplies compile and package evidence.
+- The primary-device baseline had 423 passed, 32 unit failures and nine UI failures. Pass 1 uses the 51 named captures recovered from that result bundle.
+- [Candidate Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576) will supply the next rendered evidence. Physical visual checks remain open.
 
 ## Next action
 

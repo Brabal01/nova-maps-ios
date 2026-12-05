@@ -1,5 +1,28 @@
 # Nova Maps V7 — Radar Engine 3.0, Public Transport Foundation and Premium UI/UX 3.0
 
+## V7 Final checkpoint
+
+Version `3.0.0`, build `47`, on `feature/v7-radar-engine-public-transport`. The implementation checkpoint is `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1`. The [candidate targeted run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) is separate from Full Verification with an empty filter. Build 46 remains the last delivered Fast IPA in the historical record below until a build 47 Fast artifact is validated.
+
+- [Baseline and regression dispositions](V7_REGRESSION_RESOLUTION_REPORT.md)
+- [Provider terms, approved MIT scope and live transit prototype](V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md)
+- [Design primitives](design/NOVA_MAPS_DESIGN_SYSTEM.md), [screen inventory](design/SCREEN_REDESIGN_SPECIFICATION.md) and [visual QA](design/V7_VISUAL_QA_REPORT.md)
+- [Open independent audit findings](audit/AUDIT_RESOLUTION_MATRIX.md)
+
+### Physical iPhone 14 acceptance
+
+All items require independent hardware execution.
+
+1. Install through SideStore and LiveContainer. Upgrade from build 46, confirm iOS compatibility, reopen saved data and restore preferences.
+2. With no route, open map layers, grant radar-map consent, inspect eligible cameras, and verify restricted, unavailable, stale, permission and wide-zoom states.
+3. Use a lawful verified driving approach in guided and foreground Free Drive. Exercise tone-only, voice-only, muted output, busy maneuver speech, interruption, expired events, opposite carriageway and legitimate re-approach. Verify a credible average-speed entry, partial midsection and GPS loss.
+4. Test walker and cyclist guidance, maneuver preview pinch/pan/recenter ownership and guidance return. Confirm lane and roundabout reading order and map attribution at notch and landscape.
+5. Add, skip, remove and reorder while a valid itinerary is accepted. Force a failed replacement. Check cancellation, stationary Stay, explicit Continue, parking continuation and restoration after termination.
+6. Open official online transit stops, departures, lines, journey filters and trip details in a covered region. Compare scheduled/realtime values and fallbacks with the data source. Verify truthful offline, stale and outside-coverage states.
+7. Walk through matching light and dark journeys in Czech and English. Exercise large text, VoiceOver, Reduce Motion, contrast, safe area and one-handed reach.
+
+Historical build 46 record follows.
+
 ## 1. Branch and version
 
 | Item | Value |

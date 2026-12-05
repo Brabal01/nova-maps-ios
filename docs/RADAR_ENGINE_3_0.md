@@ -1,5 +1,11 @@
 # Radar Engine 3.0
 
+## Build 47 checkpoint
+
+Radar map activation controls map visibility independently of route guidance and alert categories. Map consent can be granted or revoked without enabling the guided Road Intelligence feature. Stable marker identities and existing directed/audio lifecycle still apply. The test target contains a labeled no-route marker and detail journey using the production map and annotation views.
+
+The bounded Overpass repeat near Olomouc returned HTTP 502 twice. A bounded OSM object read confirmed the four sampled nodes still use the mapped speed-camera tag. Two lack direction and one lacks a mapped speed limit. These tags establish source evidence only. Rendered candidate evidence and physical audio acceptance remain pending. [OpenStreetMap object API](https://wiki.openstreetmap.org/wiki/API_v0.6)
+
 ## 1. Why the previous radar layer could not work
 
 The V6.x radar path was route- and navigation-dependent:

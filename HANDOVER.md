@@ -1,5 +1,12 @@
 # Nova Maps — Cross-AI Handover
 
+## V7 Final checkpoint (`3.0.0` build `47`)
+
+- Implementation checkpoint `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1` on `feature/v7-radar-engine-public-transport`. Contains transactional route edits, lifecycle recovery, driving-only OSRM, independent radar map consent and warning categories, adaptive teal surfaces, and Transitous trip details, served lines and journey filters.
+- Historical Debug run reconciled to **32 unit failures and nine UI failures**. The first [candidate Xcode run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) passed 433 unit tests with one skip and zero failures, including all 32 earlier unit failures. See the [41-test inventory](docs/V7_REGRESSION_RESOLUTION_REPORT.md).
+- The [unfiltered run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576) tests the follow-up revision `6b5006179e2e221d8b63be2945294590b94340fd`. The [visual baseline](docs/design/V7_VISUAL_QA_REPORT.md) was recovered from the original CI result bundle. Candidate screenshots and physical iPhone 14 evidence remain pending.
+- The owner approved [MIT](LICENSE) for original code and documentation with the [third-party notices](THIRD_PARTY_NOTICES.md). The [Transitous eligibility review](docs/V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) records the light live prototype, identifiable headers, attribution and deployment conditions.
+
 ## V7 (`3.0.0` build `46`) - Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
 
 - **Branch:** `feature/v7-radar-engine-public-transport`, branched from the latest remote V6.9 head `f4e86ee`. The local V6.10 audit intake survives as commit `e40793d`. Tracking document: [docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md](docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md).

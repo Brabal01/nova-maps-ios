@@ -1,5 +1,7 @@
 # Data licensing
 
+The MIT license covers original Nova Maps material. Refer to the [third-party notices](../THIRD_PARTY_NOTICES.md) for bundled data and earlier asset exclusions, and the [V7 licensing review](V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md) for the Transitous production eligibility record.
+
 ## V6.7 lane guidance boundary
 
 - Valhalla native lanes are requested with the documented top-level `turn_lanes` option. The

@@ -1,5 +1,11 @@
 # Project status
 
+## V7 Final build 47 checkpoint
+
+- The [candidate unit run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) passed 433 unit tests with one skip at `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1`. All 32 baseline unit failures passed. [Individual regression results](V7_REGRESSION_RESOLUTION_REPORT.md)
+- [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494904576) is in progress with an empty filter at `6b5006179e2e221d8b63be2945294590b94340fd`. Baseline screenshots were inspected. Candidate light/dark review and physical results remain pending. [Visual QA](design/V7_VISUAL_QA_REPORT.md)
+- Keep physical iPhone 14 acceptance separate for fresh install, upgrade, safety, alerts, audio, scheduling, recovery and accessibility. [Device checklist](V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md#physical-iphone-14-acceptance)
+
 ## V7 (`3.0.0` build `46`) - Radar Engine 3.0, Public Transport Foundation & Premium UI/UX 3.0
 
 - Branch `feature/v7-radar-engine-public-transport` from latest V6.9 `f4e86ee`; local V6.10 audit docs preserved at `e40793d`. Tracking: [V7](V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md), [Radar 3.0](RADAR_ENGINE_3_0.md), [Public Transport](PUBLIC_TRANSPORT_ARCHITECTURE.md).

@@ -1,5 +1,16 @@
 # V6.10 audit resolution matrix
 
+## V7 Final evidence update
+
+| Findings | Current evidence and status |
+|---|---|
+| ROUTE-001, ROUTE-002 | Driving-only deployment enforced for OSRM routes, alternatives and matrices. The repeated live deployment check reproduced identical geometries before the client fix. Route preview shows actual providers and avoidance omissions, including Apple ferry avoidance. XCTest is pending. |
+| NAV-001, TRIP-001, PARK-001 | Optional route requests keep accepted guidance active. Skip state and parking handoff change only after a validated install. Optimization compares its accepted base itinerary. Recovery hydrates the original parking destination. Lifecycle, stationary updates, hard conflicts and hardware checks remain pending. |
+| RADAR-001 through RADAR-004, BG-001 | V7 reconstructs map acquisition and the alert lifecycle. Build 47 makes map consent and marker visibility independent. Build 46 targeted radar/camera results are historical. Candidate renderer, hardware audio and app-switch checks remain open. |
+| UI-001, UX-001 | Recovered and inspected baseline captures. Adaptive sheets, map rail, labeled dock, direct directions, provider controls and guidance changes are in the candidate. Candidate screenshots and accessibility remain pending. |
+| CI-001, TEST-001 | Manual workflow registered on the default branch. The baseline diagnostic bundle and complete [failure inventory](../V7_REGRESSION_RESOLUTION_REPORT.md) are available. Final Debug, Release Smoke, screenshots and hardware acceptance remain open. |
+| PARK-002, PERF-001, DATA-001, ARCH-001, WAZE-001, TRIP-002, LANE-001, NAV-002, TRAFFIC-001, PRIV-001 | Remaining source, verification or product work, with details in the original rows below. Existing fixes elsewhere do not establish closure. |
+
 Baseline `8e7f9d8e81d9edfb43d45b5f06b0ecc3f8c2f6af` on V6.9. The [24-finding register](FINDINGS.md) is the source of the IDs and severity. The [coverage index](COVERAGE_INDEX.md) locates the audited production code and existing tests. The [device plan](DEVICE_AND_BACKLOG.md#physical-device-plan) defines the A1–A20 scenarios referred to below.
 
 Changed production files are **none** at intake. The files listed under implementation scope are candidates. Each row will record actual changed files, test results and the verified commit when implemented. “Source confirmed” means the current code exhibits the listed behavior. Physical frequency and user impact require device evidence.

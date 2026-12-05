@@ -1,5 +1,13 @@
 # Public Transport Architecture (V7 foundation)
 
+## Build 47 checkpoint
+
+The stop board retains the provider trip and route IDs. A selected departure opens `/api/v6/trip` and shows ordered calls with scheduled, observed or predicted provider times, cancellations, platforms and fetch time. Selecting Lines uses `/api/v6/stop` on demand. Destinations in that view come from matching departure events. The full serving-line list and bounded departure board have different coverage.
+
+The planner requests supported modes, transfers and first/last walk budgets through MOTIS parameters. A wheelchair option uses the provider's walking profile and filters out returned vehicle legs without an affirmative accessibility field. Trolleybus has no distinct documented v6 filter. The default request keeps the provider's mode selection.
+
+The app and tests use the same presentation paths. The injected fixture transport is compiled only in Debug, with explicit test launch arguments. The real prototype and operator conditions are documented in the [license and eligibility review](V7_LICENSE_AND_TRANSIT_ELIGIBILITY.md). Timetable prediction and observed vehicle position are distinct. There is no vehicle-position adapter in this checkpoint.
+
 ## 1. Provider and authorised endpoints
 
 Nova Maps uses the community-run **Transitous** production API at `https://api.transitous.org/api/v6/`. Transitous is a MOTIS 2 service. The app does not use staging, internal or `*.motis-project.org` hosts.
@@ -11,12 +19,12 @@ Current stable endpoints used or verified:
 | Journey planning | `GET /api/v6/plan` | Existing provider, updated from `/api/v1/plan` |
 | Stops in a map box | `GET /api/v6/map/stops` | Implemented |
 | Departure/arrival board | `GET /api/v6/stoptimes` | Implemented |
-| Routes serving a stop | `GET /api/v6/stop` | Verified; route metadata available |
-| Trip details | `GET /api/v6/trip` | Available, not yet surfaced |
+| Routes serving a stop | `GET /api/v6/stop` | Available and displayed on demand |
+| Trip details | `GET /api/v6/trip` | Available from a selected departure with a provider trip ID |
 | Trips in a map box | `GET /api/v6/map/trips` | Trip shapes/timetable, **not observed vehicle positions** |
 | Geocoding | `GET /api/v1/geocode` | Existing provider path |
 
-Requests send `NovaMaps-iOS/3.0 (https://github.com/Brabal01/nova-maps-ios)` as the User-Agent, as required by the Transitous usage policy. The project is open source and noncommercial.
+Requests send `NovaMaps-iOS/<installed-version> (https://github.com/Brabal01/nova-maps-ios/issues)` as the User-Agent. Source and operator attribution are visible alongside transit data. The V7 source carries the MIT license for the project's original material.
 
 Live validation on 2026-12-04:
 
@@ -28,10 +36,10 @@ Live validation on 2026-12-04:
 
 - `TransitStopSummary`: stable provider stop id, name, coordinate, Modes, optional parent station.
 - `TransitDeparture`: stable trip/stop/scheduled identity, line, headsign, mode, agency, colors, scheduled and expected time, platform, cancellation, realtime flag, accessibility where supplied.
-- `TransitBoard`: stop, ordered departures and fetch timestamp.
+- `TransitBoard`: ordered departures and fetch timestamp; the stop identity stays with the selected stop.
 - `TransitVehicleKind`: walk, bus, tram, metro, rail, ferry, trolleybus, funicular, other. MOTIS mode strings map through one shared initializer.
 
-A missing realtime timestamp does not become “on time”. The UI distinguishes **Live** from **Scheduled** and shows a delay only when a real predicted value differs from the timetable.
+A missing realtime timestamp leaves the row scheduled. The UI distinguishes observed times, predicted times and the timetable. Delay uses an actual provider update and scheduled time.
 
 ## 3. Stop layer
 

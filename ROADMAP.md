@@ -1,5 +1,7 @@
 # Roadmap
 
+The active milestone is V7 Final. See [V7 tracking](docs/V7_RADAR_ENGINE_PUBLIC_TRANSPORT.md) for build 47 and [visual QA](docs/design/V7_VISUAL_QA_REPORT.md) for acceptance. V8 remains deferred. Vehicle-position research may qualify individual regional providers independently of the worldwide Transitous timetable and journey adapter.
+
 ## Approved Development Direction (V6.1 → V13)
 
 All previously requested capabilities are preserved below. Unfinished items remain tracked explicitly until implemented and verified.

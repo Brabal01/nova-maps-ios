@@ -1,4 +1,24 @@
-# V6.10 screen redesign proposal
+# V7 screen redesign specification
+
+## V7 implementation checkpoint
+
+The owner approved adaptive white and charcoal, teal primary actions and the established blue route. The control inventory below originated in the independent V6.10 audit. Implementation and evidence for the current checkpoint are tracked separately in the [visual QA report](V7_VISUAL_QA_REPORT.md).
+
+| Surface | V7 checkpoint change | Remaining rendered review |
+|---|---|---|
+| Explorer, location and map layers | Search inset, three legible dock actions, combined map rail, map-only radar consent, direct transit toggle. | Small and accessibility text, landscape, reachability, attribution. |
+| Search, categories and place | Direct directions per result with independent row selection, framed keyboard list, explicit empty/error states, full-width Directions and secondary actions. | Czech result and return journeys, keyboard geometry, saved and recent behavior. |
+| Route planner and itinerary | Reachable endpoint rows and labels, labeled mode controls, contextual provider selection, preserved optimizer and schedule controls, actual per-route providers and unsupported avoidances. | Ordinary and multi-stop journeys, drag/keyboard accessibility, compare and Apply. |
+| Driving, lanes and signs | Adaptive maneuver surface, separate secondary guidance, road-warning and speed instruments grouped near the bottom, motorway context uses the same surface. | Physical distraction, all density modes, warning placement, long road names. |
+| Walking, cycling and maneuver preview | Mode-sensitive icons and constraints, shared arrival dock, visible live/preview/manual distinctions and dedicated camera actions. | Real gestures, continuous walking, landscape and zoom ownership. |
+| Free Drive | Current road in compact journey area when known, destination action, speed/limit and warning cluster. | No guided state, GPS and foreground lifecycle, actual sound and muted behavior. |
+| Transit map, departure board and trip detail | Native markers, source links, exact journey times, observed versus predicted events, served lines, trip detail and local favorites. | Test-fixture visual journey, feed-specific browser checks, physical readability. |
+| Transit planning | Provider-backed filters, a detailed timeline and source links. | No-match states, realtime and scheduled cases, operator coverage. |
+| Parking, motorway, itinerary, stop arrival and recovery | Motorway and available existing shared surfaces receive the adaptive treatment. Active guidance edit transaction and recovery validation change. | Dedicated screen-by-screen visual pass, Stay/Continue, park-to-walk, invalid recovery. |
+| Saved places, saved trips, parked car and trip summary | Existing system controls and shared surfaces retain their destinations and actions. | Dedicated consistency, touch-target and accessibility pass. |
+| Settings, diagnostics, permission, GPS loss and offline | Settings regrouped by task. Shared state notices use the same presentation. | Confirm every old preference path, all offline/GPS variants and VoiceOver. |
+
+## Historical design proposal
 
 ## Visual baseline
 

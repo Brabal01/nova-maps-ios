@@ -1,5 +1,7 @@
 # Nova Maps
 
+Nova Maps is a free, noncommercial project. Its original code and documentation are available under the [MIT License](LICENSE). See [third-party notices and license scope](THIRD_PARTY_NOTICES.md), including the exclusions for earlier assets and the separate terms governing live provider data.
+
 ## V4.1 navigation accuracy
 
 V4.1 corrects maneuver placement, selection, symbols, spoken guidance and presentation rounding. See the [audit and field test plan](docs/V4_1_NAVIGATION_ACCURACY.md) and [routing source decisions](docs/DATA_LICENSING.md).
