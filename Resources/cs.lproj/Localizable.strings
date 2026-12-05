@@ -1370,6 +1370,7 @@
 "The service-area provider is unavailable. No data is invented." = "Poskytovatel servisních oblastí není dostupný. Žádná data se nevymýšlejí.";
 
 /* V7 interface, route recovery and transit */
+"Review stopped trip" = "Zkontrolovat přerušenou trasu";
 "Automatic" = "Automaticky";
 "Revoke radar map consent" = "Odvolat souhlas s radarovou mapou";
 "Refresh failed. Showing the last fetched departures." = "Aktualizace se nezdařila. Zobrazují se naposledy načtené odjezdy.";

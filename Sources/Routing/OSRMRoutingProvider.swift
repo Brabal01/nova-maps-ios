@@ -198,7 +198,7 @@ final class OSRMRoutingProvider: RoutingProvider {
         case .keepLeft: base = String(localized: "Keep left")
         case .keepRight: base = String(localized: "Keep right")
         case .merge: base = String(localized: "Merge")
-        case .rampOn: base = String(localized: "Take the ramp")
+        case .rampStraight, .rampOn: base = String(localized: "Take the ramp")
         case .rampOff, .exit: base = String(localized: "Take the exit")
         case .uTurn: base = String(localized: "Make a U-turn")
         case .roundaboutEnter, .roundaboutExit:

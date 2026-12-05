@@ -20,6 +20,15 @@ struct ParkedCarView: View {
                         LabeledContent("Saved", value: location.savedAt.formatted(date: .abbreviated,
                                                                                time: .shortened))
                     }
+                    Section {
+                        Button {
+                            onWalk(RouteWaypoint.coordinate(location.point, title: location.title))
+                            dismiss()
+                        } label: {
+                            Label("Walk to parked car", systemImage: "figure.walk")
+                        }
+                        .buttonStyle(NovaPrimaryActionStyle())
+                    }
                     Section("Details") {
                         TextField("Floor or section", text: $floor)
                         TextField("Parking note", text: $notes, axis: .vertical)
@@ -34,10 +43,6 @@ struct ParkedCarView: View {
                             store.save(point: point, notes: notes, floor: floor)
                         }
                         .disabled(currentPoint() == nil)
-                        Button("Walk to parked car", systemImage: "figure.walk") {
-                            onWalk(RouteWaypoint.coordinate(location.point, title: location.title))
-                            dismiss()
-                        }
                         Button("Remove parked car", systemImage: "trash", role: .destructive) {
                             confirmation = true
                         }
@@ -55,6 +60,7 @@ struct ParkedCarView: View {
                         .accessibilityIdentifier("saveParkedCar")
                     } footer: {
                         Text("Nova Maps does not automatically detect parking or run background location tracking. Save the position explicitly when you park.")
+                        if currentPoint() == nil { Text("Waiting for a reliable GPS fix.") }
                     }
                 }
             }

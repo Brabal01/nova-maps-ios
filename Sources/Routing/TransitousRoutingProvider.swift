@@ -7,6 +7,8 @@ final class TransitousRoutingProvider: RoutingProvider {
     private let session: URLSession
     private var cache: [CacheKey: (timestamp: Date, options: [LegOption])] = [:]
     private let cacheTTL: TimeInterval = 30
+    private var recentRequests: [Date] = []
+    private var nextRequest = Date.distantPast
 
     private struct CacheKey: Hashable {
         let startLat: Int
@@ -26,7 +28,8 @@ final class TransitousRoutingProvider: RoutingProvider {
 
     func options(for leg: LegRequest) async throws -> [LegOption] {
         guard leg.mode == .transit else { throw RoutingIssue.unsupportedMode }
-        let targetDate = leg.schedule.date ?? Date()
+        let now = Date()
+        let targetDate = leg.schedule.date ?? now
         let key = CacheKey(
             startLat: Int((leg.start.latitude * 10_000).rounded()),
             startLon: Int((leg.start.longitude * 10_000).rounded()),
@@ -37,7 +40,8 @@ final class TransitousRoutingProvider: RoutingProvider {
             wantsAlternatives: leg.wantsAlternatives,
             filters: leg.preferences.transit
         )
-        if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) <= cacheTTL {
+        if let cached = cache[key], now.timeIntervalSince(cached.timestamp) <= cacheTTL {
+            guard !cached.options.isEmpty else { throw RoutingIssue.noRoute }
             return cached.options
         }
 
@@ -46,16 +50,25 @@ final class TransitousRoutingProvider: RoutingProvider {
 
         do {
             try Task.checkCancellation()
+            recentRequests.removeAll { now.timeIntervalSince($0) >= 900 }
+            guard now >= nextRequest, recentRequests.count < 12 else { throw RoutingIssue.throttled }
+            recentRequests.append(now)
+            nextRequest = now.addingTimeInterval(2)
             let (data, response) = try await session.data(for: request)
             try Task.checkCancellation()
             if let http = response as? HTTPURLResponse {
-                if http.statusCode == 429 { throw RoutingIssue.throttled }
+                if http.statusCode == 429 {
+                    let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+                    nextRequest = max(nextRequest, Date().addingTimeInterval(max(60, retryAfter ?? 0)))
+                    throw RoutingIssue.throttled
+                }
                 if !(200...299).contains(http.statusCode) { throw RoutingIssue.unavailable }
             }
-            let parsed = try Self.decode(data, preferences: leg.preferences.transit)
-            guard !parsed.isEmpty else { throw RoutingIssue.noRoute }
+            let candidates = try Self.decode(data, preferences: leg.preferences.transit)
+            let parsed = Array(candidates.prefix(leg.wantsAlternatives ? 4 : 1))
             cache[key] = (Date(), parsed)
             if cache.count > 25 { cache.removeAll() }
+            guard !parsed.isEmpty else { throw RoutingIssue.noRoute }
             return parsed
         } catch is CancellationError {
             throw CancellationError()
@@ -122,14 +135,10 @@ final class TransitousRoutingProvider: RoutingProvider {
         var hasRealTime = false
 
         for leg in itinerary.legs {
-            let precision = leg.legGeometry?.precision ?? 7
-            var legPoints = leg.legGeometry.map { PolylineCodec.decode($0.points, precision: precision) } ?? []
-            if legPoints.count < 2,
-               let from = GeoPoint(latitude: leg.from.lat, longitude: leg.from.lon),
-               let to = GeoPoint(latitude: leg.to.lat, longitude: leg.to.lon) {
-                legPoints = [from, to]
-            }
-            guard let firstPoint = legPoints.first, let lastPoint = legPoints.last else { continue }
+            guard let geometry = leg.legGeometry else { return nil }
+            let legPoints = PolylineCodec.decode(geometry.points, precision: geometry.precision ?? 6)
+            guard legPoints.count >= 2, let firstPoint = legPoints.first,
+                  let lastPoint = legPoints.last else { return nil }
             if combinedGeometry.last == firstPoint {
                 combinedGeometry.append(contentsOf: legPoints.dropFirst())
             } else {

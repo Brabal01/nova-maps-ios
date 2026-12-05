@@ -22,7 +22,7 @@ struct MotorwayAssistantView: View {
     private var nextExit: (number: String?, label: String?)? {
         guard let progress = session.progress else { return nil }
         for step in [progress.current, progress.following].compactMap({ $0 }) {
-            guard [.exit, .fork, .rampOn, .merge].contains(step.kind) else { continue }
+            guard [.exit, .fork, .rampStraight, .rampOn, .merge].contains(step.kind) else { continue }
             let number = step.signpost?.displayExitNumber
                 ?? step.exitNumber.map { String($0) }
             let label = step.signpost?.primaryLabel

@@ -5,6 +5,7 @@ import Foundation
 /// selected; no continuous location trace is kept.
 struct RouteDraftSnapshot: Codable, Equatable, Sendable {
     struct Waypoint: Codable, Equatable, Sendable {
+        var id: UUID?
         var reference: RouteReference?
         var point: GeoPoint?
         var title: String
@@ -18,6 +19,7 @@ struct RouteDraftSnapshot: Codable, Equatable, Sendable {
         var verifiedOpeningHours: WaypointOpeningHours?
 
         init(_ waypoint: RouteWaypoint) {
+            id = waypoint.id
             reference = waypoint.reference
             point = waypoint.point
             title = waypoint.title
@@ -32,7 +34,7 @@ struct RouteDraftSnapshot: Codable, Equatable, Sendable {
         }
 
         var routeWaypoint: RouteWaypoint {
-            RouteWaypoint(
+            var waypoint = RouteWaypoint(
                 reference: reference,
                 point: point,
                 title: title,
@@ -45,6 +47,8 @@ struct RouteDraftSnapshot: Codable, Equatable, Sendable {
                 openingHoursRequirement: openingHoursRequirement,
                 verifiedOpeningHours: verifiedOpeningHours
             )
+            if let id { waypoint.id = id }
+            return waypoint
         }
     }
 

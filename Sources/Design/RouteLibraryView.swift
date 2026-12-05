@@ -117,7 +117,7 @@ struct RouteLibraryView: View {
                     Image(systemName: record.favorite ? "star.fill" : "star")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(record.favorite ? Color.yellow : Color.secondary)
-                        .frame(width: 34, height: 44)
+                        .novaHitTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(record.favorite ? "Remove favorite" : "Mark favorite")

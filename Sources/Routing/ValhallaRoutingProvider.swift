@@ -325,7 +325,7 @@ final class ValhallaRoutingProvider: RoutingProvider {
         case 14: return .sharpLeft
         case 15: return .left
         case 16: return .slightLeft
-        case 17: return .straight
+        case 17: return .rampStraight
         case 18, 19: return .rampOn
         case 20, 21: return .exit
         case 22: return .straight

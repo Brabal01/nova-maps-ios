@@ -547,7 +547,7 @@ struct NavigationScreen: View {
         guard session.mode == .driving, session.roadOptions.showHighwaySignboards,
               let sign = step.signpost, sign.hasDisplayableContent else { return nil }
         switch step.kind {
-        case .exit, .rampOn, .merge, .fork:
+        case .exit, .rampStraight, .rampOn, .merge, .fork:
             return sign
         default:
             return step.step.isHighway == true ? sign : nil
@@ -845,11 +845,12 @@ struct NavigationScreen: View {
     // MARK: - Right-Side Floating Liquid Glass Controls
 
     private var floatingMapButtons: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             CompassControlButton(
                 mapHeading: liveMapHeading,
                 orientation: activeOrientationMode,
-                size: 46
+                size: 46,
+                embedded: true
             ) {
                 NovaHaptics.selection(enabled: mapSettings.haptics)
                 handleNavigationCompassTap()
@@ -863,7 +864,7 @@ struct NavigationScreen: View {
                     Image(systemName: session.voicePaused ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(session.voicePaused ? NovaPalette.critical : Color.primary)
-                        .novaGlassCircle(size: 46)
+                        .novaHitTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(LocalizedStringKey(session.voicePaused ? "Resume voice" : "Pause voice"))
@@ -883,7 +884,7 @@ struct NavigationScreen: View {
                 Text(pitch ? "2D" : "3D")
                     .font(.caption.weight(.heavy))
                     .foregroundStyle(pitch ? NovaPalette.accent : Color.primary)
-                    .novaGlassCircle(size: 46)
+                    .novaHitTarget()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(LocalizedStringKey(pitch ? "Switch to 2D" : "Switch to 3D"))
@@ -897,7 +898,7 @@ struct NavigationScreen: View {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(camera == .routeOverview ? NovaPalette.accent : Color.primary)
-                        .novaGlassCircle(size: 46)
+                        .novaHitTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Fit route on map")
@@ -912,7 +913,7 @@ struct NavigationScreen: View {
                     Image(systemName: "location.fill")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(NovaPalette.accent)
-                        .novaGlassCircle(size: 46)
+                        .novaHitTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(LocalizedStringKey(maneuverPreview.isPreviewing
@@ -921,6 +922,7 @@ struct NavigationScreen: View {
                 .transition(.scale(scale: 0.7).combined(with: .opacity))
             }
         }
+        .novaSurface(floatingControl: true, radius: 22)
     }
 
     // MARK: - Bottom-Left Speedometer & European Speed Limit Sign
@@ -1313,23 +1315,24 @@ struct NavigationScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 VStack(spacing: 8) {
+                    Button {
+                        if session.stayedAtWaypoint { session.continueAfterStay() }
+                        else { session.continueFromWaypoint() }
+                    } label: {
+                        Label("Continue navigation", systemImage: "location.fill")
+                    }
+                    .buttonStyle(NovaPrimaryActionStyle())
                     HStack(spacing: 8) {
-                        if session.stayedAtWaypoint {
-                            Button("Continue driving") { session.continueAfterStay() }
-                                .buttonStyle(.borderedProminent)
-                        } else {
-                            Button("Continue driving") { session.continueFromWaypoint() }
-                                .buttonStyle(.borderedProminent)
+                        if !session.stayedAtWaypoint {
                             Button("Stay at stop") { session.stayAtWaypoint() }
                                 .buttonStyle(.bordered)
                         }
-                    }
-                    HStack(spacing: 8) {
                         Button("Edit remaining stops") { sheet = .waypoints }
                             .buttonStyle(.bordered)
                         Button("End navigation", role: .destructive) { session.end() }
                             .buttonStyle(.bordered)
                     }
+                    .controlSize(.large)
                 }
                 .font(.caption.weight(.bold))
             }

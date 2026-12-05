@@ -73,6 +73,14 @@ final class RoutingArchitectureTests: XCTestCase {
         XCTAssertEqual(opt.steps[1].duration, 25.0)
     }
 
+    func testValhallaStraightRampRetainsNeutralRampSemantics() {
+        XCTAssertEqual(ValhallaRoutingProvider.mapManeuverType(8), .straight)
+        XCTAssertEqual(ValhallaRoutingProvider.mapManeuverType(17), .rampStraight)
+        XCTAssertEqual(ValhallaRoutingProvider.mapManeuverType(18), .rampOn)
+        XCTAssertEqual(ValhallaRoutingProvider.mapManeuverType(20), .exit)
+        XCTAssertEqual(NavigationManeuver.Kind.rampStraight.symbol, "arrow.up.square")
+    }
+
     func testOSRMDecoderParsesLaneGuidanceAndSignposts() throws {
         let json = """
         {

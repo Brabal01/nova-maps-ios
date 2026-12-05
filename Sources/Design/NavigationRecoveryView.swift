@@ -68,7 +68,7 @@ struct NavigationRecoveryView: View {
                                     .frame(width: 20)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(stop.publicTitle ?? stop.customName ?? String(localized: "Stop"))
-                                        .lineLimit(1)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     if stop.needsVerification {
                                         Text("Verify this stop")
                                             .font(.caption2)
@@ -89,11 +89,6 @@ struct NavigationRecoveryView: View {
                         }
                     }
                     Section {
-                        Button("Continue navigation", systemImage: "location.fill") {
-                            dismiss()
-                            onContinue()
-                        }
-                        .buttonStyle(.borderedProminent)
                         Button("Discard saved trip", role: .destructive) {
                             dismiss()
                             onDiscard()
@@ -107,6 +102,24 @@ struct NavigationRecoveryView: View {
             }
             .navigationTitle("Restore navigation")
             .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let recovery {
+                    Button {
+                        dismiss()
+                        onContinue()
+                    } label: {
+                        Label(
+                            recovery.lifecycle == .stayingAtStop || recovery.lifecycle == .arrivedAtStop
+                                ? "Review stopped trip" : "Continue navigation",
+                            systemImage: "location.fill"
+                        )
+                    }
+                    .buttonStyle(NovaPrimaryActionStyle())
+                    .padding(NovaLayout.gutter)
+                    .background(NovaPalette.cardSolid)
+                    .accessibilityIdentifier("recoveryContinue")
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }

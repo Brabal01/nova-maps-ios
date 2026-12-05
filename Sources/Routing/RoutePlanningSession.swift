@@ -556,6 +556,7 @@ final class RoutePlanningSession {
         }
         pushUndo(draft)
         draft = preview.candidateDraft
+        if let snapshot = RouteDraftSnapshot(draft) { draftStore.store(snapshot) }
         resolvedWaypoints = draft.ordered
         lastAcceptedPlan = preview.candidatePlan
         state = .ready(preview.candidatePlan)

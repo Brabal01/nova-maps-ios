@@ -65,6 +65,7 @@ struct TransitFavoritesView: View {
                         } label: {
                             Image(systemName: "star.fill")
                                 .foregroundStyle(NovaPalette.accent)
+                                .novaHitTarget()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove favorite stop")

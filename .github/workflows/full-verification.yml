@@ -119,6 +119,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 56
         shell: bash
+        env:
+          NOVAMAPS_RUN_UNIT_TESTS: ${{ inputs.run_unit_tests }}
+          NOVAMAPS_RUN_UI_TESTS: ${{ inputs.run_ui_tests }}
         run: bash scripts/test-ios.sh
 
       - name: Run Release (SideStore) smoke tests on iPhone simulator

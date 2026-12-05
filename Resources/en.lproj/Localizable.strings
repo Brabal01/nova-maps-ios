@@ -1248,6 +1248,7 @@
 "The service-area provider is unavailable. No data is invented." = "The service-area provider is unavailable. No data is invented.";
 
 /* V7 interface, route recovery and transit */
+"Review stopped trip" = "Review stopped trip";
 "Automatic" = "Automatic";
 "Revoke radar map consent" = "Revoke radar map consent";
 "Refresh failed. Showing the last fetched departures." = "Refresh failed. Showing the last fetched departures.";

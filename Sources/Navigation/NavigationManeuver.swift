@@ -3,7 +3,7 @@ import Foundation
 struct NavigationManeuver: Equatable, Sendable {
     enum Kind: String, Hashable, Sendable {
         case unknown, straight, left, right, slightLeft, slightRight, sharpLeft, sharpRight
-        case keepLeft, keepRight, fork, merge, rampOn, exit, uTurn, roundabout, ferry, waypoint, destination
+        case keepLeft, keepRight, fork, merge, rampStraight, rampOn, exit, uTurn, roundabout, ferry, waypoint, destination
 
         var symbol: String {
             switch self {
@@ -15,6 +15,7 @@ struct NavigationManeuver: Equatable, Sendable {
             case .slightRight, .keepRight: "arrow.up.right"
             case .fork: "arrow.triangle.branch"
             case .merge: "arrow.merge"
+            case .rampStraight: "arrow.up.square"
             case .rampOn: "arrow.up.right.square"
             case .exit: "arrow.up.right.square"
             case .uTurn: "arrow.uturn.down"
@@ -28,7 +29,7 @@ struct NavigationManeuver: Equatable, Sendable {
         var isTurn: Bool {
             switch self {
             case .left, .right, .slightLeft, .slightRight, .sharpLeft, .sharpRight,
-                 .uTurn, .roundabout, .exit, .rampOn, .keepLeft, .keepRight, .fork, .merge:
+                 .uTurn, .roundabout, .exit, .rampStraight, .rampOn, .keepLeft, .keepRight, .fork, .merge:
                 return true
             default:
                 return false
@@ -225,6 +226,7 @@ enum ManeuverResolver {
         case .keepLeft: .keepLeft
         case .keepRight: .keepRight
         case .merge: .merge
+        case .rampStraight: .rampStraight
         case .rampOn: .rampOn
         case .rampOff, .exit: .exit
         case .uTurn: .uTurn

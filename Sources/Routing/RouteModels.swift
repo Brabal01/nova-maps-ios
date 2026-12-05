@@ -616,7 +616,7 @@ struct LaneGuidance: Equatable, Sendable {
 
 enum StructuredManeuverKind: String, Codable, Hashable, Sendable {
     case unknown, depart, straight, left, right, slightLeft, slightRight, sharpLeft, sharpRight
-    case keepLeft, keepRight, merge, rampOn, rampOff, exit, uTurn
+    case keepLeft, keepRight, merge, rampStraight, rampOn, rampOff, exit, uTurn
     case roundaboutEnter, roundaboutExit, ferry, waypoint, destination
 }
 
