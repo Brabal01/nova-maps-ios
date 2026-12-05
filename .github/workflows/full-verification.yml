@@ -89,6 +89,14 @@ jobs:
         shell: bash
         run: bash scripts/build-ipa.sh
 
+      - name: Surface arm64 build errors
+        if: ${{ !cancelled() && steps.sidestore.outcome == 'failure' }}
+        shell: bash
+        run: |
+          grep -E "error:" build/logs/device-build.log 2>/dev/null | head -25 | while IFS= read -r line; do
+            echo "::error::$line"
+          done || true
+
       - name: Compile Full configuration
         if: ${{ inputs.verify_full && !inputs.guidance_smoke_only }}
         shell: bash

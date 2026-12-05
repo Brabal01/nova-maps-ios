@@ -143,7 +143,7 @@ enum NavigationCameraMath {
             (followingManeuverKind?.isTurn == true)
         let approachWindow: Double = switch maneuverKind {
         case .roundabout, .sharpLeft, .sharpRight, .uTurn: 380
-        case .exit, .rampOn, .fork, .merge: 450
+        case .exit, .rampStraight, .rampOn, .fork, .merge: 450
         default: followingSoon ? 440 : 340
         }
         guard maneuverDistance < approachWindow else { return clampedBase }
@@ -157,7 +157,7 @@ enum NavigationCameraMath {
         case .driving:
             let complexityTightening: Double = switch maneuverKind {
             case .roundabout, .sharpLeft, .sharpRight, .uTurn: 0.85
-            case .exit, .rampOn, .fork, .merge: 0.92
+            case .exit, .rampStraight, .rampOn, .fork, .merge: 0.92
             default: 1.0
             }
             let consecutiveBoost = followingSoon ? 1.06 : 1.0

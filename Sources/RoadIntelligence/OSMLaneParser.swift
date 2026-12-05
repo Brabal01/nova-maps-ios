@@ -448,7 +448,7 @@ enum OSMLaneParser {
             return [.uTurn, .sharpLeft, .left]
         // Exit, ramp, merge, fork and roundabout lanes must be resolved from the verified
         // departure movement, not guessed from the maneuver name or driving side.
-        case .exit, .rampOn, .merge, .fork, .roundabout,
+        case .exit, .rampStraight, .rampOn, .merge, .fork, .roundabout,
              .unknown, .destination, .waypoint, .ferry:
             return []
         }

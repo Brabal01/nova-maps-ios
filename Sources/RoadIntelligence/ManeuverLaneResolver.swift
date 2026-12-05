@@ -105,7 +105,7 @@ enum ManeuverLaneResolver {
     static func displayWindow(for maneuver: NavigationManeuver, speed: Double?) -> Double {
         let pace = max(0, speed ?? 0)
         let highway = maneuver.step.isHighway == true ||
-            [.exit, .rampOn, .merge, .fork].contains(maneuver.kind)
+            [.exit, .rampStraight, .rampOn, .merge, .fork].contains(maneuver.kind)
         if highway {
             return min(1_500, max(500, pace * 18))
         }

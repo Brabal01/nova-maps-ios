@@ -35,18 +35,17 @@ if [[ -e "$result_path" ]]; then
 fi
 
 primary_status=0
-test_selection=()
+test_options=(-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2)
 if [[ ${NOVAMAPS_RUN_UNIT_TESTS:-true} == false ]]; then
-  test_selection+=(-skip-testing:NovaMapsTests)
+  test_options+=(-skip-testing:NovaMapsTests)
 fi
 if [[ ${NOVAMAPS_RUN_UI_TESTS:-true} == false ]]; then
-  test_selection+=(-skip-testing:NovaMapsUITests)
+  test_options+=(-skip-testing:NovaMapsUITests)
 fi
 xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
   -destination "id=$simulator_id" -destination-timeout 180 \
   -derivedDataPath build/simulator -resultBundlePath "$result_path" \
-  -parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
-  "${test_selection[@]}" test 2>&1 | tee build/logs/simulator-tests.log || primary_status=$?
+  "${test_options[@]}" test 2>&1 | tee build/logs/simulator-tests.log || primary_status=$?
 
 if [[ ${CI:-} == true ]]; then
   # Keep a single active simulator while switching device profiles on the runner.
