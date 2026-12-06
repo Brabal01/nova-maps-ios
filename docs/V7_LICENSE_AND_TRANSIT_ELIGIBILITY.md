@@ -46,6 +46,8 @@ A single filtered journey request between Olomouc city center and the rail stati
 
 After license publication, a two-request check on the stable service near Embarcadero in San Francisco returned 10 stops. The board for Market St & Main St returned five scheduled departures in the America/Los_Angeles timezone, including SFMTA 14 toward Ferry Plaza. The sample contained no realtime updates or cancellations. It confirms working results and an honest scheduled-only case outside Europe.
 
+The official MassDOT GTFS Realtime trip update for Boston bus 112 and the corresponding stable Transitous trip agreed on three skipped stops. Transitous returned one matching segment with 46 stop calls and marked Bennington St at Neptune Rd, Bennington St at Chelsea St and 467 Chelsea St at Eagle Square as cancelled calls. The segment itself remained in service. This validates the production fields for stop-level cancellations separately from complete service cancellation. [MassDOT GTFS Realtime](https://github.com/mbta/gtfs-documentation/blob/master/reference/gtfs-realtime.md) · [MOTIS trip contract](https://github.com/motis-project/motis/blob/master/openapi.yaml)
+
 ## Observed vehicle position candidates
 
 | Source | Result |

@@ -353,7 +353,44 @@ struct MapCanvas: UIViewRepresentable {
             parent.onManualMapMove()
         }
 
+        private var pendingViewportRegionGesture = false
+
+        func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
+            guard parent.navigationActive else { return }
+            if mapViewHasActiveUserGesture(mapView) {
+                pendingViewportRegionGesture = true
+                if !navigationGestures.isManual {
+                    navigationCamera.interruptForManualGesture()
+                    parent.onNavigationGesture?(true)
+                }
+            }
+        }
+
+        private func mapViewHasActiveUserGesture(_ mapView: MKMapView) -> Bool {
+            func hasActiveGesture(in view: UIView) -> Bool {
+                if let recognizers = view.gestureRecognizers {
+                    for recognizer in recognizers {
+                        if recognizer.state == .began || recognizer.state == .changed {
+                            if recognizer is UIPanGestureRecognizer ||
+                                recognizer is UIPinchGestureRecognizer ||
+                                recognizer is UIRotationGestureRecognizer {
+                                return true
+                            }
+                        }
+                    }
+                }
+                return view.subviews.contains { hasActiveGesture(in: $0) }
+            }
+            return hasActiveGesture(in: mapView)
+        }
+
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            if parent.navigationActive && pendingViewportRegionGesture {
+                pendingViewportRegionGesture = false
+                if !navigationGestures.isManual {
+                    parent.onNavigationGesture?(false)
+                }
+            }
             if !parent.navigationActive && !parent.planningRoute && !parent.searchPlaces.isEmpty {
                 let selectedID = parent.searchPlaces.contains(where: { $0.id == parent.engine.selection?.searchResultID })
                     ? parent.engine.selection?.searchResultID : nil

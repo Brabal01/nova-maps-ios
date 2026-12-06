@@ -12,11 +12,25 @@ enum PanelHeight: Int, Equatable {
     }
 
     func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
+        guard available.isFinite, available > 0 else { return 0 }
         let safeAvailable = max(0, available - 115)
         switch self {
-        case .compact: return results ? 58 : 0
-        case .middle: return results ? min(safeAvailable * 0.34, 250) : min(safeAvailable * 0.46, 330)
-        case .expanded: return editing ? min(safeAvailable * 0.72, 390) : min(safeAvailable * 0.70, 560)
+        case .compact:
+            return results ? 58 : 0
+        case .middle:
+            if editing {
+                return max(88, min(safeAvailable * 0.68, 280))
+            }
+            return results ? min(safeAvailable * 0.34, 250) : min(safeAvailable * 0.46, 330)
+        case .expanded:
+            if editing {
+                // `available` already excludes the keyboard via SwiftUI's native keyboard safe area.
+                // Reserve only the panel header + a small top map strip so the search surface sits
+                // flush on the keyboard with maximum scrollable height.
+                let headerAndTopMargin: CGFloat = available < 320 ? 104 : 124
+                return max(88, min(available - headerAndTopMargin, available * 0.86))
+            }
+            return min(safeAvailable * 0.70, 560)
         }
     }
 

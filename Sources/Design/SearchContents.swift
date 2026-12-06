@@ -305,12 +305,13 @@ struct SearchContents: View {
                             .foregroundStyle(NovaPalette.accent)
                     }
                     VStack(spacing: 0) {
-                        let places = Array(library.recentPlaces.prefix(5))
+                        let places = Array(library.recentPlaces.prefix(8))
                         ForEach(places) { entry in
                             HStack(spacing: 6) {
                                 row(title: Text(entry.title), subtitle: entry.subtitle, icon: "mappin.and.ellipse", tint: NovaPalette.accent) {
                                     onRecentPlace(entry)
                                 }
+                                .accessibilityIdentifier("recentPlaceRow")
                                 Button {
                                     library.removeRecentPlace(id: entry.id)
                                 } label: {

@@ -28,7 +28,6 @@ struct ExplorerView: View {
     @State private var searchCameraDecision: SearchCameraDecision?
     @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
-    @State private var keyboardHeight: CGFloat = 0
     @State private var returnSearchViewport: MKCoordinateRegion?
     @State private var routePlannerReturnViewport: MKCoordinateRegion?
     @State private var offersAreaSearch = false
@@ -63,7 +62,11 @@ struct ExplorerView: View {
         if InterfaceFixtures.enabled {
             _search = State(initialValue: SearchEngine(provider: InterfaceFixtures.Places()))
             _routes = State(initialValue: RouteFlow(provider: InterfaceFixtures.Routes(), defaults: InterfaceFixtures.defaults))
-            _library = State(initialValue: LocalLibrary(defaults: InterfaceFixtures.defaults))
+            let fixtureLibrary = LocalLibrary(defaults: InterfaceFixtures.defaults)
+            if InterfaceFixtures.recentHistoryEnabled {
+                InterfaceFixtures.seedRecentHistory(in: fixtureLibrary)
+            }
+            _library = State(initialValue: fixtureLibrary)
         }
         if InterfaceLayerFixtures.enabled {
             let defaults = UserDefaults(suiteName: "cz.novamaps.ios.ui-layer-fixtures") ?? InterfaceFixtures.defaults
@@ -357,16 +360,8 @@ struct ExplorerView: View {
 
                 // Bottom Liquid Glass Dock / Sheet
                 panelContent(availableHeight: geometry.size.height, availableWidth: geometry.size.width)
-                    .padding(.bottom, searchFocused ? keyboardHeight : 0)
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            let overlap = max(0, UIScreen.main.bounds.height - frame.minY)
-            keyboardHeight = overlap.isFinite ? overlap : 0
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardHeight = 0
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottom)
         }
         .tint(NovaPalette.accent)
         .onChange(of: location.access) { _, access in
@@ -602,17 +597,21 @@ struct ExplorerView: View {
     // MARK: - Bottom Liquid Glass Dock / Sheet
 
     private func panelContent(availableHeight: CGFloat, availableWidth: CGFloat) -> some View {
+        let isKeyboardEditing = searchFocused || routes.target != nil
         let compactPicking = routes.isPickingOnMap || presentation.context == .measurement && !routes.isOpen
         let showsHandle = !compactPicking && (routes.isOpen || presentation.context != .browse || panel != .compact)
         let heights = [PanelHeight.compact, .middle, .expanded].map {
-            $0.contentHeight(in: availableHeight, editing: searchFocused || routes.target != nil,
+            $0.contentHeight(in: availableHeight, editing: isKeyboardEditing,
                              results: !routes.isOpen && presentation.context == .search && !searchFocused)
         }
         return InteractivePanel(
             detents: heights, selection: panel.rawValue, allowsDrag: showsHandle,
             scrollID: routes.isPickingOnMap ? nil : routes.isOpen ? AnyHashable(routes.scrollSection) : AnyHashable(presentation.context),
             onSelection: { if let height = PanelHeight(rawValue: $0) { changePanelHeight(height) } },
-            onSettledHeight: { if abs(bottomPanelHeight - $0) > 2 { bottomPanelHeight = $0 } }
+            onSettledHeight: {
+                guard !isKeyboardEditing else { return }
+                if abs(bottomPanelHeight - $0) > 2 { bottomPanelHeight = $0 }
+            }
         ) {
           VStack(spacing: 0) {
             if showsHandle {
@@ -648,7 +647,7 @@ struct ExplorerView: View {
         }
         .frame(maxWidth: 620)
         .novaGlassSheet(topCornersOnly: true, radius: NovaLayout.panelRadius)
-        .ignoresSafeArea(.container, edges: searchFocused ? [] : .bottom)
+        .ignoresSafeArea(.container, edges: isKeyboardEditing ? [] : .bottom)
         .padding(.horizontal, availableWidth < 620 ? 0 : 12)
         .frame(maxWidth: .infinity)
     }

@@ -9,6 +9,19 @@ SideStore smoke on the published implementation SHA. Run local static checks whi
 the batch. The local macOS commands recorded below describe earlier handoffs. Use the
 [GitHub Actions checklist](LOCAL_RELEASE_CHECKLIST.md) for the next verification run.
 
+## Mandatory full-app walkthrough matrix
+
+| Area | Production entry | Current behavior / findings | Change & status | Evidence |
+|---|---|---|---|---|
+| Spuštění a návrat | `NovaMapsApp` → `ExplorerView` | Multi-suite UI fixture defaults leaked across full-suite runs; keyboard safe area double-counted on search focus. | Preserved multi-suite `--nova-uitest-reset`, single native keyboard inset owner. `IN_PROGRESS` | Checkpoint 1 (`NovaMapsApp.swift`, `ExplorerView.swift`) |
+| Mapa a ovládání | `ExplorerView` + `MapControls` + `MapCanvas` | Rail has permanent 2D/3D, top home category strip, duplicate Layers view, 32pt Layers close hit target. | Planned in Checkpoint 2 (blue dark redesign, bottom-right My Location, single Layers panel, contextual compass). `OPEN` | Pending Checkpoint 2 |
+| Hledání a místa | `ExplorerView.searchBar` → `SearchContents` → `PlaceDetailView` | Photo P1 bug: `.padding(.bottom, keyboardHeight)` inside keyboard-aware `GeometryReader` created ~114pt map gap above keyboard & clipped 5th row. | Fixed single keyboard inset owner, `PanelHeight` editing sizing, 8 synthetic recent fixtures + zero-gap UI assertions. Deep search/ranking pass in Checkpoint 3. `IN_PROGRESS` | Checkpoint 1 (`RedesignJourneyTests`, `ExplorerPresentationTests`) |
+| Plánovač | `RoutePlannerPanel` + `RouteFlow` + `RoutePlanningSession` | Mode switch stale-start risk & layout unification to verify. | Planned in Checkpoint 4. `OPEN` | Pending Checkpoint 4 |
+| Jízda a Free Drive | `NavigationScreen` + `NavigationSession` + `RadarLayerStore` | `V68ManeuverPreviewUITests` pinch gesture detection & `RadarLayerStore` double-debounce fixed in Checkpoint 1; mode-specific views & full radar pass in Checkpoint 4. | `MapCanvas` `regionWillChangeAnimated` gesture fallback + `RadarLayerStore` debounce dedup. `IN_PROGRESS` | Checkpoint 1 (`MapCanvas.swift`, `RadarLayerStore.swift`) |
+| Chůze, kolo a MHD | `NavigationScreen` + `TransitNavigationView` + `TransitousService` | `TransitLayerStore` double-debounce fixed; shared host budget (TRANSIT-003), active-trip foreground refresh (TRANSIT-002), and dedicated Walking/Cycling/Transit views pending. | `TransitLayerStore` debounce dedup. `IN_PROGRESS` | Checkpoint 1 (`TransitousService.swift`) |
+| Knihovna a nastavení | `SavedPlacesView` + `RouteLibraryView` + `SettingsView` + `LibraryImportExport` | Split Places/Routes/History, duplicate Layers in Settings, synchronous MainActor import preview (DATA-002). | Planned in Checkpoint 6. `OPEN` | Pending Checkpoint 6 |
+| Celý běh a distribuce | `Fast IPA Build` / `Full Verification` / SideStore / LiveContainer | 5 UI regressions from run `47633246707` addressed in Checkpoint 1; full end-to-end journeys & build 49 release pending. | Checkpoint 1 fixes ready for CI compile & verification. `IN_PROGRESS` | Pending CI & Checkpoint 7 |
+
 ## 30-ID registry snapshot
 
 | ID | State | Evidence / remaining acceptance |

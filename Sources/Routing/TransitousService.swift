@@ -468,6 +468,7 @@ final class TransitLayerStore {
     @ObservationIgnored private var requestTask: Task<Void, Never>?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var lastRequestKey: String?
+    @ObservationIgnored private var pendingRequestKey: String?
     @ObservationIgnored private var lastResultAt: Date?
 
     init(service: TransitousService = TransitousService()) {
@@ -537,13 +538,17 @@ final class TransitLayerStore {
             state = stops.isEmpty ? .empty : .available
             return
         }
+        if key == pendingRequestKey && debounceTask != nil { return }
+        if key == lastRequestKey && requestTask != nil { return }
         debounceTask?.cancel()
         requestTask?.cancel()
+        pendingRequestKey = key
         generation = UUID()
         let token = generation
         debounceTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(550)) } catch { return }
             guard let self, self.generation == token, self.enabled else { return }
+            self.pendingRequestKey = nil
             self.load(bounds, key: key, token: token)
         }
     }
@@ -588,6 +593,7 @@ final class TransitLayerStore {
     private func cancel() {
         debounceTask?.cancel()
         debounceTask = nil
+        pendingRequestKey = nil
         requestTask?.cancel()
         requestTask = nil
         generation = UUID()

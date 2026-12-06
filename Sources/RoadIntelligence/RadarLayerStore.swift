@@ -51,6 +51,7 @@ final class RadarLayerStore {
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     @ObservationIgnored private var lastViewport: RadarViewport?
     @ObservationIgnored private var lastRequest: RadarRequest?
+    @ObservationIgnored private var pendingRequest: RadarRequest?
     @ObservationIgnored private var lastResultAt: Date?
     @ObservationIgnored private var cachedBytesValue = 0
 
@@ -202,6 +203,7 @@ final class RadarLayerStore {
     }
 
     private func schedule(_ request: RadarRequest) {
+        if request == pendingRequest && debounceTask != nil { return }
         if request == lastRequest {
             if requestTask != nil { return }
             if diagnostics.lastError != nil, let attemptedAt = diagnostics.lastRequestAt,
@@ -210,11 +212,13 @@ final class RadarLayerStore {
         debounceTask?.cancel()
         requestTask?.cancel()
         requestTask = nil
+        pendingRequest = request
         generation = UUID()
         let token = generation
         debounceTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
             guard let self, !Task.isCancelled, self.generation == token else { return }
+            self.pendingRequest = nil
             self.start(request, token: token)
         }
     }
@@ -295,6 +299,7 @@ final class RadarLayerStore {
     private func cancel() {
         debounceTask?.cancel()
         debounceTask = nil
+        pendingRequest = nil
         requestTask?.cancel()
         requestTask = nil
         generation = UUID()

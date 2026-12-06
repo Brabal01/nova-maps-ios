@@ -62,34 +62,35 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                 .contentShape(Rectangle())
                 .simultaneousGesture(drag(binding: $headerDrag, fromScroll: false), including: allowsDrag ? .all : .none)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
-            Group {
-                if let scrollID, settled > 0 || visible > 0 {
-                    ScrollView {
-                        if visible > 0 || settled > 0 { detail() }
+            if settled > 0 || visible > 0 {
+                Group {
+                    if let scrollID {
+                        ScrollView {
+                            detail()
+                        }
+                            .scrollDismissesKeyboard(.interactively)
+                            .scrollBounceBehavior(.basedOnSize)
+                            .defaultScrollAnchor(.top)
+                            .onScrollGeometryChange(for: Bool.self) { geometry in
+                                geometry.contentOffset.y + geometry.contentInsets.top <= 1
+                            } action: { _, atTop in scrollAtTop = atTop }
+                            .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: true),
+                                                 including: allowsDrag ? .all : .none)
+                            .id(scrollID)
+                            .frame(height: visible, alignment: .top)
+                            .accessibilityIdentifier("explorerPanelScroll")
+                    } else {
+                        detail().fixedSize(horizontal: false, vertical: true)
+                            .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: false),
+                                                 including: allowsDrag ? .all : .none)
                     }
-                        .scrollDismissesKeyboard(.interactively)
-                        .scrollBounceBehavior(.basedOnSize)
-                        .defaultScrollAnchor(.top)
-                        .onScrollGeometryChange(for: Bool.self) { geometry in
-                            geometry.contentOffset.y + geometry.contentInsets.top <= 1
-                        } action: { _, atTop in scrollAtTop = atTop }
-                        .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: true),
-                                             including: allowsDrag ? .all : .none)
-                        .id(scrollID)
-                        .frame(height: visible, alignment: .top)
-                        .accessibilityIdentifier("explorerPanelScroll")
-                } else if scrollID == nil {
-                    detail().fixedSize(horizontal: false, vertical: true)
-                        .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: false),
-                                             including: allowsDrag ? .all : .none)
                 }
+                .frame(height: visible, alignment: .top)
+                .clipped()
+                .allowsHitTesting(visible > 1)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("explorerPanelViewport")
             }
-            .frame(height: visible, alignment: .top)
-            .clipped()
-            .allowsHitTesting(visible > 1)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("explorerPanelViewport")
-            .accessibilityHidden(settled == 0)
         }
         .animation(reduceMotion || translation != 0 ? nil : .snappy(duration: 0.28), value: visible)
         .onChange(of: settledHeight, initial: true) { _, value in

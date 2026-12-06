@@ -93,6 +93,23 @@ final class ExplorerPresentationTests: XCTestCase {
         XCTAssertTrue(map.annotations.isEmpty)
     }
 
+    func testPanelHeightEditingUsesKeyboardReducedViewportWithoutOverflow() {
+        // iPhone 14 keyboard-reduced GeometryReader height (~461 pt)
+        let editingExpanded = PanelHeight.expanded.contentHeight(in: 461, editing: true)
+        XCTAssertGreaterThanOrEqual(editingExpanded, 300)
+        XCTAssertLessThanOrEqual(editingExpanded, 461 - 120)
+
+        // Compact landscape keyboard height (~180 pt)
+        let landscapeEditing = PanelHeight.expanded.contentHeight(in: 180, editing: true)
+        XCTAssertGreaterThanOrEqual(landscapeEditing, 88)
+        XCTAssertLessThan(landscapeEditing, 180)
+
+        // Non-editing compact collapses to 0, results compact stays 58
+        XCTAssertEqual(PanelHeight.compact.contentHeight(in: 760, editing: false, results: false), 0)
+        XCTAssertEqual(PanelHeight.compact.contentHeight(in: 760, editing: false, results: true), 58)
+        XCTAssertEqual(PanelHeight.expanded.contentHeight(in: 0, editing: true), 0)
+    }
+
     private func place(_ name: String, at point: GeoPoint) -> PlaceResult {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: point.coordinate))
         item.name = name

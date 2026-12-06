@@ -13,6 +13,13 @@ struct NovaMapsApp: App {
         if ProcessInfo.processInfo.arguments.contains("--nova-uitest-reset"),
            let bundleID = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: bundleID)
+            for suite in [
+                "cz.novamaps.ios.ui-fixtures",
+                "cz.novamaps.ios.ui-layer-fixtures",
+                "cz.novamaps.ios.ui-recovery-fixtures"
+            ] {
+                UserDefaults.standard.removePersistentDomain(forName: suite)
+            }
         }
         #endif
         _settings = State(initialValue: MapSettings())

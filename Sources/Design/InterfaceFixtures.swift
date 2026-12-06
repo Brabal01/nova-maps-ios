@@ -6,6 +6,9 @@ import MapKit
 @MainActor
 enum InterfaceFixtures {
     static let enabled = ProcessInfo.processInfo.arguments.contains("--nova-uitest-fixtures")
+    static var recentHistoryEnabled: Bool {
+        ProcessInfo.processInfo.arguments.contains("--nova-uitest-recent-history")
+    }
     static var cityViewportEnabled: Bool {
         enabled || ProcessInfo.processInfo.arguments.contains("--nova-uitest-apple-search")
     }
@@ -14,6 +17,24 @@ enum InterfaceFixtures {
         center: CLLocationCoordinate2D(latitude: 49.594, longitude: 17.251),
         latitudinalMeters: 1_850, longitudinalMeters: 1_850
     )
+
+    static func seedRecentHistory(in library: LocalLibrary) {
+        let entries: [(String, String, Double, Double)] = [
+            ("Fixture Observatory", "Náměstí 8, Olomouc, Česko", 49.5991, 17.2580),
+            ("Fixture Market Hall", "Tržní 7, Olomouc, Česko", 49.5982, 17.2565),
+            ("Fixture Tower", "Věžní 6, Olomouc, Česko", 49.5973, 17.2550),
+            ("Fixture Harbor", "Přístavní 5, Olomouc, Česko", 49.5964, 17.2535),
+            ("Fixture Park", "Smetanovy sady 4, Olomouc, Česko", 49.5955, 17.2520),
+            ("Fixture Library", "Bezručova 3, Olomouc, Česko", 49.5946, 17.2505),
+            ("Fixture Station", "Jeremenkova 2, Olomouc, Česko", 49.5937, 17.2490),
+            ("Fixture Square", "Horní náměstí 1, Olomouc, Česko", 49.5928, 17.2475)
+        ]
+        for (title, subtitle, lat, lon) in entries {
+            if let point = GeoPoint(latitude: lat, longitude: lon) {
+                library.recordRecentPlace(title: title, subtitle: subtitle, point: point, provider: .apple)
+            }
+        }
+    }
 
     static func stoppedTrip() -> NavigationSession {
         let suite = "cz.novamaps.ios.ui-recovery-fixtures"
