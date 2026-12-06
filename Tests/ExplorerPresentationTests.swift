@@ -62,6 +62,13 @@ final class ExplorerPresentationTests: XCTestCase {
         let currentGeneration = coordinator.generation
         XCTAssertTrue(coordinator.presentIfCurrent(.settings, generation: currentGeneration))
         XCTAssertEqual(coordinator.destination, .settings)
+
+        coordinator.present(.recovery)
+        XCTAssertEqual(coordinator.modal, .recovery)
+        XCTAssertNil(coordinator.destination)
+        XCTAssertTrue(coordinator.isPresented)
+        coordinator.dismiss()
+        XCTAssertNil(coordinator.modal)
     }
 
     @MainActor

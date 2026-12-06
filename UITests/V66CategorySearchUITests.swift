@@ -31,16 +31,24 @@ final class V66CategorySearchUITests: XCTestCase {
     }
 
     @MainActor
-    func testRestaurantsFromUpperStripMatchMainPanelBehavior() {
+    func testHomeMapKeepsCategoriesInsideSearchAndCommitsCleanly() {
         let app = launchNova(arguments: ["--nova-uitest-fixtures"])
-        let upper = app.buttons["homeCategory.restaurants"]
-        XCTAssertTrue(upper.waitForExistence(timeout: 10))
-        upper.tap()
+        let search = app.textFields["placeSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        // Redesign Section 4: Categories live inside Search, keeping the Home map unobstructed.
+        XCTAssertFalse(app.buttons["homeCategory.restaurants"].exists)
+        XCTAssertTrue(app.buttons["mapLocationButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mapLayersButton"].waitForExistence(timeout: 5))
+
+        search.tap()
+        let category = app.buttons["placeCategory.restaurants"]
+        reveal(category, in: app)
+        category.tap()
 
         let compact = app.buttons["compactSearchResult"]
         XCTAssertTrue(compact.waitForExistence(timeout: 10))
         RunLoop.current.run(until: Date().addingTimeInterval(1.0))
         XCTAssertTrue(compact.exists)
-        capture("56-v66-upper-strip-restaurants")
+        capture("56-v66-search-category-restaurants")
     }
 }

@@ -19,12 +19,9 @@ struct ExplorerView: View {
     @State private var selectionCoordinator = PlaceSelectionCoordinator()
     @State private var cameraCoordinator = MapCameraCoordinator()
     @State private var radar = RadarLayerStore()
-    @State private var radarSelection: RadarEnforcementMarker?
-    @State private var showRadarSettings = false
     @State private var transit = TransitLayerStore()
     @State private var transitService = TransitousService()
     @State private var favoriteTransitStops = FavoriteTransitStopStore()
-    @State private var transitSelection: TransitStopSummary?
     @State private var searchCameraDecision: SearchCameraDecision?
     @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
@@ -37,7 +34,6 @@ struct ExplorerView: View {
     @State private var showRoadSetup = false
     @State private var pendingRoadStart: RoadStart?
     @State private var showLayersOverlay = false
-    @State private var showRecovery = false
     @State private var bottomPanelHeight: CGFloat = 152
     /// Guards against a second "Directions" tap restarting the planner while the first is loading.
     @State private var routePlannerOpenedAt = Date.distantPast
@@ -104,9 +100,7 @@ struct ExplorerView: View {
         !routes.isOpen && presentation.showsSearchMarkers ? search.places : []
     }
 
-    private var showsHomeCategories: Bool {
-        !routes.isOpen && presentation.context == .browse && !searchFocused && !showLayersOverlay
-    }
+    private var showsHomeCategories: Bool { false }
 
     var body: some View {
         Group {
@@ -244,8 +238,8 @@ struct ExplorerView: View {
                               }
                           },
                           onRoutePlaceTap: focusRoutePlace,
-                          onRadarMarker: { radarSelection = $0 },
-                          onTransitStop: { transitSelection = $0 },
+                          onRadarMarker: { sheets.present(.radarDetail($0)) },
+                          onTransitStop: { sheets.present(.transitDetail($0)) },
                           onManualMapMove: mapWillMoveManually, onViewportSettled: mapViewportSettled,
                           topOverlayInset: effectiveTopInset,
                           bottomOverlayInset: effectiveBottomInset,
@@ -267,72 +261,80 @@ struct ExplorerView: View {
                         }
                     }
 
-                // Top dynamic safe-area chrome (categories + status banners + right-side map controls)
-                VStack(spacing: 8) {
-                    if showsHomeCategories {
-                        homeCategoryStrip
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-
-                    HStack(alignment: .top, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            statusBanners
-                            if navigation.settings.road.radarMapEnabled {
-                                RadarLayerStatusPill(store: radar) { showRadarSettings = true }
+                // Exposed map chrome (top banners + top-right layers/compass, bottom-right My Location)
+                // stacked cleanly above the bottom dock so My Location stays in thumb reach without overlap.
+                VStack(spacing: 0) {
+                    VStack(spacing: 8) {
+                        HStack(alignment: .top, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                statusBanners
+                                if navigation.settings.road.radarMapEnabled {
+                                    RadarLayerStatusPill(store: radar) { sheets.present(.radarSettings) }
+                                }
+                                if settings.transitLayer {
+                                    TransitLayerStatusPill(store: transit)
+                                }
+                                if let availability = routes.trafficAvailability(settings: settings) {
+                                    TrafficCoverageLabel(availability: availability)
+                                }
+                                if let attribution = routes.trafficAttribution(settings: settings) {
+                                    TrafficAttributionLabel(attribution: attribution)
+                                }
                             }
-                            if settings.transitLayer {
-                                TransitLayerStatusPill(store: transit)
-                            }
-                            if let availability = routes.trafficAvailability(settings: settings) {
-                                TrafficCoverageLabel(availability: availability)
-                            }
-                            if let attribution = routes.trafficAttribution(settings: settings) {
-                                TrafficAttributionLabel(attribution: attribution)
+                            .frame(maxWidth: 280, alignment: .leading)
+                            Spacer(minLength: 8)
+                            if !searchFocused && !routes.isPickingOnMap {
+                                MapControls(heading: map.heading,
+                                            orientation: settings.browseOrientation,
+                                            horizontal: geometry.size.height < 460,
+                                            onNorth: handleCompassTap,
+                                            onLayers: {
+                                                feedback()
+                                                withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
+                                                    showLayersOverlay.toggle()
+                                                }
+                                            })
                             }
                         }
-                        .frame(maxWidth: 280, alignment: .leading)
-                        Spacer(minLength: 8)
+                        .padding(.horizontal, NovaLayout.gutter)
+                        .padding(.top, 6)
+
+                        // Floating "Search this area" pill near top-center after manual pan/zoom
+                        if offersAreaSearch && !routes.isOpen && presentation.context == .search &&
+                            !searchFocused && search.canSearchArea {
+                            Button(action: searchVisibleArea) {
+                                Label("Search this area", systemImage: "viewfinder")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(NovaPalette.accent)
+                                    .padding(.horizontal, 16)
+                                    .frame(minHeight: 40)
+                                    .novaGlassPill()
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(connectivity.isOffline)
+                            .accessibilityIdentifier("mapAreaSearch")
+                            .transition(.scale(scale: 0.92).combined(with: .opacity))
+                        }
+
+                        Spacer(minLength: 0)
+
                         if !searchFocused && !routes.isPickingOnMap {
-                            MapControls(heading: map.heading, pitched: map.isPitched, tracking: map.tracking,
-                                        orientation: settings.browseOrientation,
-                                        horizontal: geometry.size.height < 460,
-                                        onNorth: handleCompassTap,
-                                        onPitch: { feedback(); map.togglePitch() },
-                                        onLayers: {
-                                            feedback()
-                                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.26)) {
-                                                showLayersOverlay.toggle()
-                                            }
-                                        },
-                                        onTracking: changeTracking)
+                            HStack {
+                                Spacer()
+                                MapLocationButton(tracking: map.tracking, onTracking: changeTracking)
+                            }
+                            .padding(.horizontal, NovaLayout.gutter)
+                            .padding(.bottom, 12)
                         }
                     }
-                    .padding(.horizontal, NovaLayout.gutter)
-                    .padding(.top, showsHomeCategories ? 2 : 6)
 
-                    // Floating "Search this area" pill near top-center after manual pan/zoom
-                    if offersAreaSearch && !routes.isOpen && presentation.context == .search &&
-                        !searchFocused && search.canSearchArea {
-                        Button(action: searchVisibleArea) {
-                            Label("Search this area", systemImage: "viewfinder")
-                                .font(.subheadline.weight(.bold))
-                                .foregroundStyle(NovaPalette.accent)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 40)
-                                .novaGlassPill()
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(connectivity.isOffline)
-                        .accessibilityIdentifier("mapAreaSearch")
-                        .transition(.scale(scale: 0.92).combined(with: .opacity))
-                    }
-
-                    Spacer(minLength: 0)
+                    // Bottom Liquid Glass Dock / Sheet
+                    panelContent(availableHeight: geometry.size.height, availableWidth: geometry.size.width)
                 }
 
                 // Floating Liquid Glass Map Layers overlay (no full-screen interruption!)
                 if showLayersOverlay {
-                    Color.black.opacity(0.18)
+                    Color.black.opacity(0.24)
                         .ignoresSafeArea()
                         .onTapGesture {
                             withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
@@ -344,7 +346,9 @@ struct ExplorerView: View {
                     VStack {
                         HStack {
                             Spacer()
-                            FloatingLayersPanel(settings: settings, navigation: navigation.settings) {
+                            FloatingLayersPanel(settings: settings, navigation: navigation.settings,
+                                                isPitched: map.isPitched,
+                                                onTogglePitch: { feedback(); map.togglePitch() }) {
                                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                                     showLayersOverlay = false
                                 }
@@ -357,9 +361,6 @@ struct ExplorerView: View {
                     .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
                     .zIndex(5)
                 }
-
-                // Bottom Liquid Glass Dock / Sheet
-                panelContent(availableHeight: geometry.size.height, availableWidth: geometry.size.width)
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottom)
         }
@@ -451,72 +452,73 @@ struct ExplorerView: View {
             }
         }
         .sheet(item: Binding(
-            get: { sheets.destination },
+            get: { sheets.modal },
             set: { newValue in
                 if newValue == nil { sheets.dismiss() }
             }
-        ), onDismiss: finishSheet) { sheet in
-            switch sheet {
-            case .settings:
-                SettingsView(settings: settings, library: library, routes: routes.session.library,
-                             navigation: navigation.settings, road: navigation.road,
-                             radar: radar,
-                             session: navigation, log: navigation.log,
-                             search: search, onSimulation: prepareSimulation)
-            case .layers:
-                LayersView(settings: settings, navigation: navigation.settings)
-            case .savedPlaces:
-                SavedPlacesSheet(
-                    library: library,
-                    onSelect: { pin in
+        ), onDismiss: finishSheet) { modal in
+            switch modal {
+            case let .sheet(sheet):
+                switch sheet {
+                case .settings:
+                    SettingsView(settings: settings, library: library, routes: routes.session.library,
+                                 navigation: navigation.settings, road: navigation.road,
+                                 radar: radar,
+                                 session: navigation, log: navigation.log,
+                                 search: search, onSimulation: prepareSimulation)
+                case .layers:
+                    LayersView(settings: settings, navigation: navigation.settings)
+                case .savedPlaces:
+                    SavedPlacesSheet(
+                        library: library,
+                        onSelect: { pin in
+                            sheets.dismiss()
+                            openSavedPin(pin)
+                        },
+                        onNavigate: { pin in
+                            sheets.dismiss()
+                            navigateToSavedPin(pin)
+                        }
+                    )
+                }
+            case let .radarDetail(marker):
+                NavigationStack {
+                    RadarCameraDetailView(marker: marker)
+                }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(NovaPalette.cardSolid)
+            case .radarSettings:
+                NavigationStack {
+                    RadarSettingsView(settings: navigation.settings, road: navigation.road,
+                                      radar: radar, session: navigation, units: settings.units)
+                }
+                .presentationBackground(NovaPalette.cardSolid)
+            case let .transitDetail(stop):
+                NavigationStack {
+                    TransitStopDetailView(stop: stop, service: transitService, favorites: favoriteTransitStops,
+                                          onDirections: { selected in
+                                              sheets.dismiss()
+                                              openRoutePlanner(destination: .coordinate(selected.point, title: selected.name))
+                                          })
+                }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(NovaPalette.cardSolid)
+            case .recovery:
+                NavigationRecoveryView(
+                    recovery: navigation.recovery,
+                    note: navigation.recoveryNote,
+                    onContinue: {
                         sheets.dismiss()
-                        openSavedPin(pin)
+                        prepareNavigation()
+                        navigation.restore()
                     },
-                    onNavigate: { pin in
+                    onDiscard: {
                         sheets.dismiss()
-                        navigateToSavedPin(pin)
+                        navigation.dismissRecovery()
                     }
                 )
+                .presentationBackground(NovaPalette.cardSolid)
             }
-        }
-        .sheet(item: $radarSelection) { marker in
-            NavigationStack {
-                RadarCameraDetailView(marker: marker)
-            }
-            .presentationDetents([.medium, .large])
-            .presentationBackground(NovaPalette.cardSolid)
-        }
-        .sheet(isPresented: $showRadarSettings) {
-            NavigationStack {
-                RadarSettingsView(settings: navigation.settings, road: navigation.road,
-                                  radar: radar, session: navigation, units: settings.units)
-            }
-        }
-        .sheet(item: $transitSelection) { stop in
-            NavigationStack {
-                TransitStopDetailView(stop: stop, service: transitService, favorites: favoriteTransitStops,
-                                      onDirections: { selected in
-                                          transitSelection = nil
-                                          openRoutePlanner(destination: .coordinate(selected.point, title: selected.name))
-                                      })
-            }
-            .presentationDetents([.medium, .large])
-            .presentationBackground(NovaPalette.cardSolid)
-        }
-        .sheet(isPresented: $showRecovery) {
-            NavigationRecoveryView(
-                recovery: navigation.recovery,
-                note: navigation.recoveryNote,
-                onContinue: {
-                    showRecovery = false
-                    prepareNavigation()
-                    navigation.restore()
-                },
-                onDiscard: {
-                    showRecovery = false
-                    navigation.dismissRecovery()
-                }
-            )
         }
         .alert("Location access", isPresented: $showLocationHelp) {
             if location.access == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
@@ -582,7 +584,7 @@ struct ExplorerView: View {
             }
             if !routes.isOpen, presentation.context == .browse, navigation.recovery != nil {
                 Button {
-                    showRecovery = true
+                    sheets.present(.recovery)
                 } label: {
                     NovaNotice(title: "Restore navigation", icon: "clock.arrow.circlepath")
                         .novaHitTarget()
@@ -837,10 +839,10 @@ struct ExplorerView: View {
             Spacer(minLength: 0)
             Button("Done") { stopMeasurement() }
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(NovaPalette.actionForeground)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
-                .background(NovaPalette.accent, in: Capsule())
+                .background(NovaPalette.actionFill, in: Capsule())
                 .accessibilityIdentifier("endMeasurement")
         }
     }

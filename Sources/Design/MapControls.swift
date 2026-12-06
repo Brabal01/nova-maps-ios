@@ -160,70 +160,31 @@ private struct TriangleNeedle: Shape {
     }
 }
 
-struct MapControls: View {
-    let heading: Double
-    let pitched: Bool
+struct MapLocationButton: View {
     let tracking: TrackingMode
-    var orientation: MapOrientationMode = .northUp
-    let horizontal: Bool
-    var compassRelevant: Bool = true
-    let onNorth: () -> Void
-    let onPitch: () -> Void
-    let onLayers: () -> Void
     let onTracking: (TrackingMode) -> Void
 
     var body: some View {
-        let groupLayout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        groupLayout {
-            if compassRelevant {
-                CompassControlButton(mapHeading: heading, orientation: orientation,
-                                     embedded: true, action: onNorth)
-                dividerLine
+        Menu {
+            Button {
+                onTracking(tracking == .off ? .position : .off)
+            } label: {
+                Label(LocalizedStringKey(tracking == .off ? "Follow my location" : "Stop following"),
+                      systemImage: tracking == .off ? "location.fill" : "location.slash")
             }
-                Button(action: onLayers) {
-                    Image(systemName: "square.3.layers.3d")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .novaHitTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Map layers")
-                .accessibilityIdentifier("mapLayersButton")
-
-                dividerLine
-
-                Button(action: onPitch) {
-                    Text(pitched ? "2D" : "3D")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(pitched ? NovaPalette.accent : Color.primary)
-                        .novaHitTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(LocalizedStringKey(pitched ? "Switch to 2D" : "Switch to 3D"))
-
-                dividerLine
-
-                Menu {
-                    Button {
-                        onTracking(tracking == .off ? .position : .off)
-                    } label: {
-                        Label(LocalizedStringKey(tracking == .off ? "Follow my location" : "Stop following"),
-                              systemImage: tracking == .off ? "location.fill" : "location.slash")
-                    }
-                    Button("Follow compass heading", systemImage: "location.north.line") { onTracking(.compass) }
-                    Button("Follow direction of travel", systemImage: "location.north.line.fill") { onTracking(.course) }
-                } label: {
-                    Image(systemName: trackingIcon)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(tracking == .off ? Color.primary : NovaPalette.accent)
-                        .novaHitTarget()
-                } primaryAction: {
-                    onTracking(tracking == .off ? .position : .off)
-                }
-                .accessibilityLabel("Current location")
-                .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
+            Button("Follow compass heading", systemImage: "location.north.line") { onTracking(.compass) }
+            Button("Follow direction of travel", systemImage: "location.north.line.fill") { onTracking(.course) }
+        } label: {
+            Image(systemName: trackingIcon)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(tracking == .off ? NovaPalette.textPrimary : NovaPalette.accent)
+                .novaGlassCircle(size: NovaLayout.tap)
+        } primaryAction: {
+            onTracking(tracking == .off ? .position : .off)
         }
-        .novaSurface(floatingControl: true, radius: 22)
+        .accessibilityLabel("Current location")
+        .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
+        .accessibilityIdentifier("mapLocationButton")
     }
 
     private var trackingIcon: String {
@@ -233,6 +194,41 @@ struct MapControls: View {
         case .compass: "location.north.line"
         case .course: "location.north.line.fill"
         }
+    }
+}
+
+struct MapControls: View {
+    let heading: Double
+    var orientation: MapOrientationMode = .northUp
+    let horizontal: Bool
+    let onNorth: () -> Void
+    let onLayers: () -> Void
+
+    private var compassRelevant: Bool {
+        let normalized = NavigationMath.angle(heading)
+        return min(normalized, 360 - normalized) > 6 || orientation != .northUp
+    }
+
+    var body: some View {
+        let groupLayout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+        groupLayout {
+            Button(action: onLayers) {
+                Image(systemName: "square.3.layers.3d")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(NovaPalette.textPrimary)
+                    .novaHitTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Map layers")
+            .accessibilityIdentifier("mapLayersButton")
+
+            if compassRelevant {
+                dividerLine
+                CompassControlButton(mapHeading: heading, orientation: orientation,
+                                     embedded: true, action: onNorth)
+            }
+        }
+        .novaSurface(floatingControl: true, radius: 22)
     }
 
     @ViewBuilder
@@ -252,6 +248,8 @@ struct FloatingLayersPanel: View {
     @Bindable var settings: MapSettings
     var showsTrafficControl = true
     var navigation: NavigationSettings?
+    var isPitched: Bool = false
+    var onTogglePitch: (() -> Void)? = nil
     let onClose: () -> Void
     @State private var showRadarConsent = false
 
@@ -267,9 +265,11 @@ struct FloatingLayersPanel: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 32, height: 32)
                         .background(NovaPalette.inset, in: Circle())
+                        .novaHitTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Done")
+                .accessibilityIdentifier("closeLayersPanel")
             }
 
             HStack(spacing: 10) {
@@ -284,6 +284,15 @@ struct FloatingLayersPanel: View {
             }
 
             VStack(spacing: 8) {
+                if let onTogglePitch {
+                    layerToggleRow(
+                        title: "3D view",
+                        icon: "view.3d",
+                        tint: NovaPalette.accent,
+                        isOn: Binding(get: { isPitched }, set: { _ in onTogglePitch() })
+                    )
+                    .accessibilityIdentifier("mapPitchToggle")
+                }
                 if showsTrafficControl {
                     layerToggleRow(title: "Surrounding roads traffic", icon: "car.2.fill", tint: .orange, isOn: $settings.traffic)
                 }
