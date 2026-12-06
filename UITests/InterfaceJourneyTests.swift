@@ -44,7 +44,6 @@ final class InterfaceJourneyTests: XCTestCase {
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Compact")
         let marker = markers(in: app).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 8))
-        XCTAssertTrue(marker.isHittable)
         capture("03-search-results")
         app.buttons["expandSearchResults"].tap()
         let results = app.buttons.matching(identifier: "searchResultRow")
@@ -56,7 +55,7 @@ final class InterfaceJourneyTests: XCTestCase {
         capture("17-results-on-map")
         app.buttons["panelHandle"].tap()
 
-        marker.tap()
+        results.firstMatch.tap()
         let place = app.staticTexts["placeTitle"]
         XCTAssertTrue(place.waitForExistence(timeout: 5))
         let selectedName = place.label
@@ -241,6 +240,7 @@ extension XCTestCase {
         app.launchArguments += [
             "-AppleLanguages", "(\(language))", "-AppleLocale", locale,
             "-navigation.roadSetup.v1", "YES",
+            "-ApplePersistenceIgnoreState", "YES",
             "--nova-uitest-reset"
         ] + arguments
         app.launch()

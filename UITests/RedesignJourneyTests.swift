@@ -26,8 +26,8 @@ final class RedesignJourneyTests: XCTestCase {
             XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
             let scroll = app.scrollViews["explorerPanelScroll"]
             let viewport = app.descendants(matching: .any)["explorerPanelViewport"].firstMatch
-            XCTAssertTrue(viewport.exists)
-            XCTAssertTrue(scroll.exists)
+            XCTAssertTrue(viewport.waitForExistence(timeout: 5))
+            XCTAssertTrue(scroll.waitForExistence(timeout: 5))
             XCTAssertGreaterThan(viewport.frame.height, 0)
             XCTAssertLessThanOrEqual(viewport.frame.maxY, keyboard.frame.minY + 1)
             scroll.swipeUp()

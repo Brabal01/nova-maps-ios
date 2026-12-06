@@ -28,6 +28,11 @@ final class ExplorerSmokeTests: XCTestCase {
         search.tap()
         search.typeText("49.5938, 17.2509\n")
         XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 5))
+        let handle = app.buttons["panelHandle"]
+        if handle.exists {
+            handle.tap()
+            handle.tap()
+        }
         let measure = app.buttons["startMeasurement"]
         reveal(measure, in: app)
         measure.tap()
