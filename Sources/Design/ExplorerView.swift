@@ -15,6 +15,7 @@ struct ExplorerView: View {
     @State private var routes = RouteFlow()
     @State private var navigation = NavigationSession()
     @State private var presentation = ExplorerPresentation()
+    @State private var freePanelPosition: CGFloat?
     @State private var sheets = SheetCoordinator()
     @State private var selectionCoordinator = PlaceSelectionCoordinator()
     @State private var cameraCoordinator = MapCameraCoordinator()
@@ -674,7 +675,7 @@ struct ExplorerView: View {
                              results: !routes.isOpen && presentation.context == .search && !searchFocused)
         }
         return InteractivePanel(
-            detents: heights, selection: panel.rawValue, allowsDrag: showsHandle,
+            detents: heights, selection: panel.rawValue, freePosition: $freePanelPosition, allowsDrag: showsHandle,
             scrollID: routes.isPickingOnMap ? nil : routes.isOpen ? AnyHashable(routes.scrollSection) : AnyHashable(presentation.context),
             onSelection: { if let height = PanelHeight(rawValue: $0) { changePanelHeight(height) } },
             onSettledHeight: {
@@ -1231,12 +1232,15 @@ struct ExplorerView: View {
     }
 
     private func resize(_ height: PanelHeight) {
-        guard panel != height else { return }
+        guard panel != height || freePanelPosition != nil else { return }
         transition { $0.height = height }
     }
 
     private func transition(_ change: (inout ExplorerPresentation) -> Void) {
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { change(&presentation) }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+            freePanelPosition = nil
+            change(&presentation)
+        }
         let stateName = String(describing: presentation.context)
         navigation.log.recordScreenTransition(
             screen: stateName,

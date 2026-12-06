@@ -136,16 +136,18 @@ struct RouteWaypointEditor: View {
                     .accessibilityLabel("Use current location")
                 }
 
-                results
-
-                if flow.search.query.isEmpty && !favorites.isEmpty {
+                let query = search.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                let localQuery = LocalSearchQuery(query)
+                let nearbyFavorites = query.isEmpty ? favorites : Array(favorites.lazy.filter { localQuery.matches($0) }.prefix(4))
+                if !nearbyFavorites.isEmpty && (query.isEmpty || focused) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Saved places")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.secondary)
                         VStack(spacing: 0) {
-                            ForEach(favorites) { pin in
+                            ForEach(nearbyFavorites) { pin in
                                 Button {
+                                    focused = false
                                     flow.chooseSaved(pin)
                                 } label: {
                                     HStack(spacing: 10) {
@@ -164,7 +166,7 @@ struct RouteWaypointEditor: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                if pin.id != favorites.last?.id {
+                                if pin.id != nearbyFavorites.last?.id {
                                     Divider().padding(.leading, 48)
                                 }
                             }
@@ -172,6 +174,8 @@ struct RouteWaypointEditor: View {
                         .novaGlassCard(radius: 18)
                     }
                 }
+
+                results
 
                 if flow.loadingReference {
                     HStack(spacing: 8) {

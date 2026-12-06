@@ -1421,3 +1421,15 @@
 "Zoom in" = "Přiblížit";
 "Refresh" = "Obnovit";
 "Apple Maps surrounding traffic enabled" = "Doprava v okolí z Apple Map je zapnutá";
+"Open coordinates on map" = "Otevřít souřadnice na mapě";
+"Saved and recent matches" = "Uložená a nedávná místa";
+"Connection time" = "Čas spojení";
+"Date and time" = "Datum a čas";
+"Apply time" = "Použít čas";
+"Find connections" = "Vyhledat spojení";
+"Connections" = "Spojení";
+"Transfers: %lld" = "Přestupy: %lld";
+"Walk: %@" = "Pěšky: %@";
+"Cancelled leg" = "Zrušený úsek";
+"All transport modes" = "Všechny druhy dopravy";
+"No departures for this mode" = "Pro tento druh dopravy nejsou žádné odjezdy";

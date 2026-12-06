@@ -1,5 +1,12 @@
 # Project status
 
+## V7 Final — Build 51 Transit, Search & Continuous Panels (`3.0.0` build `51`)
+
+- Transit planning exposes leave-now, departure and arrive-by choices in both the editor and results. The date picker commits once through the existing routing session. Vertically comparable alternatives use provider journey times and retain separate departures on identical geometry. Mode names, symbols and distinct colors accompany operator line colors. Departure boards group access with a mode filter backed by the already loaded data.
+- Search shows diacritic-insensitive saved and recent matches as the user types, including offline. The waypoint editor uses the same local matcher. Coordinates offer a direct action and addresses have room to wrap.
+- Explorer and navigation drawers retain any in-bounds release height. Standard presets remain available through the existing buttons, and the map uses the settled inset.
+- Corrected the Debug fixture provider enum and map-layer close selectors identified by [build 50 Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673714399). Build 51 simulator, package and physical iPhone 14 verification are tracked separately.
+
 ## V7 Final — Build 50 P0 Search/Radar Hardening, Performance & Features A/B (`3.0.0` build `50`)
 
 - **Checkpoints 1–5 implemented** on `feature/v7-radar-engine-public-transport` (`c0ae753` → `88403e1` → `f8f16ea` → `bc95995` → build 50).
@@ -9,6 +16,8 @@
 - **Features A & B + Section 6 UI/UX:** Pinned destinations in Search (`library.pinnedDestinations.v1`, max 4, offline, delete-cleaned), read-only **Coverage and sources** (`Pokrytí a zdroje`) disclosure in `FloatingLayersPanel`, official HTTPS **Open in Waze** deep link in `PlaceDetailView`, exact Section 6.13 EN/CS strings, `Build50FeaturesTests`, and lockstep `UITests` updates.
 - **Local static verification:** EN/CS localization parity **1,386 / 1,386** keys, 0 duplicates, 0 diffs; `git diff --check` clean; Swift delimiter balance and `#if DEBUG` Release-isolation checks passed.
 - **Initial CI candidate:** `173ceb5` failed the [arm64 SideStore compile](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673268880) when the disabled-category diagnostic used an undefined search intent. The corrected diagnostic derives the intent from the existing parser and is covered for both local and visible-area searches. The initial candidate produced no installable artifact.
+- **Corrected build 50 candidate:** `ee8662443c6adc3b7495510fd6f6e28ff7ea6f1b` passed arm64 Release compilation and packaging. The downloaded IPA matches the release manifest SHA-256 `5c95d2470494b287a0ab26959149084547e596ed0056789f82f53933363ae07a`. Fast status is `UNVERIFIED — DEVICE TEST BUILD`, with tests `NOT RUN`. [SideStore Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673676102/artifacts/15998680027)
+- **Corrected candidate Full Verification:** Arm64 packaging passed. The Debug suite hit an invalid provider case in the test fixtures, and one Release smoke journey could not find the renamed layer close action. The verified artifact was withheld. Physical iPhone 14 acceptance remains pending. [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673714399)
 - **Automated XCTest / Full Verification & Physical iPhone 14:** `Fast IPA Build` triggers automatically on push (`UNVERIFIED — DEVICE TEST BUILD`, tests `NOT RUN`). Manual `Full Verification` (empty `test_filter`, unit + UI + Release smoke enabled, live probes off) and physical iPhone 14 acceptance remain required to promote to `NovaMaps-SideStore-Verified`.
 
 ## V7 Final — Build 49 Blue Night Redesign & Stabilization (`3.0.0` build `49`)

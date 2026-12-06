@@ -1415,3 +1415,15 @@
 "Zoom in" = "Zoom in";
 "Refresh" = "Refresh";
 "Apple Maps surrounding traffic enabled" = "Apple Maps surrounding traffic enabled";
+"Open coordinates on map" = "Open coordinates on map";
+"Saved and recent matches" = "Saved and recent matches";
+"Connection time" = "Connection time";
+"Date and time" = "Date and time";
+"Apply time" = "Apply time";
+"Find connections" = "Find connections";
+"Connections" = "Connections";
+"Transfers: %lld" = "Transfers: %lld";
+"Walk: %@" = "Walk: %@";
+"Cancelled leg" = "Cancelled leg";
+"All transport modes" = "All transport modes";
+"No departures for this mode" = "No departures for this mode";

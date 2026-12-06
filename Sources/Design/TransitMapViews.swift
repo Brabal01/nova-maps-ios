@@ -3,16 +3,7 @@ import UIKit
 
 enum TransitMarkerStyle {
     static func tint(for mode: TransitVehicleKind) -> UIColor {
-        switch mode {
-        case .bus: .systemBlue
-        case .tram: .systemRed
-        case .subway: .systemIndigo
-        case .rail: .systemTeal
-        case .ferry: .systemCyan
-        case .trolleybus: .systemOrange
-        case .funicular: .systemPurple
-        case .walk, .other: .systemGray
-        }
+        TransitModePalette.color(for: mode)
     }
 }
 
@@ -89,6 +80,7 @@ struct TransitStopDetailView: View {
     @State private var board: TransitBoard?
     @State private var phase: Phase = .loading
     @State private var loading = false
+    @State private var departureMode: TransitVehicleKind?
 
     private var language: String { locale.language.languageCode?.identifier ?? "en" }
 
@@ -131,8 +123,36 @@ struct TransitStopDetailView: View {
             }
 
             if let board, !board.departures.isEmpty {
+                let modes = Array(Set(board.departures.map(\.mode))).sorted { $0.rawValue < $1.rawValue }
+                let visible = board.departures.filter { departureMode == nil || $0.mode == departureMode }
                 Section {
-                    ForEach(board.departures) { departure in
+                    if modes.count > 1 || departureMode != nil {
+                        Menu {
+                            Button {
+                                departureMode = nil
+                            } label: {
+                                Label("All transport modes", systemImage: departureMode == nil ? "checkmark" : "line.3.horizontal.decrease")
+                            }
+                            ForEach(modes, id: \.self) { mode in
+                                Button {
+                                    departureMode = mode
+                                } label: {
+                                    Label(mode.title, systemImage: departureMode == mode ? "checkmark" : mode.symbol)
+                                }
+                            }
+                        } label: {
+                            if let departureMode {
+                                TransitModeBadge(mode: departureMode)
+                            } else {
+                                Label("All transport modes", systemImage: "line.3.horizontal.decrease")
+                            }
+                        }
+                        .accessibilityIdentifier("transitDepartureModeFilter")
+                    }
+                    if visible.isEmpty {
+                        Text("No departures for this mode").foregroundStyle(.secondary)
+                    }
+                    ForEach(visible) { departure in
                         TransitDepartureLink(departure: departure, service: service, language: language)
                     }
                 } header: {
@@ -258,33 +278,22 @@ private struct TransitDepartureRow: View {
     let departure: TransitDeparture
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(departure.line)
-                .font(.caption.weight(.bold))
-                .foregroundStyle(Color(hex: departure.textColorHex) ?? .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(minWidth: 38, minHeight: 26)
-                .padding(.horizontal, 6)
-                .background(Color(hex: departure.colorHex) ?? NovaPalette.actionFill,
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                .accessibilityLabel(Text("Line \(departure.line)"))
-
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        return layout {
             VStack(alignment: .leading, spacing: 3) {
+                TransitModeBadge(mode: departure.mode, line: departure.line, lineHex: departure.colorHex)
                 Text(departure.headsign ?? departure.line)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
-                HStack(spacing: 6) {
-                    Image(systemName: departure.mode.symbol)
-                    Text(departure.mode.title)
-                    if let platform = departure.platform, !platform.isEmpty {
-                        Text("· Platform \(platform)")
-                    }
+                if let platform = departure.platform, !platform.isEmpty {
+                    Text("Platform \(platform)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
                 if departure.cancelled {
                     Label("Cancelled", systemImage: "xmark.octagon.fill")
                         .font(.caption.weight(.semibold))
@@ -292,9 +301,9 @@ private struct TransitDepartureRow: View {
                 }
             }
 
-            Spacer(minLength: 8)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
 
-            VStack(alignment: .trailing, spacing: 3) {
+            VStack(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing, spacing: 3) {
                 Text(time(departure.expected))
                     .font(.headline.monospacedDigit())
                 if departure.isRealTime {
@@ -330,16 +339,5 @@ private struct TransitDepartureRow: View {
     private var delayText: String {
         let minutes = Int((departure.delay / 60).rounded())
         return minutes >= 0 ? "+\(minutes) min" : "\(minutes) min"
-    }
-}
-
-private extension Color {
-    init?(hex: String?) {
-        guard let hex else { return nil }
-        let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-        guard cleaned.count == 6, let value = UInt64(cleaned, radix: 16) else { return nil }
-        self.init(red: Double((value >> 16) & 0xFF) / 255,
-                  green: Double((value >> 8) & 0xFF) / 255,
-                  blue: Double(value & 0xFF) / 255)
     }
 }

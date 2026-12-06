@@ -6,17 +6,35 @@ enum PanelDrag {
             (!fromScroll || (atTop && translation.height > 0))
     }
 
-    static func detent(heights: [CGFloat], current: Int, translation: CGFloat, projected: CGFloat) -> Int {
-        guard heights.indices.contains(current) else { return 0 }
-        guard abs(translation) >= 24 || (abs(translation) >= 12 && abs(projected) >= 52) else { return current }
-        let next = current + (translation < 0 ? 1 : -1)
-        guard heights.indices.contains(next) else { return current }
-        let gap = abs(heights[current] - heights[next])
-        guard abs(projected) >= min(76, gap * 0.35), (translation < 0) == (projected < 0) else { return current }
-        let projectedHeight = heights[current] - projected
-        let nearest = heights.indices.min { abs(heights[$0] - projectedHeight) < abs(heights[$1] - projectedHeight) }
-        guard let nearest, nearest != current, (nearest > current) == (next > current) else { return next }
-        return nearest
+    static func bounds(for heights: [CGFloat]) -> ClosedRange<CGFloat> {
+        let lower = heights.first.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0
+        let upper = heights.last.flatMap { $0.isFinite ? max(lower, $0) : nil } ?? lower
+        return lower...upper
+    }
+
+    static func settledHeight(heights: [CGFloat], selection: Int, position: CGFloat?) -> CGFloat {
+        let range = bounds(for: heights)
+        if let position, position.isFinite {
+            return range.lowerBound + (range.upperBound - range.lowerBound) * min(1, max(0, position))
+        }
+        let preset = heights.indices.contains(selection) ? heights[selection] : range.lowerBound
+        return height(from: preset, translation: 0, in: range)
+    }
+
+    static func height(from start: CGFloat, translation: CGFloat, in range: ClosedRange<CGFloat>) -> CGFloat {
+        guard start.isFinite, translation.isFinite else { return range.lowerBound }
+        return min(range.upperBound, max(range.lowerBound, start - translation))
+    }
+
+    static func release(from start: CGFloat, translation: CGFloat, heights: [CGFloat]) -> (preset: Int, position: CGFloat?) {
+        let range = bounds(for: heights)
+        let target = height(from: start, translation: translation, in: range)
+        if target <= range.lowerBound { return (0, nil) }
+        let last = heights.count - 1
+        if target >= range.upperBound { return (last, nil) }
+        let position = (target - range.lowerBound) / (range.upperBound - range.lowerBound)
+        // Intermediate heights show the expanded content without changing the resting position.
+        return (min(1, last), position)
     }
 }
 
@@ -34,6 +52,7 @@ struct InteractivePanel<Header: View, Detail: View>: View {
 
     let detents: [CGFloat]
     let selection: Int
+    @Binding var freePosition: CGFloat?
     let allowsDrag: Bool
     let scrollID: AnyHashable?
     let onSelection: (Int) -> Void
@@ -41,20 +60,15 @@ struct InteractivePanel<Header: View, Detail: View>: View {
     @ViewBuilder let header: () -> Header
     @ViewBuilder let detail: () -> Detail
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var headerHeight: CGFloat = 0
     @State private var scrollAtTop = true
     @GestureState private var headerDrag: Drag? = nil
     @GestureState private var scrollDrag: Drag? = nil
 
     var body: some View {
-        let settledRaw = detents.indices.contains(selection) ? detents[selection] : (detents.first ?? 0)
-        let settled = settledRaw.isFinite ? max(0, settledRaw) : 0
-        let maxDetentRaw = detents.last ?? settled
-        let maxDetent = maxDetentRaw.isFinite ? max(0, maxDetentRaw) : settled
-        let translationRaw = headerDrag?.translation ?? scrollDrag?.translation ?? 0
-        let translation = translationRaw.isFinite ? translationRaw : 0
-        let visible = reduceMotion ? settled : min(maxDetent, max(0, settled - translation))
+        let settled = PanelDrag.settledHeight(heights: detents, selection: selection, position: freePosition)
+        let translation = headerDrag?.translation ?? scrollDrag?.translation ?? 0
+        let visible = PanelDrag.height(from: settled, translation: translation, in: PanelDrag.bounds(for: detents))
         let safeHeaderHeight = headerHeight.isFinite ? max(0, headerHeight) : 0
         let settledHeight = settled + safeHeaderHeight
         VStack(spacing: 0) {
@@ -92,7 +106,6 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                 .accessibilityIdentifier("explorerPanelViewport")
             }
         }
-        .animation(reduceMotion || translation != 0 ? nil : .snappy(duration: 0.28), value: visible)
         .onChange(of: settledHeight, initial: true) { _, value in
             if headerHeight > 0 { onSettledHeight(value) }
         }
@@ -111,10 +124,14 @@ struct InteractivePanel<Header: View, Detail: View>: View {
             }
             .onEnded { value in
                 guard case .some(.tracking) = binding.wrappedValue else { return }
-                let target = PanelDrag.detent(heights: detents, current: selection,
-                                             translation: value.translation.height,
-                                             projected: value.predictedEndTranslation.height)
-                if target != selection { onSelection(target) }
+                let start = PanelDrag.settledHeight(heights: detents, selection: selection, position: freePosition)
+                let target = PanelDrag.release(from: start, translation: value.translation.height, heights: detents)
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    if target.preset != selection { onSelection(target.preset) }
+                    freePosition = target.position
+                }
             }
     }
 }

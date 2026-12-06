@@ -14,6 +14,11 @@ struct RoutePlannerPanel: View {
         }
     }
 
+    private enum TransitSheet: String, Identifiable {
+        case schedule, filters
+        var id: String { rawValue }
+    }
+
     let flow: RouteFlow
     let map: MapEngine
     let favorites: [SavedPin]
@@ -28,7 +33,7 @@ struct RoutePlannerPanel: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var editingWaypoint: RouteWaypoint?
     @State private var provider = RoutingSettingsStore.preferredProvider()
-    @State private var showTransitPreferences = false
+    @State private var transitSheet: TransitSheet?
 
     private var session: RoutePlanningSession { flow.session }
 
@@ -62,6 +67,7 @@ struct RoutePlannerPanel: View {
                 }
             } else if session.selected != nil && !flow.showsDraft {
                 modePicker
+                if session.draft.mode == .transit { transitControls }
                 RoutePreviewContents(flow: flow, units: units, showMap: showMap, startNavigation: startNavigation)
             } else {
                 if session.selected != nil {
@@ -79,30 +85,37 @@ struct RoutePlannerPanel: View {
                 }
                 modePicker
                 waypoints
-                preferenceBar
                 if session.draft.mode == .transit {
-                    transitFiltersButton
-                }
-                if scheduleChoice != .now, let date = session.draft.schedule.date {
-                    VStack(alignment: .leading, spacing: 6) {
-                        DatePicker(scheduleChoice.title, selection: Binding(
-                            get: { session.draft.schedule.date ?? date },
-                            set: { session.setSchedule(scheduleChoice == .arrive ? .arrive($0) : .depart($0)) }
-                        ), displayedComponents: [.date, .hourAndMinute])
-                        Text("Times use \(timeZone.identifier).").font(.caption).foregroundStyle(.secondary)
+                    transitControls
+                } else {
+                    preferenceBar
+                    if scheduleChoice != .now, let date = session.draft.schedule.date {
+                        VStack(alignment: .leading, spacing: 6) {
+                            DatePicker(scheduleChoice.title, selection: Binding(
+                                get: { session.draft.schedule.date ?? date },
+                                set: { session.setSchedule(scheduleChoice == .arrive ? .arrive($0) : .depart($0)) }
+                            ), displayedComponents: [.date, .hourAndMinute])
+                            Text("Times use \(timeZone.identifier).").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(12)
+                        .novaGlassCard(radius: 16)
                     }
-                    .padding(12)
-                    .novaGlassCard(radius: 16)
                 }
                 calculationStatus
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { provider = RoutingSettingsStore.preferredProvider() }
-        .sheet(isPresented: $showTransitPreferences) {
+        .sheet(item: $transitSheet) { sheet in
             NavigationStack {
-                TransitRoutePreferencesView(preferences: transitPreferences)
+                switch sheet {
+                case .schedule:
+                    TransitScheduleEditor(schedule: session.draft.schedule, onApply: session.setSchedule)
+                case .filters:
+                    TransitRoutePreferencesView(preferences: transitPreferences)
+                }
             }
+            .presentationBackground(NovaPalette.panel)
         }
     }
 
@@ -256,15 +269,48 @@ struct RoutePlannerPanel: View {
         })
     }
 
-    private var transitFiltersButton: some View {
-        Button {
-            showTransitPreferences = true
-        } label: {
-            Label(session.draft.preferences.transit.isFiltered ? "Transit filters active" : "Transit filters",
-                  systemImage: "line.3.horizontal.decrease")
+    private var transitControls: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Button {
+                transitSheet = .schedule
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.fill").foregroundStyle(NovaPalette.accent)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(scheduleChoice.title).font(.subheadline.weight(.semibold))
+                        if let date = session.draft.schedule.date {
+                            Text(date, format: .dateTime.weekday(.short).day().month(.abbreviated).hour().minute())
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 12)
                 .frame(minHeight: NovaLayout.tap)
+                .novaGlassCard(radius: 14, highlighted: scheduleChoice != .now)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("plannerTransitSchedule")
+
+            let filtered = session.draft.preferences.transit.isFiltered
+            Button {
+                transitSheet = .filters
+            } label: {
+                Label(filtered ? "Transit filters active" : "Transit filters",
+                      systemImage: "line.3.horizontal.decrease")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: NovaLayout.tap)
+                    .novaGlassCard(radius: 14, highlighted: filtered)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("plannerTransitFilters")
         }
-        .accessibilityIdentifier("plannerTransitFilters")
     }
 
     private var hasAvoidPreferences: Bool {
@@ -566,7 +612,7 @@ struct RoutePlannerPanel: View {
     private var calculationStatus: some View {
         switch session.state {
         case .editing:
-            calculateButton("Calculate route")
+            calculateButton(session.draft.mode == .transit ? "Find connections" : "Calculate route")
         case .waitingForLocation:
             VStack(alignment: .leading, spacing: 10) {
                 NovaNotice(title: "Current location is unavailable. Try again or choose another point.",

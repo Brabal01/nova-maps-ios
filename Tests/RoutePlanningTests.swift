@@ -71,6 +71,43 @@ final class RoutePlanningTests: XCTestCase {
     }
 
     @MainActor
+    func testTransitKeepsDifferentDeparturesOnTheSameGeometry() async throws {
+        let start = point(49.0, 17)
+        let end = point(49.1, 17)
+        let now = Date(timeIntervalSince1970: 1_000)
+        let requested = now.addingTimeInterval(1_800)
+        let provider = RecordingRouter { request in
+            [0.0, 900.0].map { offset in
+                let departure = requested.addingTimeInterval(offset)
+                let arrival = departure.addingTimeInterval(600)
+                let boarding = TransitStop(id: "start", name: "Start", point: start,
+                                          scheduledArrival: nil, arrival: nil, scheduledDeparture: departure,
+                                          departure: departure, platform: nil)
+                let alighting = TransitStop(id: "end", name: "End", point: end,
+                                           scheduledArrival: arrival, arrival: arrival, scheduledDeparture: nil,
+                                           departure: nil, platform: nil)
+                var option = Self.option(request, duration: 600)
+                option.transitLegs = [TransitLegDetails(
+                    kind: .tram, lineName: nil, shortName: "4", headsign: nil, agencyName: nil,
+                    colorHex: nil, textColorHex: nil, boardingStop: boarding, alightStop: alighting,
+                    intermediateStops: [], scheduledStart: departure, start: departure,
+                    scheduledEnd: arrival, end: arrival, distance: option.distance,
+                    duration: option.duration, isRealTime: false, geometry: option.geometry
+                )]
+                return option
+            }
+        }
+        var trip = draft(start, [], end, schedule: .depart(requested))
+        trip.mode = .transit
+
+        let result = try await RoutePlanningEngine(provider: provider).calculate(trip, now: now)
+
+        XCTAssertEqual(provider.requests.map(\.schedule), [.depart(requested)])
+        XCTAssertEqual(result.alternatives.compactMap { $0.transitLegs.first?.start },
+                       [requested, requested.addingTimeInterval(900)])
+    }
+
+    @MainActor
     func testFailedLegKeepsOnlyCompletedSections() async throws {
         let start = point(49.0, 17)
         let middle = point(49.3, 17)

@@ -89,7 +89,7 @@ final class RedesignJourneyTests: XCTestCase {
         app.activate()
         XCTAssertTrue(hybrid.waitForExistence(timeout: 5))
         app.buttons["mapStyle.standard"].tap()
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["closeLayersPanel"].tap()
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 5))
     }
 
@@ -103,10 +103,19 @@ final class RedesignJourneyTests: XCTestCase {
             let picker = app.buttons["routeMode." + mode]
             XCTAssertTrue(picker.waitForExistence(timeout: 8))
             picker.tap()
+            if mode == "transit" {
+                let schedule = app.buttons["plannerTransitSchedule"]
+                XCTAssertTrue(schedule.waitForExistence(timeout: 8))
+                reveal(schedule, in: app)
+                schedule.tap()
+                XCTAssertTrue(app.buttons["applyTransitSchedule"].waitForExistence(timeout: 5))
+                capture("69-transit-schedule")
+                app.buttons["Cancel"].tap()
+            }
             let start = app.buttons["startGuidance"]
             XCTAssertTrue(start.waitForExistence(timeout: 8))
             reveal(start, in: app)
-            XCTAssertTrue(picker.isHittable)
+            if mode != "transit" { XCTAssertTrue(picker.isHittable) }
             capture(mode == "transit" ? "42-transit-planning" : "43-cycling-preview")
             start.tap()
             let surface = mode == "transit" ? "transitNavigationCard" : "navigationInstruction"

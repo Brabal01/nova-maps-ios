@@ -158,7 +158,7 @@ final class RouteFlow {
                 for transitLeg in route.transitLegs {
                     let style: RouteMapContent.Path.Style = transitLeg.kind == .walk
                         ? .walking
-                        : .transit(hexColor: transitLeg.colorHex)
+                        : .transit(hexColor: TransitModePalette.pathColor(for: transitLeg))
                     content.paths.append(.init(id: transitLeg.id, geometry: [transitLeg.geometry], style: style))
                     if transitLeg.isTransitVehicle {
                         content.markers.append(.init(point: transitLeg.boardingStop.point, title: transitLeg.boardingStop.name, kind: .transitStop))

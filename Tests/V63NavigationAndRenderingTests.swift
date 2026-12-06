@@ -270,9 +270,13 @@ final class V63NavigationAndRenderingTests: XCTestCase {
         XCTAssertFalse(PanelDrag.canResize(downward, fromScroll: true, atTop: false))
         XCTAssertTrue(PanelDrag.canResize(downward, fromScroll: true, atTop: true))
         XCTAssertFalse(PanelDrag.canResize(carousel, fromScroll: true, atTop: true))
-        XCTAssertEqual(PanelDrag.detent(heights: [0, 250, 480], current: 1, translation: 10, projected: 20), 1)
-        XCTAssertEqual(PanelDrag.detent(heights: [0, 250, 480], current: 1, translation: 60, projected: 230), 0)
-        XCTAssertEqual(PanelDrag.detent(heights: [0, 250, 480], current: 0, translation: -60, projected: -300), 1)
+        let heights: [CGFloat] = [58, 250, 480]
+        let release = PanelDrag.release(from: 250, translation: 67, heights: heights)
+        XCTAssertEqual(release.preset, 1)
+        XCTAssertEqual(PanelDrag.settledHeight(heights: heights, selection: release.preset, position: release.position),
+                       183, accuracy: 0.01)
+        XCTAssertEqual(PanelDrag.release(from: 250, translation: 500, heights: heights).preset, 0)
+        XCTAssertEqual(PanelDrag.release(from: 250, translation: -500, heights: heights).preset, 2)
         XCTAssertNil(ManeuverSwipe.step(translation: downward, predicted: downward))
         XCTAssertEqual(ManeuverSwipe.step(translation: carousel, predicted: carousel), -1)
     }

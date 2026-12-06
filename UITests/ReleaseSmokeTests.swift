@@ -31,7 +31,7 @@ final class ReleaseSmokeTests: XCTestCase {
         XCTAssertTrue(layers.waitForExistence(timeout: 6))
         layers.tap()
         XCTAssertTrue(app.descendants(matching: .any)["floatingLayersPanel"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["closeLayersPanel"].tap()
 
         // 3. Saved Places sheet
         let saved = app.buttons["openSavedPlaces"]

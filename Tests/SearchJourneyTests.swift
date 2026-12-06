@@ -4,6 +4,14 @@ import XCTest
 
 @MainActor
 final class SearchJourneyTests: XCTestCase {
+    func testLocalMatchesIgnoreDiacriticsAndKeepHouseNumbersDistinct() {
+        let query = LocalSearchQuery("sant olom 42")
+        XCTAssertTrue(query.matches("Galerie Šantovka", "Polská 42, Olomouc"))
+        XCTAssertFalse(query.matches("Galerie Šantovka", "Polská 12, Olomouc"))
+        XCTAssertTrue(LocalSearchQuery("東京").matches("東京駅"))
+        XCTAssertFalse(LocalSearchQuery(" ").matches("Galerie Šantovka"))
+    }
+
     func testZeroOneAndManyResultsKeepBatchAndReturnContext() throws {
         let engine = SearchEngine(provider: ApplePlaceSearchProvider())
         let region = MKCoordinateRegion(

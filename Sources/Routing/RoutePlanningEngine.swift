@@ -77,7 +77,7 @@ final class RoutePlanningEngine {
                     cursor = boundaryIncludingVisit(afterLeg: index, date: boundary(of: leg, draft: draft), draft: draft)
                 }
                 let alternative = RouteAlternative(legs: legs.sorted { $0.index < $1.index })
-                if !plan.alternatives.contains(where: { sameGeometry($0, alternative) && $0.duration == alternative.duration }) {
+                if !plan.alternatives.contains(where: { isDuplicate($0, alternative) }) {
                     plan.alternatives.append(alternative)
                 }
             } catch is CancellationError {
@@ -143,7 +143,16 @@ final class RoutePlanningEngine {
         draft.schedule.isArriveBy ? leg.departure : leg.arrival
     }
 
-    private func sameGeometry(_ a: RouteAlternative, _ b: RouteAlternative) -> Bool {
-        a.legs.map(\.option.geometry) == b.legs.map(\.option.geometry)
+    private func isDuplicate(_ a: RouteAlternative, _ b: RouteAlternative) -> Bool {
+        guard a.duration == b.duration,
+              a.legs.map(\.option.geometry) == b.legs.map(\.option.geometry) else { return false }
+        let first = a.transitLegs
+        let second = b.transitLegs
+        guard first.count == second.count else { return false }
+        return zip(first, second).allSatisfy { lhs, rhs in
+            lhs.kind == rhs.kind && lhs.tripID == rhs.tripID && lhs.shortName == rhs.shortName &&
+                lhs.start == rhs.start && lhs.end == rhs.end &&
+                lhs.boardingStop.id == rhs.boardingStop.id && lhs.alightStop.id == rhs.alightStop.id
+        }
     }
 }

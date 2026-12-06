@@ -2,7 +2,7 @@
 
 ## V6.3.1 panel gestures
 
-The explorer and the navigation drawer share an interactive height control. Content follows a vertically locked drag and settles at a detent based on its direction and projected travel. A scroll gesture beginning below the top stays with the scroll content. A downward gesture beginning at the top can collapse the panel. Horizontal carousels keep their own gesture. The map receives settled insets, so it avoids camera fitting and overlay updates for intermediate drag positions. Saved Places keeps system presentation detents and keyboard handling. Buttons, VoiceOver detent actions and Reduce Motion remain available.
+The explorer and the navigation drawer share an interactive height control. Content tracks a vertical drag and retains its exact release height within the panel's bounds. A relative position adapts to a change in window height. A scroll gesture beginning below the top stays with the scroll content. A downward gesture beginning at the top can collapse the panel. Horizontal carousels keep their own gesture. The map receives settled insets, so it avoids camera fitting and overlay updates during the drag. Button and VoiceOver actions still offer named presets. Direct manipulation works with Reduce Motion enabled and programmatic panel transitions honor the preference. Saved Places keeps system presentation detents and keyboard handling.
 
 ## Ownership and returns
 

@@ -9,35 +9,13 @@ struct TransitNavigationView: View {
 
     var body: some View {
         let leg = snapshot.activeLeg
-        let badgeColor = leg.colorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? NovaPalette.accent
-        let badgeText = leg.textColorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? Color.white
-
         VStack(alignment: .leading, spacing: 8) {
+            TransitModeBadge(mode: leg.kind, line: leg.shortName ?? leg.lineName, lineHex: leg.colorHex)
             HStack(alignment: .center, spacing: 10) {
-                if leg.isTransitVehicle {
-                    HStack(spacing: 5) {
-                        Image(systemName: leg.kind.symbol)
-                            .font(.subheadline.weight(.bold))
-                        Text(leg.shortName ?? leg.kind.title)
-                            .font(.headline.bold())
-                    }
-                    .foregroundStyle(badgeText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(badgeColor, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                } else {
-                    Image(systemName: "figure.walk")
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 40, height: 40)
-                        .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-
                 VStack(alignment: .leading, spacing: 2) {
                     Text(snapshot.statusSummary)
                         .font(.headline.weight(.bold))
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
                     if let headsign = leg.headsign, !headsign.isEmpty, leg.isTransitVehicle {
                         Text("Direction: \(headsign)")
                             .font(.caption)
@@ -147,7 +125,7 @@ struct TransitTimeline: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(legs) { leg in
-                let color = leg.colorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? .secondary
+                let color = Color(uiColor: TransitModePalette.color(for: leg.kind))
                 HStack(spacing: 10) {
                     Capsule().fill(color).frame(width: 3)
                     VStack(alignment: .leading, spacing: 4) {

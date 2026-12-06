@@ -104,7 +104,7 @@ final class ExplorerSmokeTests: XCTestCase {
         layers.tap()
         XCTAssertTrue(app.descendants(matching: .any)["floatingLayersPanel"].firstMatch.waitForExistence(timeout: 5))
         capture("37-floating-layers")
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["closeLayersPanel"].tap()
 
         let saved = app.buttons["openSavedPlaces"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))

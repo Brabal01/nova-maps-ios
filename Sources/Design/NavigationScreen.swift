@@ -51,6 +51,7 @@ struct NavigationScreen: View {
     @State private var sheet: Sheet?
     @State private var showLayersOverlay = false
     @State private var drawerExpanded = false
+    @State private var freeDrawerPosition: CGFloat?
     @State private var drawerHeight: CGFloat = 240
     @State private var recentre: Task<Void, Never>?
     @State private var drawing: RouteMapContent = RouteMapContent()
@@ -192,7 +193,7 @@ struct NavigationScreen: View {
                         }
                     }
 
-                    bottomPanel
+                    bottomPanel(availableHeight: geometry.size.height)
                 }
             }
         }
@@ -1012,10 +1013,11 @@ struct NavigationScreen: View {
 
     // MARK: - Compact 1-Row Telemetry Bar + Expandable Drawer
 
-    private var bottomPanel: some View {
+    private func bottomPanel(availableHeight: CGFloat) -> some View {
         InteractivePanel(
-            detents: [0, drawerHeight], selection: drawerExpanded ? 1 : 0,
-            allowsDrag: true, scrollID: nil,
+            detents: [0, min(drawerHeight, max(0, availableHeight * 0.45))],
+            selection: drawerExpanded ? 1 : 0, freePosition: $freeDrawerPosition,
+            allowsDrag: true, scrollID: AnyHashable("navigationDrawer"),
             onSelection: { setDrawerExpanded($0 == 1) },
             onSettledHeight: { if abs(bottomBarHeight - $0) > 2 { bottomBarHeight = $0 } }
         ) {
@@ -1084,9 +1086,12 @@ struct NavigationScreen: View {
     }
 
     private func setDrawerExpanded(_ expanded: Bool) {
-        guard drawerExpanded != expanded else { return }
+        guard drawerExpanded != expanded || freeDrawerPosition != nil else { return }
         NovaHaptics.selection(enabled: mapSettings.haptics)
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) { drawerExpanded = expanded }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
+            freeDrawerPosition = nil
+            drawerExpanded = expanded
+        }
     }
 
     private func compactMetrics(_ progress: NavigationProgress) -> some View {
@@ -1190,7 +1195,7 @@ struct NavigationScreen: View {
 
                 drawerTile("Map layers", icon: "square.3.layers.3d", tint: .blue) {
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                        drawerExpanded = false
+                        setDrawerExpanded(false)
                         showLayersOverlay = true
                     }
                 }
@@ -1552,7 +1557,8 @@ struct NavigationScreen: View {
         }
         if session.mode == .transit, let route = session.activeRoute, route.isTransit {
             for leg in route.transitLegs {
-                let style: RouteMapContent.Path.Style = leg.kind == .walk ? .walking : .transit(hexColor: leg.colorHex)
+                let style: RouteMapContent.Path.Style = leg.kind == .walk
+                    ? .walking : .transit(hexColor: TransitModePalette.pathColor(for: leg))
                 content.paths.append(.init(id: leg.id, geometry: [leg.geometry], style: style))
             }
         } else {

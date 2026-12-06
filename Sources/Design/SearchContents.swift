@@ -289,21 +289,55 @@ struct SearchContents: View {
         .novaGlassCard(radius: 20)
     }
 
+    @ViewBuilder
     private var suggestions: some View {
-        VStack(spacing: 0) {
-            ForEach(search.suggestions) { suggestion in
-                row(title: Text(suggestion.title), subtitle: suggestion.subtitle, icon: "magnifyingglass", tint: .secondary) {
-                    onSuggestion(suggestion)
+        if let point = GeoPoint.parse(search.query) {
+            row(title: Text("Open coordinates on map"), subtitle: point.displayText(locale: locale),
+                icon: "location.viewfinder", tint: NovaPalette.accent) { onSubmit(search.query) }
+                .padding(.horizontal, 12)
+                .novaGlassCard(radius: 20)
+        } else {
+            let query = LocalSearchQuery(search.query)
+            let pins = Array(library.pins.lazy.filter { query.matches($0) }.prefix(4))
+            let recents = Array(library.recentPlaces.lazy.filter { entry in
+                query.matches(entry.title, entry.subtitle) && !pins.contains { $0.resolvedCoordinate == entry.point }
+            }.prefix(3))
+            if !pins.isEmpty || (!recents.isEmpty && onRecentPlace != nil) {
+                VStack(alignment: .leading, spacing: 6) {
+                    header("Saved and recent matches")
+                    VStack(spacing: 0) {
+                        ForEach(pins) { pin in
+                            row(title: savedPinTitle(pin), subtitle: nil, icon: pin.role.symbol,
+                                tint: pinRoleTint(pin.role)) { onSavedPin(pin) }
+                                .accessibilityIdentifier("searchSavedMatch")
+                        }
+                        if let onRecentPlace {
+                            ForEach(recents) { entry in
+                                row(title: Text(entry.title), subtitle: entry.subtitle, icon: "clock") {
+                                    onRecentPlace(entry)
+                                }
+                                .accessibilityIdentifier("searchRecentMatch")
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .novaGlassCard(radius: 20)
                 }
-                Divider().padding(.leading, 48)
             }
-            row(title: Text("Search for \(search.query)"), subtitle: nil, icon: "arrow.turn.down.left", tint: NovaPalette.accent) {
-                onSubmit(search.query)
+
+            VStack(spacing: 0) {
+                row(title: Text("Search for \(search.query)"), subtitle: nil,
+                    icon: "arrow.turn.down.left", tint: NovaPalette.accent) { onSubmit(search.query) }
+                ForEach(search.suggestions) { suggestion in
+                    Divider().padding(.leading, 48)
+                    row(title: Text(suggestion.title), subtitle: suggestion.subtitle,
+                        icon: "magnifyingglass", tint: .secondary) { onSuggestion(suggestion) }
+                }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .novaGlassCard(radius: 20)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .novaGlassCard(radius: 20)
     }
 
     private static let priorityCategories: [PlaceCategory] = {
@@ -524,7 +558,7 @@ struct SearchContents: View {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
+                            .lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
                     }
                 }
                 Spacer(minLength: 0)

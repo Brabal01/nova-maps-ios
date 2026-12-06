@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.0.0 build 51 — Transit planner, search and continuous panels
+
+- Compare connections by provider departure and arrival times, duration, walking and transfers. Vehicle icons, names and mode colors appear throughout transit planning and stop boards, with operator colors on line numbers. Choose a future departure or arrival time directly from the plan or results.
+- Find matching saved and recent places while typing, including offline. Open a recognized coordinate directly from the search panel.
+- Drag Explorer and navigation panels to any height between their bounds. Use the existing buttons and accessibility actions to choose preset heights.
+- Corrected Debug fixture compilation and stale map-layer close selectors from build 50 verification.
+
 ## 3.0.0 build 50 — P0 Search/Radar hardening, hotspot optimization, Section 6 UI & Features A/B
 
 - **P0 Search integrity (S1–S4):** Included `latitudeDelta`, `longitudeDelta`, and effective provider/POI/Low Data/locale signature in `SearchEngine` cache keys; gated `POIProviderMode.off` before cache lookup with zero provider calls; made `POIProviderMode.openDataOnly` strictly OpenStreetMap/Photon (no silent Apple fallback); propagated `CancellationError` without fallback; cancelled in-flight Photon autocomplete when Apple callbacks become sufficient; stabilized `PlaceSuggestion.id` deterministically; unified Explorer action ownership (`searchActionGeneration`) cancelling `PlaceSelectionCoordinator` and `PlaceDetailService` on every superseding action; replaced `isSpecificPlaceMatch` with address-aware `selectSpecificMatch` (picking the exact matching branch instead of `places[0]`); moved `PlaceResult.ranked` to O(n) precomputed scoring with single `SearchIntentParser.refine` pass.
@@ -8,6 +15,7 @@
 - **Features A & B + Section 6 UI/UX & 6.13 localization:** Added **Pinned destinations** (`library.pinnedDestinations.v1`, offline-capable, max 4, auto-cleaned on delete) at the top of Search; added read-only **Coverage and sources** (`Pokrytí a zdroje`) disclosure in `FloatingLayersPanel` with single actionable recovery steps and zero network triggers on open; added official HTTPS **Open in Waze** deep link and contextual `ellipsis.circle` menu in `PlaceDetailView`; aligned Home, Search, Layers, Radar consent/detail, Library, and Settings with Section 6 & exact Section 6.13 EN/CS strings (**1,386 / 1,386** keys, 0 duplicates, 0 diffs) and updated `UITests` in lockstep.
 - **Verification:** Added `Build50SearchIntegrityTests`, `Build50RadarIntegrityTests`, `Build50FeaturesTests`, and expanded `V7PerformanceAndStabilityTests`. Local static verification passed on Windows; automated XCTest / `Full Verification` and physical iPhone 14 acceptance remain required on GitHub Actions / device.
 - **Build recovery:** Fixed an arm64 Release compile error in disabled-category search diagnostics. The diagnostic now reports the parsed local or visible-area intent, with assertions for both scopes and zero provider calls.
+- **Corrected candidate:** `ee86624` passed arm64 Release compilation and package validation. The downloaded build 50 IPA matched the manifest checksum. The Fast artifact is available for device testing. Full Verification has been dispatched. [IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673676102/artifacts/15998680027) · [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673714399)
 
 ## 3.0.0 build 49 — Blue night-mode redesign, P1 keyboard fix & full stabilization
 

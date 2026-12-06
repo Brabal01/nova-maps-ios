@@ -3,75 +3,60 @@ import SwiftUI
 struct TransitJourneyTimeline: View {
     let legs: [TransitLegDetails]
     @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Journey timeline")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 8)
             ForEach(Array(legs.enumerated()), id: \.element.id) { index, leg in
                 if index > 0 {
-                    Divider().padding(.leading, 44)
+                    Divider().padding(.leading, 15)
                     if leg.isTransitVehicle, legs[..<index].contains(where: \.isTransitVehicle) {
                         Label("Transfer", systemImage: "arrow.left.arrow.right")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .padding(.leading, 44)
+                            .padding(.leading, 15)
                             .padding(.top, 8)
                     }
                 }
                 journeySegment(leg)
             }
-            TransitAttributionLinks()
-                .font(.footnote)
-                .padding(.top, 8)
-                .frame(minHeight: 44, alignment: .leading)
         }
-        .padding(NovaLayout.gutter)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .novaGlassCard()
         .accessibilityIdentifier("transitJourneyTimeline")
     }
 
     private func journeySegment(_ leg: TransitLegDetails) -> some View {
-        HStack(alignment: .top, spacing: NovaLayout.spacing) {
-            Image(systemName: leg.kind.symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(NovaPalette.accent)
-                .frame(width: 32, height: 32)
-                .background(NovaPalette.accent.opacity(0.12), in: Circle())
+        HStack(alignment: .center, spacing: NovaLayout.spacing) {
+            Capsule()
+                .fill(Color(uiColor: TransitModePalette.color(for: leg.kind)))
+                .frame(width: 3)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 7) {
+                TransitModeBadge(mode: leg.kind, line: leg.shortName ?? leg.lineName, lineHex: leg.colorHex)
                 if leg.isTransitVehicle {
-                    Text(leg.shortName ?? leg.lineName ?? leg.kind.title)
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(NovaPalette.actionFill, in: RoundedRectangle(cornerRadius: 8))
-                    if let headsign = leg.headsign { Text(headsign).foregroundStyle(.secondary) }
-                    Text("Board at \(leg.boardingStop.name)")
-                    if let platform = leg.boardingStop.platform { Text("Platform \(platform)") }
-                    Text("Alight at \(leg.alightStop.name)")
+                    if let headsign = leg.headsign, !headsign.isEmpty {
+                        Text("Direction: \(headsign)").foregroundStyle(.secondary)
+                    }
+                    stop("Board at \(leg.boardingStop.name)", at: leg.start, platform: leg.boardingStop.platform)
+                    stop("Alight at \(leg.alightStop.name)", at: leg.end, platform: leg.alightStop.platform)
                     if leg.stopCount > 0 { Text("Stops to alighting: \(leg.stopCount)").foregroundStyle(.secondary) }
                     if leg.cancelled {
                         Label("Cancelled", systemImage: "xmark.circle")
                             .foregroundStyle(NovaPalette.critical)
                     }
                 } else {
-                    Text("Walk").font(.headline)
-                    Text("Walk to \(leg.alightStop.name)").foregroundStyle(.secondary)
+                    stop("Walk to \(leg.alightStop.name)", at: leg.end, platform: nil)
+                    Text(RouteText.duration(leg.duration, locale: locale)).foregroundStyle(.secondary)
                 }
-                let start = RouteText.clock(leg.start, locale: locale)
-                let end = RouteText.clock(leg.end, locale: locale)
-                Text("\(start) – \(end)").monospacedDigit()
-                if leg.isTransitVehicle, leg.isRealTime {
-                    let scheduledStart = RouteText.clock(leg.scheduledStart, locale: locale)
-                    let scheduledEnd = RouteText.clock(leg.scheduledEnd, locale: locale)
-                    Text("Scheduled \(scheduledStart) – \(scheduledEnd)")
+                if leg.isTransitVehicle {
+                    Text(LocalizedStringKey(leg.isRealTime ? "Updated time" : "Scheduled"))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
-                    if leg.delayMinutes > 0 {
+                    if leg.isRealTime, leg.start != leg.scheduledStart || leg.end != leg.scheduledEnd {
+                        Text("Scheduled \(time(leg.scheduledStart)) – \(time(leg.scheduledEnd))")
+                            .foregroundStyle(.secondary)
+                    }
+                    if leg.isRealTime, leg.delayMinutes > 0, !leg.cancelled {
                         Text("Delay \(leg.delayMinutes) min").foregroundStyle(NovaPalette.warning)
                     }
                 }
@@ -79,6 +64,23 @@ struct TransitJourneyTimeline: View {
             .font(.subheadline)
         }
         .padding(.vertical, 8)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+    }
+
+    private func stop(_ title: LocalizedStringKey, at date: Date, platform: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(time(date)).font(.subheadline.weight(.semibold).monospacedDigit())
+            Text(title)
+            if let platform, !platform.isEmpty {
+                Text("Platform \(platform)").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func time(_ date: Date) -> String {
+        var format = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+        format.timeZone = timeZone
+        return date.formatted(format)
     }
 }

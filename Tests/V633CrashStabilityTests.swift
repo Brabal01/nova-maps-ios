@@ -112,8 +112,8 @@ final class V633CrashStabilityTests: XCTestCase {
     // MARK: - P0-5: InteractivePanel / PanelDrag bounds
 
     func testPanelDragHandlesOutOfBoundsAndEmptyDetentsSafely() {
-        XCTAssertEqual(PanelDrag.detent(heights: [], current: 0, translation: -80, projected: -120), 0)
-        XCTAssertEqual(PanelDrag.detent(heights: [0, 200], current: 5, translation: -80, projected: -120), 0)
+        XCTAssertEqual(PanelDrag.release(from: 0, translation: -80, heights: []).preset, 0)
+        XCTAssertEqual(PanelDrag.settledHeight(heights: [0, 200], selection: 5, position: nil), 0)
     }
 
     // MARK: - P1-1: NavigationEventLog non-finite numbers & bounded buffer

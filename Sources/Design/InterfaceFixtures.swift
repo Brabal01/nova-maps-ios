@@ -31,7 +31,7 @@ enum InterfaceFixtures {
         ]
         for (title, subtitle, lat, lon) in entries {
             if let point = GeoPoint(latitude: lat, longitude: lon) {
-                library.recordRecentPlace(title: title, subtitle: subtitle, point: point, provider: .apple)
+                library.recordRecentPlace(title: title, subtitle: subtitle, point: point, provider: .appleMaps)
             }
         }
     }

@@ -26,16 +26,17 @@ struct RoutePreviewContents: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let selected = session.selected {
-                routeCarousel(selected: selected)
+                if selected.isTransit {
+                    transitConnections(selected: selected)
+                } else {
+                    routeCarousel(selected: selected)
+                }
 
                 if session.showsLimitedAlternatives {
                     Text("Some alternative sections could not be calculated.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if session.draft.mode == .driving { warnings(selected) }
-                if selected.isTransit {
-                    TransitJourneyTimeline(legs: selected.transitLegs)
-                }
 
                 // Quick action pill bar
                 HStack(spacing: 8) {
@@ -57,10 +58,12 @@ struct RoutePreviewContents: View {
                     .padding(.vertical, 10)
                     .novaGlassCard(radius: 16)
 
-                alongRoute
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .novaGlassCard(radius: 16)
+                if !selected.isTransit {
+                    alongRoute
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .novaGlassCard(radius: 16)
+                }
 
                 DisclosureGroup("Save and share itinerary") { transferActions }
                     .font(.subheadline.weight(.semibold))
@@ -111,12 +114,41 @@ struct RoutePreviewContents: View {
                 }
             }
 
-            Button(action: startNavigation) {
-                Label("Start navigation", systemImage: "location.north.fill")
-            }
-            .buttonStyle(NovaPrimaryActionStyle())
-            .accessibilityIdentifier("startGuidance")
+            startButton
         }
+    }
+
+    private func transitConnections(selected: RouteAlternative) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Connections").font(.headline).accessibilityAddTraits(.isHeader)
+            ForEach(session.alternatives) { route in
+                TransitConnectionRow(route: route, isSelected: route.id == selected.id) {
+                    NovaHaptics.selection()
+                    flow.selectAlternative(route.id)
+                }
+                if route.id == selected.id {
+                    startButton
+                    DisclosureGroup("Journey timeline") {
+                        TransitJourneyTimeline(legs: route.transitLegs)
+                    }
+                    .padding(12)
+                    .novaGlassCard(radius: 16)
+                }
+            }
+            Text(routeProviders(selected))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("routeActualProvider")
+            TransitAttributionLinks().font(.footnote)
+        }
+    }
+
+    private var startButton: some View {
+        Button(action: startNavigation) {
+            Label("Start navigation", systemImage: "location.north.fill")
+        }
+        .buttonStyle(NovaPrimaryActionStyle())
+        .accessibilityIdentifier("startGuidance")
     }
 
     private func routeCard(_ route: RouteAlternative, selected: RouteAlternative, fastest: TimeInterval) -> some View {
@@ -175,9 +207,7 @@ struct RoutePreviewContents: View {
                 .font(.subheadline.weight(.medium).monospacedDigit())
                 .foregroundStyle(.secondary)
 
-                if route.isTransit {
-                    transitBadges(route.transitLegs)
-                } else if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
+                if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
                     Text(title)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.primary.opacity(0.85))
@@ -266,32 +296,6 @@ struct RoutePreviewContents: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
-    }
-
-    @ViewBuilder
-    private func transitBadges(_ legs: [TransitLegDetails]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(legs) { leg in
-                    if leg.isTransitVehicle {
-                        let bg = leg.colorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? NovaPalette.accent
-                        let fg = leg.textColorHex.flatMap(RouteOverlayManager.color(fromHex:)).map(Color.init(uiColor:)) ?? Color.white
-                        HStack(spacing: 4) {
-                            Image(systemName: leg.kind.symbol).font(.caption2)
-                            Text(leg.shortName ?? leg.kind.title).font(.caption.bold())
-                        }
-                        .foregroundStyle(fg)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(bg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    } else if leg.distance >= 30 {
-                        Image(systemName: "figure.walk")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
     }
 
     @ViewBuilder

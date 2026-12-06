@@ -11,7 +11,7 @@ final class V7LayerJourneyUITests: XCTestCase {
         let allow = app.alerts.buttons["Allow radar data"]
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
         allow.tap()
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["closeLayersPanel"].tap()
 
         let markers = app.descendants(matching: .any).matching(identifier: "radarMarker")
         let device = markers.matching(NSPredicate(format: "label == %@", "Speed camera")).firstMatch
@@ -33,7 +33,7 @@ final class V7LayerJourneyUITests: XCTestCase {
         XCTAssertTrue(layers.waitForExistence(timeout: 10))
         layers.tap()
         app.buttons["transitLayerToggle"].tap()
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["closeLayersPanel"].tap()
 
         let stop = app.descendants(matching: .any)["transitStopMarker"].firstMatch
         XCTAssertTrue(stop.waitForExistence(timeout: 10))
