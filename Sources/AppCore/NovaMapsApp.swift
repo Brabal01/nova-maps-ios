@@ -4,9 +4,18 @@ import UIKit
 
 @main
 struct NovaMapsApp: App {
-    @State private var settings = MapSettings()
+    @State private var settings: MapSettings
 
     init() {
+        #if DEBUG
+        // The UI-test runner reuses the simulator app container. Reset the standard domain before
+        // MapSettings is constructed so a layer/consent/selection from a previous test cannot leak.
+        if ProcessInfo.processInfo.arguments.contains("--nova-uitest-reset"),
+           let bundleID = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: bundleID)
+        }
+        #endif
+        _settings = State(initialValue: MapSettings())
         CrashBreadcrumbs.beginSession()
     }
 

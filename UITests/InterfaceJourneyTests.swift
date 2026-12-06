@@ -9,7 +9,7 @@ final class InterfaceJourneyTests: XCTestCase {
         search.tap()
         search.typeText("Fixture\n")
 
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertTrue(waitForNoKeyboard(in: app))
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Half height")
         let rows = app.buttons.matching(identifier: "searchResultRow")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
@@ -18,7 +18,7 @@ final class InterfaceJourneyTests: XCTestCase {
         rows.firstMatch.tap()
 
         XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertTrue(waitForNoKeyboard(in: app))
         XCTAssertTrue(app.buttons["directionsForPlace"].waitForExistence(timeout: 5))
 
         app.buttons["closePlaceDetail"].tap()
@@ -40,7 +40,7 @@ final class InterfaceJourneyTests: XCTestCase {
         search.typeText("Restaurace\n")
 
         XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        XCTAssertTrue(waitForNoKeyboard(in: app))
         XCTAssertEqual(app.buttons["panelHandle"].value as? String, "Compact")
         let marker = markers(in: app).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 8))
@@ -238,7 +238,11 @@ extension XCTestCase {
     @MainActor
     func launchNova(arguments: [String] = [], language: String = "en", locale: String = "en_US") -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(\(language))", "-AppleLocale", locale] + arguments
+        app.launchArguments += [
+            "-AppleLanguages", "(\(language))", "-AppleLocale", locale,
+            "-navigation.roadSetup.v1", "YES",
+            "--nova-uitest-reset"
+        ] + arguments
         app.launch()
         return app
     }
@@ -249,6 +253,16 @@ extension XCTestCase {
         attachment.name = "V32-" + name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    @MainActor
+    @discardableResult
+    func waitForNoKeyboard(in app: XCUIApplication, timeout: TimeInterval = 5) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: app.keyboards.firstMatch
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
     @MainActor

@@ -28,6 +28,7 @@ struct ExplorerView: View {
     @State private var searchCameraDecision: SearchCameraDecision?
     @State private var clusterPlaces: [PlaceResult]? = nil
     @State private var searchAnchor: MKCoordinateRegion?
+    @State private var keyboardHeight: CGFloat = 0
     @State private var returnSearchViewport: MKCoordinateRegion?
     @State private var routePlannerReturnViewport: MKCoordinateRegion?
     @State private var offersAreaSearch = false
@@ -356,7 +357,16 @@ struct ExplorerView: View {
 
                 // Bottom Liquid Glass Dock / Sheet
                 panelContent(availableHeight: geometry.size.height, availableWidth: geometry.size.width)
+                    .padding(.bottom, searchFocused ? keyboardHeight : 0)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let overlap = max(0, UIScreen.main.bounds.height - frame.minY)
+            keyboardHeight = overlap.isFinite ? overlap : 0
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardHeight = 0
         }
         .tint(NovaPalette.accent)
         .onChange(of: location.access) { _, access in
