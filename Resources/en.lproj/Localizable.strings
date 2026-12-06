@@ -1365,3 +1365,7 @@
 "Search rate limit reached. Try again shortly." = "Search rate limit reached. Try again shortly.";
 "New connection" = "New connection";
 "Updated %@" = "Updated %@";
+"Places" = "Places";
+"History" = "History";
+"No saved routes yet" = "No saved routes yet";
+"No history yet" = "No history yet";

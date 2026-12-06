@@ -469,17 +469,36 @@ struct ExplorerView: View {
                 case .layers:
                     LayersView(settings: settings, navigation: navigation.settings)
                 case .savedPlaces:
-                    SavedPlacesSheet(
+                    LibraryExperience(
                         library: library,
-                        onSelect: { pin in
+                        routeLibrary: routes.session.library,
+                        transitFavorites: favoriteTransitStops,
+                        onSelectPin: { pin in
                             sheets.dismiss()
                             openSavedPin(pin)
                         },
-                        onNavigate: { pin in
+                        onNavigatePin: { pin in
                             sheets.dismiss()
                             navigateToSavedPin(pin)
+                        },
+                        onSelectRecentPlace: { entry in
+                            sheets.dismiss()
+                            openRecentPlace(entry)
+                        },
+                        onSelectHistoryQuery: { query in
+                            sheets.dismiss()
+                            submit(query, entryPoint: .searchHistory)
+                        },
+                        onSelectTransitStop: { stop in
+                            sheets.present(.transitDetail(stop))
+                        },
+                        onOpenRouteRecord: { record in
+                            sheets.dismiss()
+                            openRoutePlanner()
+                            routes.openRecord(record)
                         }
                     )
+                    .presentationBackground(NovaPalette.cardSolid)
                 }
             case let .radarDetail(marker):
                 NavigationStack {

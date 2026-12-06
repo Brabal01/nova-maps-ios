@@ -32,13 +32,6 @@ struct SettingsView: View {
 
                     sectionGroup("Map and appearance") {
                         NavigationLink {
-                            LayersView(settings: settings, embedded: true, navigation: navigation)
-                        } label: {
-                            dashboardRow("Map layers", icon: "square.3.layers.3d", tint: .blue,
-                                         value: Text(settings.style.title))
-                        }
-                        Divider().padding(.leading, 56)
-                        NavigationLink {
                             Form {
                                 Picker("Distance units", selection: $settings.units) {
                                     ForEach(DistanceUnits.allCases, id: \.self) { Text($0.title).tag($0) }

@@ -52,6 +52,25 @@ extension LocalLibrary {
     }
 
     func previewImport(_ data: Data, mode: LibraryImportMode = .merge) throws -> LibraryImportPreview {
+        try Self.validateImport(data, existingCollections: collections, existingPins: pins, mode: mode)
+    }
+
+    /// Off-MainActor archive decoding and validation (DATA-002). Returns an immutable preview
+    /// snapshot while keeping `commitImport` an atomic MainActor write.
+    func previewImportAsync(_ data: Data, mode: LibraryImportMode = .merge) async throws -> LibraryImportPreview {
+        let existingCollections = collections
+        let existingPins = pins
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.validateImport(data, existingCollections: existingCollections, existingPins: existingPins, mode: mode)
+        }.value
+    }
+
+    nonisolated static func validateImport(
+        _ data: Data,
+        existingCollections: [SavedCollection],
+        existingPins: [SavedPin],
+        mode: LibraryImportMode = .merge
+    ) throws -> LibraryImportPreview {
         if data.count > LibraryImportLimits.maxArchiveBytes {
             throw LibraryImportError.archiveTooLarge(bytes: data.count, limit: LibraryImportLimits.maxArchiveBytes)
         }
@@ -77,7 +96,7 @@ extension LocalLibrary {
             throw LibraryImportError.tooManyItems(pins: rawPins.count, collections: rawCollections.count)
         }
 
-        let decoder = Self.makeDecoder()
+        let decoder = Self.makeImportDecoder()
         var validCollections: [SavedCollection] = []
         var archiveCollectionIDs = Set<UUID>()
         var duplicateCollections = 0
@@ -107,7 +126,7 @@ extension LocalLibrary {
             validCollections.append(sanitized)
         }
 
-        let existingCollectionIDs = Set(collections.map(\.id))
+        let existingCollectionIDs = Set(existingCollections.map(\.id))
         let allowedCollectionIDs: Set<UUID> = mode == .merge
             ? existingCollectionIDs.union(archiveCollectionIDs)
             : archiveCollectionIDs
@@ -197,8 +216,8 @@ extension LocalLibrary {
             newCollectionsCount = validCollections.filter { !existingCollectionIDs.contains($0.id) }.count
             duplicateCollections += validCollections.count - newCollectionsCount
 
-            let existingIDs = Set(pins.map(\.id))
-            let existingKeys = Set(pins.map(Self.exactDeduplicationKey(for:)))
+            let existingIDs = Set(existingPins.map(\.id))
+            let existingKeys = Set(existingPins.map(Self.exactDeduplicationKey(for:)))
             var added = 0
             for pin in validPins {
                 // Intelligent deduplication: ONLY exact ID or exact reference+role match.
@@ -312,7 +331,13 @@ extension LocalLibrary {
         return try commitImport(preview, mode: mode, allowPartialCorruptedItems: allowPartialCorruptedItems)
     }
 
-    private static func exactDeduplicationKey(for pin: SavedPin) -> String {
+    nonisolated private static func makeImportDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+
+    nonisolated private static func exactDeduplicationKey(for pin: SavedPin) -> String {
         switch pin.reference {
         case let .apple(id):
             return "apple|\(pin.role.rawValue)|\(id)"
@@ -323,7 +348,7 @@ extension LocalLibrary {
         }
     }
 
-    private static func containsInvalidNumericCoordinates(in dict: [String: Any]) -> Bool {
+    nonisolated private static func containsInvalidNumericCoordinates(in dict: [String: Any]) -> Bool {
         if let coord = dict["coordinate"] as? [String: Any], !isValidCoordDict(coord) {
             return true
         }
@@ -342,7 +367,7 @@ extension LocalLibrary {
         return false
     }
 
-    private static func isValidCoordDict(_ dict: [String: Any]) -> Bool {
+    nonisolated private static func isValidCoordDict(_ dict: [String: Any]) -> Bool {
         guard let lat = dict["latitude"] as? Double,
               let lon = dict["longitude"] as? Double else { return false }
         return lat.isFinite && lon.isFinite && abs(lat) <= 90 && abs(lon) <= 180
