@@ -165,7 +165,17 @@ final class Build50SearchIntegrityTests: XCTestCase {
             }
         }
 
-        let suggestionA = PlaceSuggestion(title: "Slow A", subtitle: "Polská 1, Olomouc", completion: MKLocalSearchCompletion())
+        let slowRecord = GooglePlaceRecord(
+            name: "Slow A", subtitle: "Polská 1, Olomouc",
+            latitude: 49.59, longitude: 17.25,
+            featureID: nil, placeID: "slow-a",
+            category: nil, rating: nil, reviewCount: nil,
+            website: nil, phone: nil, openStatus: nil,
+            description: nil, priceLevel: nil, openingHours: nil,
+            accessibility: [], amenities: [], photoURL: nil
+        )
+        let suggestionA = PlaceSuggestion(title: "Slow A", subtitle: "Polská 1, Olomouc",
+                                          provider: .appleMaps, token: .google(slowRecord))
         var actionGen = 1
         var resolvedA = false
         var multipleA = false

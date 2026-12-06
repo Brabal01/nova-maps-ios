@@ -222,7 +222,7 @@ struct SettingsView: View {
                 .padding(.bottom, 28)
             }
             .accessibilityIdentifier("settingsScroll")
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .background(NovaPalette.canvas.ignoresSafeArea())
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {

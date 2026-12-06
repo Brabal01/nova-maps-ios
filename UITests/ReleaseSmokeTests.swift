@@ -37,7 +37,7 @@ final class ReleaseSmokeTests: XCTestCase {
         let saved = app.buttons["openSavedPlaces"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         saved.tap()
-        XCTAssertTrue(app.navigationBars["Saved places"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
         app.buttons["Done"].firstMatch.tap()
 
         // 4. Settings & Data Providers (verify no Debug simulation leaks in Release)

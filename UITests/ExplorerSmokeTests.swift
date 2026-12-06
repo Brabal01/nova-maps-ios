@@ -109,7 +109,7 @@ final class ExplorerSmokeTests: XCTestCase {
         let saved = app.buttons["openSavedPlaces"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         saved.tap()
-        XCTAssertTrue(app.navigationBars["Saved places"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 5))
         capture("38-saved-places")
         app.buttons["Done"].firstMatch.tap()
     }

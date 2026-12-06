@@ -133,10 +133,10 @@ struct RadarCameraDetailView: View {
                 }
                 if !isFixture {
                     Link(destination: osmURL) {
-                        Label("OpenStreetMap object", systemImage: "arrow.up.right.square")
+                        Label("Open record in OpenStreetMap", systemImage: "arrow.up.right.square")
                     }
                 }
-                Text("Mapped data does not certify that equipment is active. Always follow the posted limit.")
+                Text("Mapped records do not confirm that equipment is active.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

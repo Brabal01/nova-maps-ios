@@ -196,6 +196,7 @@ enum LocalLibrarySchema {
     static let legacyCollectionsKey = "library.collections.v1"
     static let historyKey = "library.history.v1"
     static let recentPlacesKey = "library.recentPlaces.v1"
+    static let pinnedDestinationIDsKey = "library.pinnedDestinations.v1"
     static let backupNamespace = "library.local"
 }
 
@@ -212,6 +213,7 @@ final class LocalLibrary {
     private(set) var collections: [SavedCollection]
     private(set) var history: [String]
     private(set) var recentPlaces: [RecentPlaceEntry]
+    private(set) var pinnedDestinationIDs: [UUID]
     private(set) var healthState: PersistenceHealthState = .healthy
     private(set) var backups: [BackupSnapshotMetadata] = []
 
@@ -224,9 +226,16 @@ final class LocalLibrary {
         } else {
             recentPlaces = []
         }
+        if let rawPinned = defaults.data(forKey: LocalLibrarySchema.pinnedDestinationIDsKey),
+           let decoded = try? Self.makeDecoder().decode([UUID].self, from: rawPinned) {
+            pinnedDestinationIDs = decoded
+        } else {
+            pinnedDestinationIDs = []
+        }
         pins = []
         collections = []
         loadInitialState()
+        pruneStalePinnedDestinationIDs()
         backups = PersistenceBackupStore.listBackups(namespace: LocalLibrarySchema.backupNamespace, defaults: defaults)
     }
 
@@ -464,6 +473,82 @@ final class LocalLibrary {
     func remove(_ pin: SavedPin) {
         guard !healthState.isWriteProtected else { return }
         _ = persistStore(pins: pins.filter { $0.id != pin.id }, collections: collections)
+        if pinnedDestinationIDs.contains(pin.id) {
+            unpinDestination(pin.id)
+        }
+    }
+
+    // MARK: - Feature A: Pinned Destinations for Search
+
+    static let maxPinnedDestinations = 4
+
+    /// Up to 4 real saved pins pinned for fast Search access (explicitly pinned IDs first,
+    /// supplemented by existing Home/Work pins if set). Empty when the user has none.
+    var pinnedDestinations: [SavedPin] {
+        let byID = Dictionary(uniqueKeysWithValues: pins.map { ($0.id, $0) })
+        var ordered: [SavedPin] = []
+        var seen = Set<UUID>()
+        for id in pinnedDestinationIDs {
+            if let pin = byID[id], seen.insert(pin.id).inserted {
+                ordered.append(pin)
+                if ordered.count >= Self.maxPinnedDestinations { return ordered }
+            }
+        }
+        for pin in pins where (pin.role == .home || pin.role == .work) {
+            if seen.insert(pin.id).inserted {
+                ordered.append(pin)
+                if ordered.count >= Self.maxPinnedDestinations { break }
+            }
+        }
+        return ordered
+    }
+
+    func isPinnedDestination(_ pinID: UUID) -> Bool {
+        pinnedDestinationIDs.contains(pinID)
+    }
+
+    func pinDestination(_ pinID: UUID) {
+        guard pins.contains(where: { $0.id == pinID }) else { return }
+        var updated = pinnedDestinationIDs.filter { $0 != pinID }
+        updated.insert(pinID, at: 0)
+        if updated.count > Self.maxPinnedDestinations {
+            updated = Array(updated.prefix(Self.maxPinnedDestinations))
+        }
+        pinnedDestinationIDs = updated
+        savePinnedDestinationIDs()
+    }
+
+    func unpinDestination(_ pinID: UUID) {
+        pinnedDestinationIDs.removeAll { $0 == pinID }
+        savePinnedDestinationIDs()
+    }
+
+    func togglePinnedDestination(_ pinID: UUID) {
+        if isPinnedDestination(pinID) {
+            unpinDestination(pinID)
+        } else {
+            pinDestination(pinID)
+        }
+    }
+
+    func existingPin(for reference: SavedPinReference?) -> SavedPin? {
+        guard let reference else { return nil }
+        return pins.first { $0.reference == reference }
+    }
+
+    private func pruneStalePinnedDestinationIDs() {
+        let validIDs = Set(pins.map(\.id))
+        let pruned = pinnedDestinationIDs.filter { validIDs.contains($0) }
+        if pruned != pinnedDestinationIDs {
+            pinnedDestinationIDs = pruned
+            savePinnedDestinationIDs()
+        }
+    }
+
+    private func savePinnedDestinationIDs() {
+        if let encoded = try? Self.makeEncoder().encode(pinnedDestinationIDs) {
+            defaults.set(encoded, forKey: LocalLibrarySchema.pinnedDestinationIDsKey)
+        }
     }
 
     @discardableResult

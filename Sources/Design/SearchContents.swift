@@ -19,6 +19,7 @@ struct SearchContents: View {
     let onResult: (PlaceResult) -> Void
     let onDirections: (PlaceResult) -> Void
     let onSavedPin: (SavedPin) -> Void
+    var onDirectionsToSavedPin: ((SavedPin) -> Void)? = nil
     var onRecentPlace: ((RecentPlaceEntry) -> Void)? = nil
     var onHistory: ((String) -> Void)? = nil
     let onShowResults: () -> Void
@@ -40,7 +41,7 @@ struct SearchContents: View {
             case .loading:
                 HStack(spacing: 10) {
                     ProgressView()
-                    Text("Searching")
+                    Text("Searching for places…")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
@@ -48,6 +49,7 @@ struct SearchContents: View {
                 .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                 .novaGlassCard(radius: 16)
                 if !search.places.isEmpty {
+                    header("Previous results")
                     resultRows(search.places, origin: map.routingLocation())
                 }
             case let .results(places):
@@ -110,16 +112,21 @@ struct SearchContents: View {
                 }
             case .empty:
                 VStack(alignment: .leading, spacing: 10) {
-                    NovaNotice(title: offline ? "No internet connection" : "No places found in this area",
+                    NovaNotice(title: offline ? "You’re offline" : "No places found in this area",
                                icon: offline ? "wifi.slash" : "magnifyingglass", tone: offline ? .warning : .information)
                         .accessibilityIdentifier("searchEmpty")
+                    if offline {
+                        Text("Saved places and history are still available.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                     HStack(spacing: 10) {
                         if let onSearchWider {
                             Button(action: onSearchWider) {
-                                Label("Search wider area", systemImage: "arrow.up.left.and.arrow.down.right")
+                                Label("Search a wider area", systemImage: "arrow.up.left.and.arrow.down.right")
                                     .font(.subheadline.weight(.semibold))
                                     .padding(.horizontal, 14)
-                                    .frame(minHeight: 40)
+                                    .frame(minHeight: 44)
                                     .background(NovaPalette.accent.opacity(0.14), in: Capsule())
                             }
                             .buttonStyle(.plain)
@@ -130,7 +137,7 @@ struct SearchContents: View {
                             Label("Try again", systemImage: "arrow.clockwise")
                                 .font(.subheadline.weight(.semibold))
                                 .padding(.horizontal, 14)
-                                .frame(minHeight: 40)
+                                .frame(minHeight: 44)
                                 .background(NovaPalette.inset, in: Capsule())
                         }
                         .buttonStyle(.plain)
@@ -140,29 +147,50 @@ struct SearchContents: View {
                 }
             case .failed:
                 VStack(alignment: .leading, spacing: 10) {
-                    let isOfflineFailure = offline || search.failureReason == .offline
-                    let isThrottledFailure = !isOfflineFailure && search.failureReason == .throttled
+                    let isCategoriesDisabled = search.failureReason == .categoriesDisabled
+                    let isOfflineFailure = !isCategoriesDisabled && (offline || search.failureReason == .offline)
+                    let isThrottledFailure = !isCategoriesDisabled && !isOfflineFailure && search.failureReason == .throttled
                     NovaNotice(
-                        title: isOfflineFailure
-                            ? "No internet connection"
+                        title: isCategoriesDisabled
+                            ? "Category search is off"
+                            : isOfflineFailure
+                            ? "You’re offline"
                             : isThrottledFailure
-                            ? "Search rate limit reached. Try again shortly."
-                            : "Search is temporarily unavailable",
-                        icon: isOfflineFailure ? "wifi.slash" : isThrottledFailure ? "hourglass" : "exclamationmark.triangle",
+                            ? "Search is temporarily limited"
+                            : "Search is unavailable right now",
+                        icon: isCategoriesDisabled
+                            ? "eye.slash"
+                            : isOfflineFailure ? "wifi.slash" : isThrottledFailure ? "hourglass" : "exclamationmark.triangle",
                         tone: .warning
                     )
                         .accessibilityIdentifier("searchFailed")
-                    Button(action: onRetry) {
-                        Label("Try again", systemImage: "arrow.clockwise")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 40)
-                            .background(NovaPalette.accent.opacity(0.14), in: Capsule())
+                    if isCategoriesDisabled {
+                        Text("Enable a category data provider in Settings to search nearby categories.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else if isOfflineFailure {
+                        Text("Saved places and history are still available.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else if isThrottledFailure {
+                        Text("Try again in a moment.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(NovaPalette.accent)
-                    .disabled(offline)
+                    if !isCategoriesDisabled {
+                        Button(action: onRetry) {
+                            Label("Try again", systemImage: "arrow.clockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .background(NovaPalette.accent.opacity(0.14), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(NovaPalette.accent)
+                        .disabled(offline)
+                    }
                     if !search.places.isEmpty {
+                        header("Previous results")
                         resultRows(search.places, origin: map.routingLocation())
                     }
                 }
@@ -207,7 +235,7 @@ struct SearchContents: View {
 
             if let onExpandResults {
                 Button(action: onExpandResults) {
-                    Text("All results")
+                    Text("Show list")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(NovaPalette.accent)
                         .padding(.horizontal, 12)
@@ -230,9 +258,11 @@ struct SearchContents: View {
                 let category = place.category
                 let tint = category.map { Color(uiColor: $0.markerTint) } ?? NovaPalette.accent
                 HStack(spacing: 4) {
+                    let straightDistance = origin.map { units.format(meters: $0.distance(to: place.point), locale: locale) }
                     row(title: Text(place.title), subtitle: place.shortAddress, icon: place.symbol,
                         tint: tint,
-                        trailing: origin.map { units.format(meters: $0.distance(to: place.point), locale: locale) },
+                        trailing: straightDistance,
+                        trailingAccessibilityPrefix: String(localized: "Straight-line distance"),
                         isResult: true) {
                         onResult(place)
                     }
@@ -240,7 +270,7 @@ struct SearchContents: View {
                     Button {
                         onDirections(place)
                     } label: {
-                        Image(systemName: "arrow.triangle.turn.up.right.diamond")
+                        Image(systemName: "arrow.turn.up.right")
                             .font(.body.weight(.semibold))
                             .foregroundStyle(NovaPalette.accent)
                             .novaHitTarget()
@@ -276,31 +306,102 @@ struct SearchContents: View {
         .novaGlassCard(radius: 20)
     }
 
+    private static let priorityCategories: [PlaceCategory] = {
+        let head: [PlaceCategory] = [.restaurants, .cafes, .parking, .fuel, .pharmacies]
+        let tail = PlaceCategory.allCases.filter { !head.contains($0) }
+        return head + tail
+    }()
+
     private var browse: some View {
         VStack(alignment: .leading, spacing: 14) {
-            let quickShortcuts = library.pins.filter { $0.role == .home || $0.role == .work }
-            if !quickShortcuts.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(quickShortcuts) { pin in
-                        Button { onSavedPin(pin) } label: {
-                            HStack(spacing: 7) {
-                                Image(systemName: pin.role.symbol)
-                                    .font(.caption.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 26, height: 26)
-                                    .background(pinRoleTint(pin.role).gradient, in: Circle())
-                                savedPinTitle(pin)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
+            let pinned = library.pinnedDestinations
+            if !pinned.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    header("Pinned destinations")
+                    VStack(spacing: 0) {
+                        ForEach(pinned) { pin in
+                            HStack(spacing: 6) {
+                                Button { onSavedPin(pin) } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: pin.role.symbol)
+                                            .font(.caption.weight(.bold))
+                                            .foregroundStyle(.white)
+                                            .frame(width: 28, height: 28)
+                                            .background(pinRoleTint(pin.role).gradient, in: Circle())
+                                            .accessibilityHidden(true)
+                                        savedPinTitle(pin)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.vertical, 8)
+                                    .frame(minHeight: NovaLayout.tap)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("pinnedDestinationRow")
+
+                                if let onDirectionsToSavedPin {
+                                    Button {
+                                        onDirectionsToSavedPin(pin)
+                                    } label: {
+                                        Image(systemName: "arrow.turn.up.right")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(NovaPalette.accent)
+                                            .novaHitTarget()
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Directions to \(pin.name.isEmpty ? String(localized: "Place") : pin.name)")
+                                    .accessibilityIdentifier("pinnedDestinationDirections")
+                                }
                             }
-                            .padding(.horizontal, 10)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                            .novaGlassCard(radius: 16)
+                            if pin.id != pinned.last?.id {
+                                Divider().padding(.leading, 46)
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .novaGlassCard(radius: 20)
+                }
+            }
+
+            if !library.history.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        header("Recent searches")
+                        Spacer()
+                        Button("Clear") { library.clearHistory() }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(NovaPalette.accent)
+                    }
+                    VStack(spacing: 0) {
+                        let recentItems = Array(library.history.prefix(4))
+                        ForEach(recentItems, id: \.self) { query in
+                            HStack(spacing: 6) {
+                                row(title: Text(query), subtitle: nil, icon: "clock.arrow.circlepath", tint: .secondary) {
+                                    (onHistory ?? onSubmit)(query)
+                                }
+                                Button {
+                                    library.removeHistoryItem(query)
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(.tertiary)
+                                        .novaHitTarget()
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Remove")
+                            }
+                            if query != recentItems.last {
+                                Divider().padding(.leading, 46)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .novaGlassCard(radius: 20)
                 }
             }
 
@@ -314,7 +415,7 @@ struct SearchContents: View {
                             .foregroundStyle(NovaPalette.accent)
                     }
                     VStack(spacing: 0) {
-                        let places = Array(library.recentPlaces.prefix(8))
+                        let places = Array(library.recentPlaces.prefix(3))
                         ForEach(places) { entry in
                             HStack(spacing: 6) {
                                 row(title: Text(entry.title), subtitle: entry.subtitle, icon: "mappin.and.ellipse", tint: NovaPalette.accent) {
@@ -343,78 +444,13 @@ struct SearchContents: View {
                 }
             }
 
-            if !library.history.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        header("Recent searches")
-                        Spacer()
-                        Button("Clear") { library.clearHistory() }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(NovaPalette.accent)
-                    }
-                    VStack(spacing: 0) {
-                        let recentItems = Array(library.history.prefix(6))
-                        ForEach(recentItems, id: \.self) { query in
-                            HStack(spacing: 6) {
-                                row(title: Text(query), subtitle: nil, icon: "clock.arrow.circlepath", tint: .secondary) {
-                                    (onHistory ?? onSubmit)(query)
-                                }
-                                Button {
-                                    library.removeHistoryItem(query)
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(.tertiary)
-                                        .novaHitTarget()
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove")
-                            }
-                            if query != recentItems.last {
-                                Divider().padding(.leading, 46)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .novaGlassCard(radius: 20)
-                }
-            }
-
-            if !library.pins.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    header("Saved places")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(library.pins.prefix(8)) { pin in
-                                Button { onSavedPin(pin) } label: {
-                                    HStack(spacing: 7) {
-                                        Image(systemName: pin.role.symbol)
-                                            .font(.caption.weight(.bold))
-                                            .foregroundStyle(.white)
-                                            .frame(width: 24, height: 24)
-                                            .background(pinRoleTint(pin.role).gradient, in: Circle())
-                                        savedPinTitle(pin)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                    }
-                                    .padding(.leading, 7)
-                                    .padding(.trailing, 13)
-                                    .frame(minHeight: 38)
-                                    .novaGlassCard(radius: 999)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-
             VStack(alignment: .leading, spacing: 8) {
-                header("Find Nearby")
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 10)], spacing: 10) {
-                    ForEach(PlaceCategory.allCases) { category in
+                header("Categories")
+                let columns = dynamicType.isAccessibilitySize
+                    ? [GridItem(.flexible(), spacing: 10)]
+                    : [GridItem(.adaptive(minimum: 148), spacing: 10)]
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(Self.priorityCategories) { category in
                         categoryButton(category)
                     }
                 }
@@ -460,7 +496,8 @@ struct SearchContents: View {
     }
 
     private func row(title: Text, subtitle: String?, icon: String, tint: Color = .secondary,
-                     trailing: String? = nil, isResult: Bool = false,
+                     trailing: String? = nil, trailingAccessibilityPrefix: String? = nil,
+                     isResult: Bool = false,
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
@@ -468,7 +505,7 @@ struct SearchContents: View {
                     Image(systemName: icon)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 32, height: 32)
                         .background(tint.gradient, in: Circle())
                         .accessibilityHidden(true)
                 } else {
@@ -498,6 +535,7 @@ struct SearchContents: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(NovaPalette.inset, in: Capsule())
+                        .accessibilityLabel(trailingAccessibilityPrefix.map { "\($0) \(trailing)" } ?? trailing)
                 }
                 if isResult {
                     Image(systemName: "chevron.right")
@@ -507,7 +545,7 @@ struct SearchContents: View {
                 }
             }
             .padding(.vertical, 8)
-            .frame(minHeight: NovaLayout.tap)
+            .frame(minHeight: isResult ? 60 : 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

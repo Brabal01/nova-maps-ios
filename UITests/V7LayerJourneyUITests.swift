@@ -8,7 +8,7 @@ final class V7LayerJourneyUITests: XCTestCase {
         XCTAssertTrue(layers.waitForExistence(timeout: 10))
         layers.tap()
         app.buttons["radarLayerToggle"].tap()
-        let allow = app.alerts.buttons["Allow OpenStreetMap radar data"]
+        let allow = app.alerts.buttons["Allow radar data"]
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
         allow.tap()
         app.buttons["Done"].firstMatch.tap()

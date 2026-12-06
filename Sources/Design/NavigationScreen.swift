@@ -158,11 +158,13 @@ struct NavigationScreen: View {
                         Spacer()
                         FloatingLayersPanel(settings: mapSettings, showsTrafficControl: true,
                                             navigation: session.settings,
+                                            radar: radar,
                                             isPitched: pitch,
                                             onTogglePitch: {
                                                 NovaHaptics.selection(enabled: mapSettings.haptics)
                                                 pitch.toggle()
-                                            }) {
+                                            },
+                                            onRefreshRadar: { radar.refresh() }) {
                             withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                                 showLayersOverlay = false
                             }

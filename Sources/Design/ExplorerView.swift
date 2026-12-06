@@ -197,6 +197,28 @@ struct ExplorerView: View {
         routes.search.providerPreferenceChanged()
     }
 
+    private var explorerTrafficSummary: String? {
+        if let availability = routes.trafficAvailability(settings: settings) {
+            return availability.title
+        }
+        if settings.traffic {
+            return String(localized: "Apple Maps surrounding traffic enabled")
+        }
+        return nil
+    }
+
+    private func zoomInForRadar() {
+        let current = map.region
+        let zoomed = MKCoordinateRegion(
+            center: current.center,
+            span: MKCoordinateSpan(
+                latitudeDelta: min(current.span.latitudeDelta * 0.45, 0.16),
+                longitudeDelta: min(current.span.longitudeDelta * 0.45, 0.22)
+            )
+        )
+        map.restoreViewport(zoomed)
+    }
+
     private func recordPlannerTraffic() {
         guard !navigation.visible, settings.integrateTrafficIntoRoute else { return }
         navigation.log.recordTraffic(routes.selectedTrafficSnapshot,
@@ -337,7 +359,11 @@ struct ExplorerView: View {
                         if !searchFocused && !routes.isPickingOnMap {
                             HStack {
                                 Spacer()
-                                MapLocationButton(tracking: map.tracking, onTracking: changeTracking)
+                                MapLocationButton(
+                                    tracking: map.tracking,
+                                    waitingForLocation: map.tracking != .off && !map.hasLocation,
+                                    onTracking: changeTracking
+                                )
                             }
                             .padding(.horizontal, NovaLayout.gutter)
                             .padding(.bottom, 12)
@@ -363,8 +389,14 @@ struct ExplorerView: View {
                         HStack {
                             Spacer()
                             FloatingLayersPanel(settings: settings, navigation: navigation.settings,
+                                                radar: radar,
+                                                transit: transit,
+                                                trafficSummary: explorerTrafficSummary,
                                                 isPitched: map.isPitched,
-                                                onTogglePitch: { feedback(); map.togglePitch() }) {
+                                                onTogglePitch: { feedback(); map.togglePitch() },
+                                                onZoomInForRadar: zoomInForRadar,
+                                                onRefreshRadar: { radar.refresh() },
+                                                onRefreshTransit: { transit.refresh() }) {
                                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                                     showLayersOverlay = false
                                 }
@@ -697,13 +729,27 @@ struct ExplorerView: View {
 
     private var searchBar: some View {
         @Bindable var search = search
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
+            if presentation.context == .search {
+                Button(action: cancelSearch) {
+                    Image(systemName: "chevron.backward")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 44, height: 44)
+                        .background(NovaPalette.card, in: Circle())
+                        .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close search")
+                .accessibilityIdentifier("cancelPlaceSearch")
+            }
+
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")
                     .font(.body.weight(.semibold))
                     .foregroundStyle(NovaPalette.accent)
                     .accessibilityHidden(true)
-                TextField("Search Maps", text: Binding(
+                TextField("Search maps", text: Binding(
                     get: { search.query },
                     set: { search.userEditedQuery($0, region: map.region) }
                 ))
@@ -734,22 +780,10 @@ struct ExplorerView: View {
             }
             .padding(.leading, 14)
             .padding(.trailing, search.query.isEmpty ? 12 : 4)
-            .frame(minHeight: 48)
+            .frame(minHeight: presentation.context == .search ? 48 : 52)
             .background(NovaPalette.inset, in: RoundedRectangle(cornerRadius: NovaLayout.radius))
 
-            if presentation.context == .search {
-                Button(action: cancelSearch) {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
-                        .background(NovaPalette.card, in: Circle())
-                        .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close search")
-                .accessibilityIdentifier("cancelPlaceSearch")
-            } else {
+            if presentation.context != .search {
                 settingsControl
             }
         }
@@ -778,12 +812,12 @@ struct ExplorerView: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
         return layout {
-            quickAction("Routes", icon: "point.topleft.down.to.point.bottomright.curvepath",
+            quickAction("Route", icon: "point.topleft.down.to.point.bottomright.curvepath",
                         id: "openRoutePlanner") {
                 feedback()
                 openRoutePlanner()
             }
-            quickAction("Saved places", icon: "bookmark.fill",
+            quickAction("Library", icon: "bookmark.fill",
                         id: "openSavedPlaces") {
                 feedback()
                 sheets.present(.savedPlaces)
@@ -926,6 +960,7 @@ struct ExplorerView: View {
                            onSuggestion: searchSuggestion, onResult: selectSearchPlace,
                            onDirections: { openRoutePlanner(destination: RouteWaypoint(place: $0)) },
                            onSavedPin: openSavedPin,
+                           onDirectionsToSavedPin: navigateToSavedPin,
                            onRecentPlace: openRecentPlace,
                            onHistory: { submit($0, entryPoint: .searchHistory) },
                            onShowResults: { showSearchResultsOnMap(compact: true) },

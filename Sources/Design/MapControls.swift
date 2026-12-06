@@ -162,6 +162,7 @@ private struct TriangleNeedle: Shape {
 
 struct MapLocationButton: View {
     let tracking: TrackingMode
+    var waitingForLocation: Bool = false
     let onTracking: (TrackingMode) -> Void
 
     var body: some View {
@@ -178,12 +179,15 @@ struct MapLocationButton: View {
             Image(systemName: trackingIcon)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(tracking == .off ? NovaPalette.textPrimary : NovaPalette.accent)
-                .novaGlassCircle(size: NovaLayout.tap)
+                .novaGlassCircle(size: 48)
         } primaryAction: {
             onTracking(tracking == .off ? .position : .off)
         }
-        .accessibilityLabel("Current location")
-        .accessibilityValue(Text(LocalizedStringKey(tracking == .off ? "Following off" : "Following on")))
+        .accessibilityLabel("My location")
+        .accessibilityValue(Text(LocalizedStringKey(
+            waitingForLocation ? "Waiting for location"
+                : (tracking == .off ? "Not following" : "Following")
+        )))
         .accessibilityIdentifier("mapLocationButton")
     }
 
@@ -248,10 +252,17 @@ struct FloatingLayersPanel: View {
     @Bindable var settings: MapSettings
     var showsTrafficControl = true
     var navigation: NavigationSettings?
+    var radar: RadarLayerStore? = nil
+    var transit: TransitLayerStore? = nil
+    var trafficSummary: String? = nil
     var isPitched: Bool = false
     var onTogglePitch: (() -> Void)? = nil
+    var onZoomInForRadar: (() -> Void)? = nil
+    var onRefreshRadar: (() -> Void)? = nil
+    var onRefreshTransit: (() -> Void)? = nil
     let onClose: () -> Void
     @State private var showRadarConsent = false
+    @State private var showCoverageDetails = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -268,73 +279,205 @@ struct FloatingLayersPanel: View {
                         .novaHitTarget()
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Done")
+                .accessibilityLabel("Close layers")
                 .accessibilityIdentifier("closeLayersPanel")
             }
 
-            HStack(spacing: 10) {
-                ForEach(MapStyle.allCases, id: \.self) { style in
-                    MapStylePreviewCard(style: style, selected: settings.style == style) {
-                        NovaHaptics.selection(enabled: settings.haptics)
-                        withAnimation(.snappy(duration: 0.24)) {
-                            settings.style = style
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        ForEach(MapStyle.allCases, id: \.self) { style in
+                            MapStylePreviewCard(style: style, selected: settings.style == style) {
+                                NovaHaptics.selection(enabled: settings.haptics)
+                                withAnimation(.snappy(duration: 0.24)) {
+                                    settings.style = style
+                                }
+                            }
                         }
+                    }
+
+                    VStack(spacing: 8) {
+                        if let onTogglePitch {
+                            layerToggleRow(
+                                title: "3D view",
+                                icon: "view.3d",
+                                tint: NovaPalette.accent,
+                                isOn: Binding(get: { isPitched }, set: { _ in onTogglePitch() })
+                            )
+                            .accessibilityIdentifier("mapPitchToggle")
+                        }
+                        if showsTrafficControl {
+                            layerToggleRow(title: "Surrounding roads traffic", icon: "car.2.fill", tint: .orange, isOn: $settings.traffic)
+                        }
+                        layerToggleRow(title: "Route traffic", icon: "road.lanes.curved.right", tint: NovaPalette.accent,
+                                       isOn: $settings.integrateTrafficIntoRoute)
+                        layerToggleRow(title: "Terrain relief", icon: "mountain.2.fill", tint: .green, isOn: $settings.terrain)
+                        layerToggleRow(title: "Transit stops", icon: "tram.fill", tint: .teal, isOn: $settings.transitLayer)
+                            .accessibilityIdentifier("transitLayerToggle")
+                        if settings.style != .satellite {
+                            layerToggleRow(title: "Points of Interest", icon: "mappin.and.ellipse", tint: .pink, isOn: $settings.showPOIs)
+                        }
+                        if settings.style == .standard {
+                            layerToggleRow(title: "Muted map", icon: "circle.lefthalf.filled", tint: .indigo, isOn: $settings.mutedMap)
+                        }
+                        if let navigation {
+                            @Bindable var navigation = navigation
+                            layerToggleRow(title: "Radar layer", icon: "camera.fill", tint: .red,
+                                           isOn: Binding(get: { navigation.road.radarMapEnabled },
+                                                         set: { enabled in
+                                                             if enabled && !navigation.road.allowsRadarMapData {
+                                                                 showRadarConsent = true
+                                                             } else {
+                                                                 navigation.road.radarMapEnabled = enabled
+                                                             }
+                                                         }))
+                                .accessibilityIdentifier("radarLayerToggle")
+                        }
+                    }
+
+                    if radar != nil || transit != nil || trafficSummary != nil {
+                        viewportCoverageSection
                     }
                 }
             }
-
-            VStack(spacing: 8) {
-                if let onTogglePitch {
-                    layerToggleRow(
-                        title: "3D view",
-                        icon: "view.3d",
-                        tint: NovaPalette.accent,
-                        isOn: Binding(get: { isPitched }, set: { _ in onTogglePitch() })
-                    )
-                    .accessibilityIdentifier("mapPitchToggle")
-                }
-                if showsTrafficControl {
-                    layerToggleRow(title: "Surrounding roads traffic", icon: "car.2.fill", tint: .orange, isOn: $settings.traffic)
-                }
-                layerToggleRow(title: "Route traffic", icon: "road.lanes.curved.right", tint: NovaPalette.accent,
-                               isOn: $settings.integrateTrafficIntoRoute)
-                layerToggleRow(title: "Terrain relief", icon: "mountain.2.fill", tint: .green, isOn: $settings.terrain)
-                layerToggleRow(title: "Transit stops", icon: "tram.fill", tint: .teal, isOn: $settings.transitLayer)
-                    .accessibilityIdentifier("transitLayerToggle")
-                if settings.style != .satellite {
-                    layerToggleRow(title: "Points of Interest", icon: "mappin.and.ellipse", tint: .pink, isOn: $settings.showPOIs)
-                }
-                if settings.style == .standard {
-                    layerToggleRow(title: "Muted map", icon: "circle.lefthalf.filled", tint: .indigo, isOn: $settings.mutedMap)
-                }
-                if let navigation {
-                    @Bindable var navigation = navigation
-                    layerToggleRow(title: "Radar layer", icon: "camera.fill", tint: .red,
-                                   isOn: Binding(get: { navigation.road.radarMapEnabled },
-                                                 set: { enabled in
-                                                     if enabled && !navigation.road.allowsRadarMapData {
-                                                         showRadarConsent = true
-                                                     } else {
-                                                         navigation.road.radarMapEnabled = enabled
-                                                     }
-                                                 }))
-                        .accessibilityIdentifier("radarLayerToggle")
-                }
-            }
+            .frame(maxHeight: 460)
         }
         .padding(16)
         .frame(maxWidth: 340)
-        .novaGlassSheet(topCornersOnly: false, radius: 26)
+        .novaGlassSheet(topCornersOnly: false, radius: 22)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("floatingLayersPanel")
-        .alert("Radar map data", isPresented: $showRadarConsent) {
-            Button("Allow OpenStreetMap radar data") {
+        .alert("Radar cameras on map", isPresented: $showRadarConsent) {
+            Button("Allow radar data") {
                 navigation?.road.radarMapConsent = true
                 navigation?.road.radarMapEnabled = true
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Not now", role: .cancel) {}
         } message: {
-            Text("Nova Maps sends a small map area to the OpenStreetMap Overpass service. No route geometry, sampled route points or account data are sent.")
+            Text("To load mapped cameras, Nova Maps sends an approximate map area to Overpass. Devices mapped in OpenStreetMap will be shown on the map.")
+        }
+    }
+
+    /// Feature B: Read-only summary of already-loaded viewport layer snapshots (zero new network calls on open).
+    private var viewportCoverageSection: some View {
+        DisclosureGroup(isExpanded: $showCoverageDetails) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let radar {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Label("Radar layer", systemImage: "camera.fill")
+                                .font(.caption.weight(.bold))
+                            Spacer()
+                            if radar.isEnabled && radar.hasConsent && !radar.visibleMarkers.isEmpty {
+                                Text("\(radar.visibleMarkers.count)")
+                                    .font(.caption.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(NovaPalette.accent)
+                            }
+                        }
+                        Text(radar.statusTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let updated = radar.sourceUpdatedAt, radar.isEnabled, radar.hasConsent {
+                            Text("Data from \(updated.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        if radar.isEnabled && radar.hasConsent {
+                            Text("Source: \(radar.diagnostics.source)")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        radarRecoveryAction(for: radar)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                if let transit, settings.transitLayer {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Label("Transit stops", systemImage: "tram.fill")
+                                .font(.caption.weight(.bold))
+                            Spacer()
+                            Text("\(transit.visibleStops.count)")
+                                .font(.caption.weight(.bold).monospacedDigit())
+                                .foregroundStyle(NovaPalette.accent)
+                        }
+                        Text(transit.statusTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("Source: Transitous")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                        if let onRefreshTransit {
+                            Button("Refresh", action: onRefreshTransit)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(NovaPalette.accent)
+                                .padding(.top, 2)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                if let trafficSummary, settings.traffic || settings.integrateTrafficIntoRoute {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("Traffic", systemImage: "car.2.fill")
+                            .font(.caption.weight(.bold))
+                        Text(trafficSummary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
+            .padding(.top, 6)
+        } label: {
+            Label("Coverage and sources", systemImage: "info.circle")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(NovaPalette.inset.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityIdentifier("layersCoverageDisclosure")
+    }
+
+    @ViewBuilder
+    private func radarRecoveryAction(for store: RadarLayerStore) -> some View {
+        switch store.state {
+        case .consentRequired:
+            Button("Allow radar data") { showRadarConsent = true }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(NovaPalette.accent)
+                .padding(.top, 2)
+        case .zoomIn:
+            if let onZoomInForRadar {
+                Button("Zoom in", action: onZoomInForRadar)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(NovaPalette.accent)
+                    .padding(.top, 2)
+            }
+        case .unavailable:
+            if let onRefreshRadar {
+                Button("Try again", action: onRefreshRadar)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(NovaPalette.accent)
+                    .padding(.top, 2)
+            }
+        case .stale, .available, .partial, .empty:
+            if let onRefreshRadar {
+                Button("Refresh", action: onRefreshRadar)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(NovaPalette.accent)
+                    .padding(.top, 2)
+            }
+        case .disabled, .idle, .loading, .regionRestricted, .regionUnknown:
+            EmptyView()
         }
     }
 

@@ -173,11 +173,64 @@ struct PlaceDetailView: View {
 
     private var heading: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(selection.title)
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.primary)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("placeTitle")
+            HStack(alignment: .top, spacing: 8) {
+                Text(selection.title)
+                    .font(.title2.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("placeTitle")
+                Spacer(minLength: 4)
+                Menu {
+                    if let existing = library.existingPin(for: selection.reference) {
+                        Button {
+                            library.togglePinnedDestination(existing.id)
+                            NovaHaptics.selection()
+                        } label: {
+                            Label(
+                                library.isPinnedDestination(existing.id)
+                                    ? "Unpin from Search"
+                                    : "Pin in Search",
+                                systemImage: library.isPinnedDestination(existing.id) ? "pin.slash" : "pin"
+                            )
+                        }
+                    }
+                    if let shareURL {
+                        ShareLink(item: shareURL) {
+                            Label("Share place", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    Button {
+                        UIPasteboard.general.string = selection.point.copyText
+                        copiedCoordinates = true
+                        NovaHaptics.selection()
+                    } label: {
+                        Label("Copy coordinates", systemImage: "doc.on.doc")
+                    }
+                    Button {
+                        NovaHaptics.selection()
+                        onMeasure()
+                    } label: {
+                        Label("Measure distance", systemImage: "ruler")
+                    }
+                    if let appleURL = appleMapsURL {
+                        Link(destination: appleURL) {
+                            Label("Open in Apple Maps", systemImage: "map")
+                        }
+                    }
+                    if let wazeURL = Self.wazeURL(for: selection.point) {
+                        Link(destination: wazeURL) {
+                            Label("Open in Waze", systemImage: "car.fill")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .novaHitTarget()
+                }
+                .accessibilityLabel("More actions for \(selection.title)")
+                .accessibilityIdentifier("placeMoreActions")
+            }
 
             HStack(spacing: 8) {
                 if let category {
@@ -274,14 +327,19 @@ struct PlaceDetailView: View {
 
             HStack(spacing: 8) {
                 if selection.reference != nil {
+                    let isSaved = library.existingPin(for: selection.reference) != nil
                     Button {
                         NovaHaptics.selection()
                         sheet = .save
                     } label: {
-                        secondaryActionTile(title: "Save", icon: "bookmark", tint: NovaPalette.accent)
+                        secondaryActionTile(
+                            title: isSaved ? "Saved" : "Save",
+                            icon: isSaved ? "bookmark.fill" : "bookmark",
+                            tint: NovaPalette.accent
+                        )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Save place")
+                    .accessibilityLabel(isSaved ? "Saved" : "Save place")
                     .accessibilityIdentifier("savePlaceButton")
                 }
                 if let shareURL {
@@ -681,6 +739,25 @@ struct PlaceDetailView: View {
         components.queryItems = [
             URLQueryItem(name: "ll", value: selection.point.copyText),
             URLQueryItem(name: "q", value: selection.title)
+        ]
+        return components.url
+    }
+
+    /// Official Waze public HTTPS deep link for an explicit user tap with valid destination coordinates.
+    static func wazeURL(for point: GeoPoint) -> URL? {
+        guard point.latitude.isFinite, point.longitude.isFinite,
+              (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) else {
+            return nil
+        }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "waze.com"
+        components.path = "/ul"
+        let lat = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), point.latitude)
+        let lon = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), point.longitude)
+        components.queryItems = [
+            URLQueryItem(name: "ll", value: "\(lat),\(lon)"),
+            URLQueryItem(name: "navigate", value: "yes")
         ]
         return components.url
     }

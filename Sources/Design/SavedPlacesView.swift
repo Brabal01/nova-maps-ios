@@ -147,8 +147,8 @@ struct SavedPlacesSheet: View {
                     }
                 }
             }
-            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle("Saved places")
+            .background(NovaPalette.canvas.ignoresSafeArea())
+            .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

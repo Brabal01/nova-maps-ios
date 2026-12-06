@@ -458,7 +458,7 @@ final class RadarLayerStore {
             return
         }
         let center = lastViewport?.center
-        var sorted = markers.sorted { lhs, rhs in
+        let sorted = markers.sorted { lhs, rhs in
             guard let center else { return lhs.id < rhs.id }
             return lhs.point.distance(to: center) < rhs.point.distance(to: center)
         }
