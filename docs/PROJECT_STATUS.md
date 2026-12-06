@@ -1,11 +1,23 @@
 # Project status
 
+## Aurora UI — Build 53 P0 Panel Stability, Solid Walking Arrow & Waze Handoff (`3.0.0` build `53`)
+
+- **Branch:** `feature/aurora-ui-complete-redesign` (branched from V7 build 52 `7bf6c4b6b91478430727ec39de1f01d7e9c7faa2`, leaving `feature/v7-radar-engine-public-transport` untouched).
+- **P0 Continuous Panel (`InteractivePanel.swift`, `ExplorerView.swift`, `NavigationScreen.swift`):** Single-owner `@State` `PanelDragSession` replaces dual `@GestureState` commits, rebases scroll-to-panel takeover at the top edge without jump, commits exact released heights via non-animated `onDragCommit`, wires Light Search top-anchored settled inset, and exposes VoiceOver Expand/Collapse actions.
+- **P0 Walking Solid Blue Line & Directional Arrow (`RouteOverlayManager.swift`, `NavigationMap.swift`, `NavigationScreen.swift`):** Walking routes and active transit walking legs render a continuous solid blue polyline with rounded caps/joins and the rotating directional arrow (`location.north.fill`) with stationary compass support.
+- **P0 Waze Destination Handoff (`WazeHandoff.swift`):** Validated `https://waze.com/ul` builder wired into Place Detail, Driving Route Preview, Saved Places, and Active Driving drawer (preserving active Nova Maps guidance and disclosing single-destination handoff on multi-stop itineraries). Unauthorized Waze data scraping remains excluded.
+- **Aurora Design System, Localization & Documentation:** Aligned light/dark palette with WCAG 2.1 `AuroraContrast` checks, added `NovaSkeletonRow` search loading placeholders and optional `AuroraQuickGuideView`, verified `1,459 / 1,459` EN/CS localization parity, added `Tests/AuroraPanelAndWazeTests.swift`, and published the unified Aurora documentation suite under [docs/design/aurora/](design/aurora/AURORA_PROGRESS.md).
+- **Build 53 Fast IPA:** `7ee51ab113c7d93299c48621d298d3bc75463df0` passed arm64 Release compilation and IPA validation on `xcode-27`. Artifact ZIP digest `sha256:81be0666cea88c49ec82b10b3b8a4f670e898d254840879bf98df94a1c85396a` (`6,290,432` bytes). Status is `UNVERIFIED — DEVICE TEST BUILD` with automated tests `NOT RUN` in Fast IPA. [Fast IPA Run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47713919710) · [SideStore Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47713919710/artifacts/16015145169)
+- **Pending Gates:** Manual `Full Verification` dispatch on `feature/aurora-ui-complete-redesign` (unit + UI + Release smoke, empty `test_filter`) and physical iPhone 14 checklist ([AURORA_TEST_PLAN.md](design/aurora/AURORA_TEST_PLAN.md)).
+
 ## V7 Final — Build 51 Transit, Search & Continuous Panels (`3.0.0` build `51`)
 
 - Transit planning exposes leave-now, departure and arrive-by choices in both the editor and results. The date picker commits once through the existing routing session. Alternatives share a proportional time scale, use provider journey times and retain separate departures on identical geometry. Mode names, symbols and distinct colors accompany operator line colors. Departure boards have a mode filter backed by the already loaded data.
 - Search shows diacritic-insensitive saved and recent matches as the user types, including offline. The waypoint editor uses the same local matcher. Coordinates offer a direct action and addresses have room to wrap.
 - Explorer and navigation drawers retain any in-bounds release height. Standard presets remain available through the existing buttons, and the map uses the settled inset.
 - Corrected the Debug fixture provider enum and map-layer close selectors identified by [build 50 Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673714399). Build 51 simulator, package and physical iPhone 14 verification are tracked separately.
+- **Build 51 package:** `5f89ff0eac63b9dc8158288c6ab7e011014b4821` passed the arm64 SideStore build and package validation. The downloaded IPA matches the release manifest SHA-256 `05e985090fd1355b7e5a35cda9b37a66ac72823b71be5ace2359c592288038d7`. Fast status is `UNVERIFIED — DEVICE TEST BUILD`, with tests `NOT RUN`. [SideStore Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47688822532/artifacts/16004775500)
+- **Build 51 Full Verification:** Manually dispatched for the same SHA. GitHub Actions reached the Debug simulator suite after successful arm64 packaging. Simulator results and physical iPhone 14 acceptance are pending. [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47688829370)
 
 ## V7 Final — Build 50 P0 Search/Radar Hardening, Performance & Features A/B (`3.0.0` build `50`)
 

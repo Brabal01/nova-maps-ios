@@ -1,11 +1,20 @@
 # Changelog
 
+## 3.0.0 build 53 — Aurora UI P0 panel stability, solid walking arrow & Waze destination handoff
+
+- **Continuous bottom & top map panels:** Rewrote `InteractivePanel` around a single-owner `PanelDragSession` state machine with scroll-to-panel origin rebasing, non-animated drag commits (`onDragCommit`), settled top inset for Light Search, and VoiceOver Expand/Collapse actions. Panels hold any released height cleanly without snapping back or resetting the camera.
+- **Walking & transit-walking map presentation:** Restored a continuous solid Aurora blue polyline (no dashes) and the standard rotating directional navigation arrow (`location.north.fill`) with stationary compass orientation for both standalone walking navigation and active walking legs inside Public Transit.
+- **Expanded Waze destination handoff:** Added shared validated `WazeHandoff` (`https://waze.com/ul`, POSIX decimal formatting, coordinate validation, multi-stop disclosure) across Place Detail, Driving Route Preview, Saved Places, and the Active Driving drawer while preserving active Nova Maps navigation on return.
+- **Aurora Design System & loading polish:** Aligned `NovaPalette` light/dark surfaces with WCAG 2.1 contrast tests (`AuroraContrast`), added stable-height search loading skeletons (`NovaSkeletonRow`), added a non-blocking `AuroraQuickGuideView` in Settings, and maintained `1,459 / 1,459` EN/CS localization parity.
+- **Build 53 package:** `7ee51ab113c7d93299c48621d298d3bc75463df0` on `feature/aurora-ui-complete-redesign` passed arm64 Release compilation and package validation (`UNVERIFIED — DEVICE TEST BUILD`, automated tests `NOT RUN` in Fast IPA). [Fast IPA Run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47713919710) · [SideStore Fast IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47713919710/artifacts/16015145169)
+
 ## 3.0.0 build 51 — Transit planner, search and continuous panels
 
 - Compare connections on a shared time scale with provider departure and arrival times, duration, walking and transfers. Vehicle icons, names and mode colors appear throughout transit planning and stop boards, with operator colors on line numbers. Choose a future departure or arrival time directly from the plan or results.
 - Find matching saved and recent places while typing, including offline. Open a recognized coordinate directly from the search panel.
 - Drag Explorer and navigation panels to any height between their bounds. Use the existing buttons and accessibility actions to choose preset heights.
 - Corrected Debug fixture compilation and stale map-layer close selectors from build 50 verification.
+- Build 51 passed arm64 Release compilation and package validation at `5f89ff0`. The Fast artifact is available for device testing. Full Verification has been dispatched for the same candidate. [IPA](https://github.com/Brabal01/nova-maps-ios/actions/runs/47688822532/artifacts/16004775500) · [Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47688829370)
 
 ## 3.0.0 build 50 — P0 Search/Radar hardening, hotspot optimization, Section 6 UI & Features A/B
 
