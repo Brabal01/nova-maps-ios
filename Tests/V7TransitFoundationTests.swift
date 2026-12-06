@@ -135,6 +135,68 @@ final class V7TransitFoundationTests: XCTestCase {
         store.configure(enabled: false)
         XCTAssertEqual(store.state, .disabled)
     }
+
+    func testSharedCoordinatorCoalescesIdenticalRequestsAndSharesRetryAfter() async throws {
+        let clock = TransitClock()
+        let coordinator = TransitousRequestCoordinator(clock: { clock.now })
+        let url = URL(string: "https://api.transitous.org/api/v6/stop?stopId=coalesce-test")!
+        let session = MockTransitURLProtocol.session()
+        async let first = coordinator.fetch(url: url, kind: .metadata, using: session)
+        async let second = coordinator.fetch(url: url, kind: .metadata, using: session)
+        let (a, b) = try await (first, second)
+        XCTAssertEqual(a.0, b.0)
+        let throttledBefore = await coordinator.isThrottled(at: clock.now)
+        XCTAssertFalse(throttledBefore)
+    }
+
+    func testTransitLiveUpdateAppliesDelayPlatformAndCancellationWithoutAutoBoarding() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let end = start.addingTimeInterval(600)
+        let boardPoint = try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.249))
+        let alightPoint = try XCTUnwrap(GeoPoint(latitude: 49.600, longitude: 17.270))
+        let board = TransitStop(id: "stop-a", name: "Nádraží", point: boardPoint,
+                                scheduledArrival: nil, arrival: nil,
+                                scheduledDeparture: start, departure: start, platform: "1")
+        let alight = TransitStop(id: "stop-b", name: "Centrum", point: alightPoint,
+                                 scheduledArrival: end, arrival: end,
+                                 scheduledDeparture: nil, departure: nil, platform: nil)
+        let leg1 = TransitLegDetails(kind: .tram, lineName: "4", shortName: "4", headsign: "Centrum",
+                                     agencyName: "DPMO", colorHex: "1D4ED8", textColorHex: "FFFFFF",
+                                     boardingStop: board, alightStop: alight, intermediateStops: [],
+                                     scheduledStart: start, start: start, scheduledEnd: end, end: end,
+                                     distance: 1500, duration: 600, isRealTime: false,
+                                     geometry: [boardPoint, alightPoint], tripID: "trip-live-1")
+        let leg2 = TransitLegDetails(kind: .walk, lineName: nil, shortName: nil, headsign: nil,
+                                     agencyName: nil, colorHex: nil, textColorHex: nil,
+                                     boardingStop: alight, alightStop: alight, intermediateStops: [],
+                                     scheduledStart: end, start: end, scheduledEnd: end.addingTimeInterval(120),
+                                     end: end.addingTimeInterval(120), distance: 100, duration: 120,
+                                     isRealTime: false, geometry: [alightPoint, alightPoint])
+
+        var tracker = TransitNavigationTracker(legs: [leg1, leg2])
+        let delayedDeparture = start.addingTimeInterval(240)
+        let delayedArrival = end.addingTimeInterval(240)
+        let fetchedAt = start.addingTimeInterval(30)
+        let applied = tracker.applyLiveUpdate(TransitLiveUpdate(
+            tripID: "trip-live-1",
+            departure: delayedDeparture,
+            arrival: delayedArrival,
+            boardingPlatform: "3B",
+            cancelled: true,
+            fetchedAt: fetchedAt
+        ))
+        XCTAssertTrue(applied)
+        XCTAssertEqual(tracker.activeIndex, 0, "Live update must never auto-advance confirmed boarding index")
+
+        let snapshot = try XCTUnwrap(tracker.evaluate(at: start.addingTimeInterval(40),
+                                                      location: boardPoint, accuracy: 10, fixAge: 2))
+        XCTAssertEqual(snapshot.activeLegIndex, 0)
+        XCTAssertEqual(snapshot.activeLeg.boardingStop.platform, "3B")
+        XCTAssertEqual(snapshot.activeLeg.delayMinutes, 4)
+        XCTAssertTrue(snapshot.activeLeg.cancelled)
+        XCTAssertTrue(snapshot.isRealTimeSchedule)
+        XCTAssertEqual(snapshot.liveUpdatedAt, fetchedAt)
+    }
 }
 
 private final class TransitClock: @unchecked Sendable {

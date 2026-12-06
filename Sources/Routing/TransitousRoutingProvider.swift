@@ -5,10 +5,9 @@ import OSLog
 final class TransitousRoutingProvider: RoutingProvider {
     private let endpoint: URL
     private let session: URLSession
+    private let coordinator: TransitousRequestCoordinator
     private var cache: [CacheKey: (timestamp: Date, options: [LegOption])] = [:]
     private let cacheTTL: TimeInterval = 30
-    private var recentRequests: [Date] = []
-    private var nextRequest = Date.distantPast
 
     private struct CacheKey: Hashable {
         let startLat: Int
@@ -21,9 +20,14 @@ final class TransitousRoutingProvider: RoutingProvider {
         let filters: TransitRoutePreferences
     }
 
-    init(endpoint: URL = TransitousHTTP.baseURL.appendingPathComponent("plan"), session: URLSession = .shared) {
+    init(
+        endpoint: URL = TransitousHTTP.baseURL.appendingPathComponent("plan"),
+        session: URLSession = .shared,
+        coordinator: TransitousRequestCoordinator = .shared
+    ) {
         self.endpoint = endpoint
         self.session = session
+        self.coordinator = coordinator
     }
 
     func options(for leg: LegRequest) async throws -> [LegOption] {
@@ -46,27 +50,9 @@ final class TransitousRoutingProvider: RoutingProvider {
         }
 
         let url = try Self.makeURL(endpoint: endpoint, leg: leg, targetDate: targetDate)
-        let request = TransitousHTTP.request(to: url)
 
         do {
-            try Task.checkCancellation()
-            recentRequests.removeAll { now.timeIntervalSince($0) >= 3_600 }
-            let lastQuarterHour = recentRequests.filter { now.timeIntervalSince($0) < 900 }
-            guard now >= nextRequest, lastQuarterHour.count < 12, recentRequests.count < 24 else {
-                throw RoutingIssue.throttled
-            }
-            recentRequests.append(now)
-            nextRequest = now.addingTimeInterval(2)
-            let (data, response) = try await session.data(for: request)
-            try Task.checkCancellation()
-            if let http = response as? HTTPURLResponse {
-                if http.statusCode == 429 {
-                    let retryAt = Date().addingTimeInterval(TransitousHTTP.retryDelay(from: http))
-                    nextRequest = max(nextRequest, retryAt)
-                    throw RoutingIssue.throttled
-                }
-                if !(200...299).contains(http.statusCode) { throw RoutingIssue.unavailable }
-            }
+            let (data, _) = try await coordinator.fetch(url: url, kind: .plan, using: session)
             let candidates = try Self.decode(data, preferences: leg.preferences.transit)
             let parsed = Array(candidates.prefix(leg.wantsAlternatives ? 4 : 1))
             cache[key] = (Date(), parsed)
@@ -77,12 +63,14 @@ final class TransitousRoutingProvider: RoutingProvider {
             throw CancellationError()
         } catch let issue as RoutingIssue {
             throw issue
+        } catch let error as TransitousRequestCoordinator.CoordinatorError {
+            switch error {
+            case .throttled: throw RoutingIssue.throttled
+            case .offline: throw RoutingIssue.offline
+            case .httpError, .unavailable: throw RoutingIssue.unavailable
+            }
         } catch {
-            let ns = error as NSError
-            if ns.domain == NSURLErrorDomain && [
-                NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost
-            ].contains(ns.code) { throw RoutingIssue.offline }
-            Diagnostics.map.error("Transitous routing failed, code \(ns.code, privacy: .public)")
+            Diagnostics.map.error("Transitous routing decode failed: \((error as NSError).code, privacy: .public)")
             throw RoutingIssue.unavailable
         }
     }

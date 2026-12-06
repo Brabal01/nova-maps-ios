@@ -748,16 +748,16 @@ struct TransitLegDetails: Identifiable, Equatable, Sendable {
     let agencyName: String?
     let colorHex: String?
     let textColorHex: String?
-    let boardingStop: TransitStop
-    let alightStop: TransitStop
-    let intermediateStops: [TransitStop]
+    var boardingStop: TransitStop
+    var alightStop: TransitStop
+    var intermediateStops: [TransitStop]
     let scheduledStart: Date
-    let start: Date
+    var start: Date
     let scheduledEnd: Date
-    let end: Date
+    var end: Date
     let distance: Double
     let duration: TimeInterval
-    let isRealTime: Bool
+    var isRealTime: Bool
     let geometry: [GeoPoint]
     var cancelled = false
     var wheelchairAccessible: Bool?

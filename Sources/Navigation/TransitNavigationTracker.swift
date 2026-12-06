@@ -1,5 +1,14 @@
 import Foundation
 
+struct TransitLiveUpdate: Equatable, Sendable {
+    let tripID: String
+    let departure: Date?
+    let arrival: Date?
+    let boardingPlatform: String?
+    let cancelled: Bool
+    let fetchedAt: Date
+}
+
 struct TransitProgressSnapshot: Equatable, Sendable {
     let activeLegIndex: Int
     let activeLeg: TransitLegDetails
@@ -12,11 +21,13 @@ struct TransitProgressSnapshot: Equatable, Sendable {
     let isRealTimeSchedule: Bool
     let missedConnection: Bool
     let statusSummary: String
+    var liveUpdatedAt: Date? = nil
 }
 
 struct TransitNavigationTracker {
-    let legs: [TransitLegDetails]
+    private(set) var legs: [TransitLegDetails]
     private(set) var activeIndex: Int = 0
+    private(set) var liveUpdatedAt: Date? = nil
 
     init(legs: [TransitLegDetails]) {
         self.legs = legs
@@ -113,8 +124,41 @@ struct TransitNavigationTracker {
             isEstimatedPosition: isEstimated,
             isRealTimeSchedule: leg.isRealTime,
             missedConnection: missedConnection,
-            statusSummary: status
+            statusSummary: status,
+            liveUpdatedAt: liveUpdatedAt
         )
+    }
+
+    /// Applies a bounded foreground live update matched by service `tripID` (TRANSIT-002).
+    /// Updates predicted times, platform and cancellation without auto-confirming physical boarding.
+    @discardableResult
+    mutating func applyLiveUpdate(_ update: TransitLiveUpdate) -> Bool {
+        guard let index = legs.firstIndex(where: { $0.tripID == update.tripID }) else { return false }
+        var leg = legs[index]
+        if let departure = update.departure {
+            leg.start = departure
+        }
+        if let arrival = update.arrival {
+            leg.end = arrival
+        }
+        if let platform = update.boardingPlatform, !platform.isEmpty {
+            let stop = leg.boardingStop
+            leg.boardingStop = TransitStop(
+                id: stop.id,
+                name: stop.name,
+                point: stop.point,
+                scheduledArrival: stop.scheduledArrival,
+                arrival: stop.arrival,
+                scheduledDeparture: stop.scheduledDeparture,
+                departure: update.departure ?? stop.departure,
+                platform: platform
+            )
+        }
+        leg.cancelled = update.cancelled
+        leg.isRealTime = true
+        legs[index] = leg
+        liveUpdatedAt = update.fetchedAt
+        return true
     }
 
     mutating func stepForward() {

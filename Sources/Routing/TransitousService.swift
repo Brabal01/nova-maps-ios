@@ -126,6 +126,7 @@ enum TransitServiceError: Error, Equatable {
 actor TransitousService {
     private let session: URLSession
     private let clock: @Sendable () -> Date
+    private let coordinator: TransitousRequestCoordinator
     private var stopCache: [String: (Date, [TransitStopSummary])] = [:]
     private var boardCache: [String: (Date, TransitBoard)] = [:]
     private var tripCache: [String: (Date, TransitTripDetails)] = [:]
@@ -134,11 +135,15 @@ actor TransitousService {
     private var lastBoardRequest = Date.distantPast
     private var lastTripRequest = Date.distantPast
     private var lastLinesRequest = Date.distantPast
-    private var resumeAfterThrottle = Date.distantPast
 
-    init(session: URLSession = .shared, clock: @escaping @Sendable () -> Date = { Date() }) {
+    init(
+        session: URLSession = .shared,
+        clock: @escaping @Sendable () -> Date = { Date() },
+        coordinator: TransitousRequestCoordinator? = nil
+    ) {
         self.session = session
         self.clock = clock
+        self.coordinator = coordinator ?? (session === URLSession.shared ? .shared : TransitousRequestCoordinator(clock: clock))
     }
 
     func stops(in bounds: RadarBounds, language: String) async throws -> TransitStopResult {
@@ -310,32 +315,19 @@ actor TransitousService {
     }
 
     private func request<T: Decodable>(_ url: URL, as type: T.Type) async throws -> T {
-        try Task.checkCancellation()
-        guard clock() >= resumeAfterThrottle else { throw TransitServiceError.throttled }
-        let request = TransitousHTTP.request(to: url)
         do {
-            let (data, response) = try await session.data(for: request)
-            try Task.checkCancellation()
-            if let http = response as? HTTPURLResponse {
-                if http.statusCode == 429 {
-                    let retryAt = clock().addingTimeInterval(TransitousHTTP.retryDelay(from: http))
-                    resumeAfterThrottle = max(resumeAfterThrottle, retryAt)
-                    throw TransitServiceError.throttled
-                }
-                guard (200...299).contains(http.statusCode) else { throw TransitServiceError.unavailable }
-            }
+            let (data, _) = try await coordinator.fetch(url: url, kind: .metadata, using: session)
             return try JSONDecoder().decode(T.self, from: data)
         } catch is CancellationError {
             throw CancellationError()
-        } catch let error as TransitServiceError {
-            throw error
-        } catch {
-            let ns = error as NSError
-            if ns.domain == NSURLErrorDomain,
-               [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost].contains(ns.code) {
-                throw TransitServiceError.offline
+        } catch let error as TransitousRequestCoordinator.CoordinatorError {
+            switch error {
+            case .throttled: throw TransitServiceError.throttled
+            case .offline: throw TransitServiceError.offline
+            case .httpError, .unavailable: throw TransitServiceError.unavailable
             }
-            throw TransitServiceError.unavailable
+        } catch {
+            throw TransitServiceError.invalidResponse
         }
     }
 

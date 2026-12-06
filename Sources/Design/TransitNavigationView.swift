@@ -5,6 +5,7 @@ struct TransitNavigationView: View {
     let snapshot: TransitProgressSnapshot
     let locale: Locale
     let onStep: (Bool) -> Void
+    var onNewConnection: (() -> Void)? = nil
 
     var body: some View {
         let leg = snapshot.activeLeg
@@ -83,6 +84,24 @@ struct TransitNavigationView: View {
                 Label("Cancelled", systemImage: "xmark.octagon.fill")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(NovaPalette.critical)
+            }
+
+            if let updatedAt = snapshot.liveUpdatedAt {
+                Text("Updated \(updatedAt.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(NovaPalette.textSecondary)
+            }
+
+            if (snapshot.missedConnection || leg.cancelled), let onNewConnection {
+                Button(action: onNewConnection) {
+                    Label("New connection", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(NovaPalette.actionForeground)
+                        .frame(maxWidth: .infinity, minHeight: NovaLayout.tap)
+                        .background(NovaPalette.actionFill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("transitNewConnection")
             }
 
             if let next = snapshot.nextLeg {

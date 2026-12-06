@@ -1369,3 +1369,5 @@
 "Back" = "Zpět";
 "Library" = "Knihovna";
 "Search rate limit reached. Try again shortly." = "Limit vyhledávání byl překročen. Zkuste to za chvíli.";
+"New connection" = "Nové spojení";
+"Updated %@" = "Aktualizováno %@";

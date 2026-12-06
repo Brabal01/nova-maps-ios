@@ -188,6 +188,8 @@ final class NavigationSession {
     @ObservationIgnored private var insertionGeneration = UUID()
     @ObservationIgnored private var tracker = NavigationTracker(mode: .driving)
     @ObservationIgnored private var transitTracker: TransitNavigationTracker?
+    @ObservationIgnored private var transitRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private let transitLiveService = TransitousService()
     @ObservationIgnored private var startupFilter = NavigationLocationFilter()
     @ObservationIgnored private var cues = NavigationCuePolicy()
     @ObservationIgnored private var gate = NavigationRequestGate()
@@ -524,6 +526,11 @@ final class NavigationSession {
             // Guided navigation keeps its verified average-speed section across a background
             // transition. Free Drive is foreground-only and releases its road session.
             road.stop()
+        }
+        if !active {
+            stopTransitLiveRefresh()
+        } else if visible && mode == .transit {
+            startTransitLiveRefresh()
         }
         location.setForeground(active)
         refreshResourcePolicy()
@@ -1939,7 +1946,9 @@ final class NavigationSession {
             transitProgress = tTracker.evaluate(at: Date(), location: seed?.point,
                                                 accuracy: seed?.accuracy, fixAge: 0)
             transitTracker = tTracker
+            startTransitLiveRefresh()
         } else {
+            stopTransitLiveRefresh()
             transitTracker = nil
             transitProgress = nil
         }
@@ -2281,11 +2290,63 @@ final class NavigationSession {
         clockTask?.cancel()
         parkingTask?.cancel()
         recoveryTask?.cancel()
+        stopTransitLiveRefresh()
         clockTask = nil
         parkingTask = nil
         recoveryTask = nil
         location.stop()
         voice.stop()
+    }
+
+    /// Bounded foreground active-trip refresh keyed by service `tripID` (TRANSIT-002).
+    /// Runs only in foreground for non-simulated transit sessions; never auto-confirms boarding.
+    private func startTransitLiveRefresh() {
+        stopTransitLiveRefresh()
+        guard active, visible, mode == .transit, !simulated else { return }
+        let expectedRouteID = routeID
+        let service = transitLiveService
+        transitRefreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                guard let self, !Task.isCancelled,
+                      self.active, self.visible, self.mode == .transit,
+                      self.routeID == expectedRouteID, !self.offline(),
+                      let tripID = self.transitProgress?.activeLeg.tripID, !tripID.isEmpty else {
+                    continue
+                }
+                let language = (Bundle.main.preferredLocalizations.first ?? "en").hasPrefix("cs") ? "cs" : "en"
+                guard let details = try? await service.trip(id: tripID, language: language),
+                      let segment = details.segments.first(where: { $0.tripID == tripID }) ?? details.segments.first,
+                      !Task.isCancelled, self.routeID == expectedRouteID else {
+                    continue
+                }
+                let boardingCall = segment.calls.first
+                let alightCall = segment.calls.last
+                let update = TransitLiveUpdate(
+                    tripID: tripID,
+                    departure: boardingCall?.updatedDeparture ?? boardingCall?.scheduledDeparture,
+                    arrival: alightCall?.updatedArrival ?? alightCall?.scheduledArrival,
+                    boardingPlatform: boardingCall?.platform,
+                    cancelled: segment.cancelled,
+                    fetchedAt: details.fetchedAt
+                )
+                if self.transitTracker?.applyLiveUpdate(update) == true {
+                    let now = Date()
+                    let fixAge = self.lastFixTime.map { now.timeIntervalSince($0) }
+                    self.transitProgress = self.transitTracker?.evaluate(
+                        at: now,
+                        location: self.frame?.position,
+                        accuracy: self.frame?.horizontalAccuracy,
+                        fixAge: fixAge
+                    )
+                }
+            }
+        }
+    }
+
+    private func stopTransitLiveRefresh() {
+        transitRefreshTask?.cancel()
+        transitRefreshTask = nil
     }
 }
 
