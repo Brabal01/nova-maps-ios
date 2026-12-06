@@ -11,3 +11,27 @@
 | V7 Production Quality | Performance, battery, UX and real-world regression checks | Measure and document outcomes on physical devices |
 
 Start each milestone from the last verified build. See [API capabilities](docs/API_CAPABILITIES.md) for provider and signing constraints.
+
+## Planned capabilities
+
+### Place search
+
+- Evaluate Google Places as the default for addresses and businesses with a Google/Apple switch.
+- Surface reviews, photos and opening hours when permitted. Review the EEA terms, Places UI Kit and its Apple map attribution and display requirements before integration.
+
+### Driving and cycling
+
+- Use Apple MKDirections as the primary route source for in-app turn-by-turn guidance with voice, speed, speed limits and overspeed warnings.
+- Add verified lane guidance in route previews and during navigation, signs, correct roundabout exit numbers, traffic lights, stop signs and rail crossings.
+- Add automatic zoom, faster-route proposals, a parking assistant and destination-free Free Drive.
+- Keep regional cycling and future bicycle navigation on the roadmap.
+
+### Public transport
+
+- Evaluate Transitous/MOTIS with design inspiration from [Publit](https://github.com/elija-7580/Publit).
+- Add optional transit layers with colored lines and interactive stops, departures by platform, vehicle locations and trip details, delays and favorite stops.
+- Add missed-connection alternatives, subway guidance without GPS, documented station exits, exit reminders and Live Activities.
+
+### Map and privacy
+
+- Maintain Apple Look Around and distance measurement. Explore privacy-preserving visited-place history and offline maps with a compatible provider.

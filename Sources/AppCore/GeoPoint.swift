@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 
-struct GeoPoint: Codable, Equatable, Sendable {
+struct GeoPoint: Codable, Hashable, Sendable {
     let latitude: Double
     let longitude: Double
 

@@ -46,6 +46,7 @@ final class MapEngine {
         latitudinalMeters: 320_000, longitudinalMeters: 320_000
     )
     private(set) var heading: Double = 0
+    @ObservationIgnored var latestFix: CLLocation?
     var tracking: TrackingMode = .off
     var hasLocation = false
     var locationFailed = false
@@ -53,6 +54,12 @@ final class MapEngine {
     private(set) var command: CameraCommand?
     private(set) var selection: MapSelection?
     var measurementOrigin: GeoPoint?
+
+    func routingLocation(now: Date = Date()) -> GeoPoint? {
+        guard let latestFix, latestFix.horizontalAccuracy >= 0, latestFix.horizontalAccuracy <= 250,
+              abs(latestFix.timestamp.timeIntervalSince(now)) < 30 else { return nil }
+        return GeoPoint(coordinate: latestFix.coordinate)
+    }
 
     func updateHeading(_ newValue: Double) {
         if abs(newValue - heading) >= 0.5 { heading = newValue }

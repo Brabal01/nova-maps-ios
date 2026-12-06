@@ -79,7 +79,7 @@ protocol PlaceSearchProvider: AnyObject {
 }
 
 @MainActor
-final class ApplePlaceSearchProvider: PlaceSearchProvider {
+final class ApplePlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProvider {
     private var activeSuggestions: (id: UUID, completer: MKLocalSearchCompleter, delegate: CompletionDelegate)?
     private var search: MKLocalSearch?
 
@@ -141,9 +141,34 @@ final class ApplePlaceSearchProvider: PlaceSearchProvider {
             search = MKLocalSearch(request: request)
         }
 
+        return try await perform(search)
+    }
+
+    func nearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) async throws -> [PlaceResult] {
+        cancelSearch()
+        let request = MKLocalPointsOfInterestRequest(center: center.coordinate, radius: radius)
+        request.pointOfInterestFilter = MKPointOfInterestFilter(including: category.mapKitCategories)
+        do {
+            return try await perform(MKLocalSearch(request: request))
+        } catch {
+            if Task.isCancelled { throw CancellationError() }
+            let failure = error as NSError
+            if failure.domain == MKError.errorDomain {
+                if failure.code == MKError.Code.placemarkNotFound.rawValue { return [] }
+                if failure.code == MKError.Code.loadingThrottled.rawValue { throw RoutingIssue.throttled }
+            }
+            throw error
+        }
+    }
+
+    private func perform(_ search: MKLocalSearch) async throws -> [PlaceResult] {
         self.search = search
         defer { if self.search === search { self.search = nil } }
-        let response = try await search.start()
+        let response = try await withTaskCancellationHandler {
+            try await search.start()
+        } onCancel: {
+            Task { @MainActor in search.cancel() }
+        }
         return response.mapItems.compactMap { item in
             GeoPoint(coordinate: item.placemark.coordinate).map { PlaceResult(item: item, point: $0) }
         }

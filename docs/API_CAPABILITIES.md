@@ -18,17 +18,34 @@ The app requests location in the foreground and relies on Apple for all online d
 
 [MapKit](https://developer.apple.com/documentation/mapkit/mkmapview) · [Search and place detail sample](https://developer.apple.com/documentation/mapkit/interacting-with-nearby-points-of-interest) · [Place IDs](https://developer.apple.com/documentation/mapkit/identifying-unique-locations-with-place-ids) · [Apple agreements](https://developer.apple.com/support/terms/) · [Privacy manifest reasons](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype)
 
+## Route planning
+
+| Capability | Source and behavior |
+| --- | --- |
+| Driving and walking | Native iOS `MKDirections.Request` and `MKRoute`, available on the minimum iOS 18. Apple supplies names, polylines, distances, estimated travel times, localized steps and notices |
+| Cycling | Apple introduced native MapKit routing support in iOS 26. The app enables this mode on iOS 26+. Apple lists Czechia and Austria among its current cycling regions. Actual coverage can vary by route |
+| Alternatives and stops | Apple returns alternatives for a point-to-point request when available. Nova Maps combines separately requested sections for up to five stops and branches on the longest straight-line section |
+| Departure and arrival | Native request date fields available before iOS 18. Nova Maps propagates absolute dates and calculates estimated waypoint timestamps from the returned durations. Display uses the device time zone. The app makes no claim about live or future traffic data beyond those estimates |
+| Highways and tolls | `highwayPreference`, `tollPreference`, `hasHighways` and `hasTolls` are iOS 16+ APIs. Apple returns route-wide Booleans for driving. The app distinguishes reported flags from unavailable facts. There is no verified segment-level geometry or price |
+| Maneuvers | `MKRoute.Step` exposes written instructions, notices, distance and geometry. Nova Maps preserves available instructions and can center the map at an available step coordinate |
+| Nearby places | `MKLocalPointsOfInterestRequest` samples up to six circles along the selected route. Results within 1.2 km of route geometry are filtered and deduplicated. A very long route has gaps between samples. The distance shown is straight-line distance from the route |
+| Handoff | Unified `maps.apple.com/directions` URLs support driving/walking waypoints and avoidance on iOS 18.4+. iOS 18.0–18.3 uses the legacy endpoint for start and finish. Cycling links use endpoints. Apple Maps recalculates and may choose different geometry or times |
+| Persistence and sharing | Store user-selected pins or Apple Place IDs, itinerary settings and user labels. Provider geometry, maneuvers and times remain transient. Current GPS data stays out of stored itineraries and is included in shared text and links only after explicit selection |
+
+[MKDirections request](https://developer.apple.com/documentation/mapkit/mkdirections/request) · [MKRoute](https://developer.apple.com/documentation/mapkit/mkroute) · [Cycling APIs](https://developer.apple.com/videos/play/wwdc2025/204/) · [Cycling coverage](https://www.apple.com/ios/feature-availability/#maps-cycling) · [Unified Maps URLs](https://developer.apple.com/documentation/mapkit/unified-map-urls) · [Legacy Maps links](https://developer.apple.com/library/archive/featuredarticles/iPhoneURLScheme_Reference/MapLinks/MapLinks.html)
+
 ## Future milestones
 
 | Capability | Boundary |
 | --- | --- |
-| Route calculation | Public `MKDirections` is the candidate for driving and walking. Check API/platform availability for every transport mode and route option. Via points and route comparisons may require app-level orchestration |
 | Raw Apple traffic incidents and speeds | Programmatic incident reporting needs a separate permitted source. The MapKit traffic API supplies a visual overlay |
-| Speed limits, lanes, signs, exit numbers, signals and crossings | Need licensed attributes tied to directed route segments and matched positions. Unavailable data should be labeled unavailable. Evaluate OSM/ODbL obligations, routing engine contracts and local coverage |
+| Speed limits, lanes, signs, exit numbers, signals and crossings | Need licensed attributes tied to directed route segments and matched positions. The V2 lane presentation consumes lane directions, recommendations, applicability and source metadata when supplied. OSM `turn:lanes`, access, direction and connectivity primitives require validation and ODbL review. V2 supplies no lane feed |
 | Transit departures and journey planning | Evaluate Transitous/MOTIS, local operator GTFS and GTFS-Realtime terms, availability and attribution per region. Real-time positions, platforms, exits, consist data and transfer confidence require explicit source fields or separately identified models |
 | Native Apple Maps internal datasets or offline regions | Import of proprietary offline regions, private maneuver databases and Apple Maps internal APIs is outside public MapKit access |
 | Background navigation and Live Activities | Validate platform limits, background modes and app lifecycle on a signed app. A widget extension requires its own bundle identifier and provisioning |
 | CarPlay and default navigation | CarPlay navigation requires Apple-granted entitlements. Default navigation needs the default navigation entitlement and OS and regional support. Apple's documentation lists iOS 18.4+ in the EU and iOS 26.2+ in Japan. Validate SideStore separately |
-| Other place providers | Check integration, map-display, storage and attribution terms and obtain approval of any cost before adding one |
+| Other place providers | Evaluate Google Places and iOS Places UI Kit with an Apple/Google switch. EEA Places rules generally require Places UI Kit for showing Google venue content with maps. Preserve attribution, verify allowed storage and obtain cost approval before integration |
 
 [MKDirections](https://developer.apple.com/documentation/mapkit/mkdirections) · [OpenStreetMap copyright and license](https://www.openstreetmap.org/copyright) · [Transitous MOTIS API](https://transitous.org/api/) · [CarPlay](https://developer.apple.com/carplay/) · [Default navigation](https://developer.apple.com/documentation/mapkit/preparing-your-app-to-be-the-default-navigation-app) · [ActivityKit](https://developer.apple.com/documentation/activitykit)
+
+[OSM lane directions and connectivity](https://wiki.openstreetmap.org/wiki/Key:turn:lanes) · [Google Places EEA rules](https://developers.google.com/maps/comms/eea/places) · [Places SDK for iOS policies](https://developers.google.com/maps/documentation/places/ios-sdk/policies)
