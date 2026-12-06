@@ -589,7 +589,7 @@ struct FloatingLayersPanel: View {
 
     private func layerToggleRow(
         title: LocalizedStringKey,
-        subtitle: LocalizedStringKey?,
+        subtitle: String?,
         icon: String,
         tint: Color,
         isOn: Binding<Bool>
