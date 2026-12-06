@@ -1,5 +1,15 @@
 # Project status
 
+## V7 Final — Build 50 P0 Search/Radar Hardening, Performance & Features A/B (`3.0.0` build `50`)
+
+- **Checkpoints 1–5 implemented** on `feature/v7-radar-engine-public-transport` (`c0ae753` → `88403e1` → `f8f16ea` → `bc95995` → build 50).
+- **P0 Search (S1–S4):** Provider/POI/Low Data/locale/longitudeDelta cache key, POI-Off evaluated before cache (0 calls), strict `openDataOnly` (0 Apple fallback calls), single Explorer action ownership (`searchActionGeneration`) cancelling `PlaceSelectionCoordinator` & `PlaceDetailService`, sparse → sufficient Photon autocomplete cancellation, deterministic `PlaceSuggestion.id`, address-aware `selectSpecificMatch` (branch disambiguation), O(n) precomputed `PlaceResult.ranked`, and `Build50SearchIntegrityTests`.
+- **P0 Radars (R1–R3):** `RadarLayerStore` bounded `RadarViewportSnapshot` state machine fixing A → B → A debounce/in-flight races, full-bounds `covers(_:)`, `.partial` coverage state, border marker filtering, honest `.busy`/`.deferred` + single bounded stationary cooldown auto-retry, `RadarRepository` LRU eviction, O(1) cached `visibleMarkers` preserving selected camera, `RadarMapComposer` canonical + 15 m dedup, 250 m distance-gated `NavigationScreen.configureRadar`, and `Build50RadarIntegrityTests`.
+- **P0 Performance (P1–P2):** `NovaSignposts` (`OSSignposter`), `RouteOverlayManager.update` no-op short-circuit, `SearchMapMarkers` `LayoutCacheKey`, `AlongRouteSearchEngine` `(route.id, category)` LRU cache + progressive emission, and expanded `V7PerformanceAndStabilityTests`.
+- **Features A & B + Section 6 UI/UX:** Pinned destinations in Search (`library.pinnedDestinations.v1`, max 4, offline, delete-cleaned), read-only **Coverage and sources** (`Pokrytí a zdroje`) disclosure in `FloatingLayersPanel`, official HTTPS **Open in Waze** deep link in `PlaceDetailView`, exact Section 6.13 EN/CS strings, `Build50FeaturesTests`, and lockstep `UITests` updates.
+- **Local static verification:** EN/CS localization parity **1,386 / 1,386** keys, 0 duplicates, 0 diffs; `git diff --check` clean; Swift delimiter balance and `#if DEBUG` Release-isolation checks passed.
+- **Automated XCTest / Full Verification & Physical iPhone 14:** `Fast IPA Build` triggers automatically on push (`UNVERIFIED — DEVICE TEST BUILD`, tests `NOT RUN`). Manual `Full Verification` (empty `test_filter`, unit + UI + Release smoke enabled, live probes off) and physical iPhone 14 acceptance remain required to promote to `NovaMaps-SideStore-Verified`.
+
 ## V7 Final — Build 49 Blue Night Redesign & Stabilization (`3.0.0` build `49`)
 
 - **Checkpoints 1–7 implemented** on `feature/v7-radar-engine-public-transport` (`db68568` → `a5dd3db` → `89b2699` → `d71afd7` → `b4b0eda` → `c38f96a` → build 49).
