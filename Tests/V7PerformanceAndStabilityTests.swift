@@ -76,7 +76,7 @@ final class V7PerformanceAndStabilityTests: XCTestCase {
         let routeID = UUID()
         let content = RouteMapContent(
             paths: [RouteMapContent.Path(id: routeID, geometry: [[p1, p2]], style: .driving)],
-            markers: [RouteMapMarker(point: p2, title: "Destination", kind: .destination)]
+            markers: [RouteMapMarker(point: p2, title: "Destination", kind: .finish)]
         )
 
         manager.update(on: map, content: content, mapStyle: .standard, provider: .valhalla,
@@ -140,8 +140,8 @@ final class V7PerformanceAndStabilityTests: XCTestCase {
             geometry: [p1, p2],
             steps: [],
             notices: [],
-            tolls: .no,
-            highways: .no,
+            tolls: .absent,
+            highways: .absent,
             providerMetadata: .fixture
         )
         let route = RouteAlternative(

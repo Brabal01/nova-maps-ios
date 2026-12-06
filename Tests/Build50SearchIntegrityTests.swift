@@ -73,7 +73,7 @@ final class Build50SearchIntegrityTests: XCTestCase {
         let engine = SearchEngine(provider: hybrid)
 
         // 1. Apple-only category search populates cache.
-        engine.submitCategory(.restaurants, region: olomoucRegion, entryPoint: .searchCategory)
+        engine.submitCategory(.restaurants, region: olomoucRegion, entryPoint: .mainSearchPanel)
         await waitForState(engine) { if case .results = $0 { return true }; return false }
         XCTAssertEqual(apple.resultCalls, 1)
         XCTAssertEqual(photon.resultCalls, 0)
@@ -81,7 +81,7 @@ final class Build50SearchIntegrityTests: XCTestCase {
 
         // 2. Switching POI provider to OFF must NOT serve cached Apple results and must make 0 calls.
         settings.poiProvider = .off
-        engine.submitCategory(.restaurants, region: olomoucRegion, entryPoint: .searchCategory)
+        engine.submitCategory(.restaurants, region: olomoucRegion, entryPoint: .mainSearchPanel)
         if case .failed = engine.state {
             XCTAssertEqual(engine.failureReason, .categoriesDisabled)
         } else {
@@ -90,10 +90,17 @@ final class Build50SearchIntegrityTests: XCTestCase {
         XCTAssertEqual(apple.resultCalls, 1)
         XCTAssertEqual(photon.resultCalls, 0)
         XCTAssertTrue(engine.places.isEmpty)
+        XCTAssertEqual(engine.diagnostics.intent, .localCategory)
+
+        engine.submitCategory(.restaurants, region: olomoucRegion, inVisibleRegion: true, entryPoint: .mainSearchPanel)
+        XCTAssertEqual(engine.failureReason, .categoriesDisabled)
+        XCTAssertEqual(engine.diagnostics.intent, .visibleArea)
+        XCTAssertEqual(apple.resultCalls, 1)
+        XCTAssertEqual(photon.resultCalls, 0)
 
         // 3. Switching POI provider to openDataOnly must query Photon strictly (never Apple).
         settings.poiProvider = .openDataOnly
-        engine.submitCategory(.restaurants, region: olomoucRegion, entryPoint: .searchCategory)
+        engine.submitCategory(.restaurants, region: olomoucRegion, entryPoint: .mainSearchPanel)
         await waitForState(engine) { if case .results = $0 { return true }; return false }
         XCTAssertEqual(apple.resultCalls, 1)
         XCTAssertEqual(photon.resultCalls, 1)
@@ -104,7 +111,7 @@ final class Build50SearchIntegrityTests: XCTestCase {
             center: olomoucCenter,
             span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.18)
         )
-        engine.submitCategory(.restaurants, region: widerLonRegion, entryPoint: .searchCategory)
+        engine.submitCategory(.restaurants, region: widerLonRegion, entryPoint: .mainSearchPanel)
         await waitForState(engine) { if case .results = $0 { return true }; return false }
         XCTAssertEqual(photon.resultCalls, 2)
     }
@@ -124,7 +131,7 @@ final class Build50SearchIntegrityTests: XCTestCase {
         let hybrid = HybridPlaceSearchProvider(settings: settings, apple: apple, photon: photon)
         let engine = SearchEngine(provider: hybrid)
 
-        engine.submitCategory(.cafes, region: olomoucRegion, entryPoint: .searchCategory)
+        engine.submitCategory(.cafes, region: olomoucRegion, entryPoint: .mainSearchPanel)
         await waitForState(engine) { if case .failed = $0 { return true }; return false }
         XCTAssertEqual(engine.failureReason, .throttled)
         XCTAssertEqual(photon.resultCalls, 1)

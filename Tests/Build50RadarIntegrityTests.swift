@@ -11,7 +11,7 @@ final class Build50RadarIntegrityTests: XCTestCase {
                             role: RadarEnforcementMarker.Role = .device) -> RadarEnforcementMarker {
         RadarEnforcementMarker(
             id: id, kind: kind, role: role, point: point,
-            limit: RoadSpeedLimit(numeric: RoadSpeedLimit.Numeric(value: 50, unit: .kilometersPerHour), raw: "50", implicit: false),
+            limit: .kilometers(50),
             directionDegrees: nil, directionRaw: nil, osmType: "node", osmID: Int64(abs(id.hashValue % 100_000)),
             relationID: nil, sourceUpdatedAt: Date(), evidence: .mappedNode, sectionLength: nil
         )

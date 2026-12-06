@@ -227,7 +227,7 @@ final class SearchEngine {
                 committedCategory: Self.category(of: query),
                 generation: generation,
                 autocompleteCancelled: autocompleteCancelledCount,
-                intent: .category,
+                intent: SearchIntentParser.parse(query, inVisibleRegion: restrictToRegion).intent,
                 requestState: "categoriesDisabled",
                 providerCallCount: 0,
                 cacheHit: false,
