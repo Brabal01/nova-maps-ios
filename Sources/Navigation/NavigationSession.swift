@@ -2141,6 +2141,9 @@ final class NavigationSession {
             (recoveredStop != nil && (state == .stoppedAtWaypoint || state == .paused))
         guard guided, !simulated, geometry != nil || stationaryRecord, state != .arrived,
               force || now.timeIntervalSince(lastPersist) >= 60 else { return }
+        let signpostID = NovaSignposts.navigation.makeSignpostID()
+        let interval = NovaSignposts.navigation.beginInterval("RecoveryPersist", id: signpostID)
+        defer { NovaSignposts.navigation.endInterval("RecoveryPersist", interval) }
         lastPersist = now
         let arrived = recoveredStop ?? (holdsForWaypoint ? arrivedTarget : nil)
         let result = store.store(remainingTargets, arrived: arrived, completed: completedTargets,

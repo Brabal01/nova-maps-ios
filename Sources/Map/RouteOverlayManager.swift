@@ -182,6 +182,7 @@ final class RouteOverlayManager {
     private var lastMapStyle: MapStyle = .standard
     private var drivingPaint: [UUID: [DrivingRoutePaint]] = [:]
     private(set) var diagnostics = RouteRenderDiagnostics()
+    private(set) var updateReconciliations = 0
 
     var overlayAccessibilitySummary: String {
         guard diagnostics.activeOverlayCount > 0 else { return "none" }
@@ -194,6 +195,20 @@ final class RouteOverlayManager {
                 trafficSource: TrafficDataSource = .none,
                 reason: String? = nil) {
         let styleChanged = mapStyle != lastMapStyle
+        let providerMatches = provider == nil || diagnostics.activeProvider == provider?.rawValue
+        let trafficMatches = diagnostics.trafficRenderState == trafficState.rawValue &&
+            diagnostics.trafficSource == trafficSource.rawValue
+        // Fast-path no-op: when route paths, markers, style, and traffic metadata are unchanged,
+        // avoid per-tick MKMapView overlay/annotation scans. Desync recovery runs on config/foreground changes.
+        if !styleChanged && reason == nil && providerMatches && trafficMatches && content == newContent {
+            return
+        }
+
+        let signpostID = NovaSignposts.map.makeSignpostID()
+        let interval = NovaSignposts.map.beginInterval("RouteOverlayUpdate", id: signpostID)
+        defer { NovaSignposts.map.endInterval("RouteOverlayUpdate", interval) }
+        updateReconciliations += 1
+
         lastMapStyle = mapStyle
 
         if let provider {
@@ -203,7 +218,7 @@ final class RouteOverlayManager {
         diagnostics.trafficSource = trafficSource.rawValue
 
         let pathsChanged = content.paths != newContent.paths
-        let hasDesync = detectDesync(on: map)
+        let hasDesync = (pathsChanged || styleChanged || reason != nil) ? detectDesync(on: map) : false
         drivingPaint = newContent.drivingPaint
 
         if pathsChanged || styleChanged || hasDesync {

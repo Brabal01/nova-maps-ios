@@ -67,4 +67,99 @@ final class V7PerformanceAndStabilityTests: XCTestCase {
         let count = await counter.value()
         XCTAssertEqual(count, 1, "Identical rapid viewport updates must not trigger a request storm")
     }
+
+    func testRouteOverlayManagerSkipsRedundantReconciliationsOnIdenticalUpdates() throws {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let manager = RouteOverlayManager()
+        let p1 = try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.247))
+        let p2 = try XCTUnwrap(GeoPoint(latitude: 49.598, longitude: 17.259))
+        let routeID = UUID()
+        let content = RouteMapContent(
+            paths: [RouteMapContent.Path(id: routeID, geometry: [[p1, p2]], style: .driving)],
+            markers: [RouteMapMarker(point: p2, title: "Destination", kind: .destination)]
+        )
+
+        manager.update(on: map, content: content, mapStyle: .standard, provider: .valhalla,
+                       trafficState: .disabled, trafficSource: .none)
+        let baseline = manager.updateReconciliations
+        XCTAssertEqual(baseline, 1)
+
+        // Simulate 50 steady GPS ticks with unchanged route content
+        for _ in 0..<50 {
+            manager.update(on: map, content: content, mapStyle: .standard, provider: .valhalla,
+                           trafficState: .disabled, trafficSource: .none)
+        }
+        XCTAssertEqual(manager.updateReconciliations, baseline, "Identical route ticks must be O(1) no-op")
+    }
+
+    func testSearchMapMarkersCachesSteadyViewportLayout() throws {
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        map.region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 49.5938, longitude: 17.2509),
+            span: MKCoordinateSpan(latitudeDelta: 0.04, longitudeDelta: 0.04)
+        )
+        let manager = SearchMapMarkers()
+        let pt = try XCTUnwrap(GeoPoint(latitude: 49.594, longitude: 17.251))
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: pt.coordinate))
+        item.name = "Test Place"
+        let places = [PlaceResult(item: item, point: pt)]
+
+        manager.update(on: map, results: places, selected: nil, topInset: 20, bottomInset: 240)
+        XCTAssertEqual(manager.layoutPasses, 1)
+
+        for _ in 0..<25 {
+            manager.update(on: map, results: places, selected: nil, topInset: 20, bottomInset: 240)
+        }
+        XCTAssertEqual(manager.layoutPasses, 1, "Unchanged results and viewport must skip redundant layout passes")
+    }
+
+    func testAlongRouteSearchCachesRepeatedCategoryPerRoute() async throws {
+        @MainActor
+        final class CountingNearbyProvider: NearbyRouteSearchProvider {
+            var calls = 0
+            let place: PlaceResult
+            init(place: PlaceResult) { self.place = place }
+            func nearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) async throws -> [PlaceResult] {
+                calls += 1
+                return [place]
+            }
+        }
+
+        let p1 = try XCTUnwrap(GeoPoint(latitude: 49.591, longitude: 17.247))
+        let p2 = try XCTUnwrap(GeoPoint(latitude: 49.598, longitude: 17.259))
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: p1.coordinate))
+        item.name = "Fuel Stop"
+        let provider = CountingNearbyProvider(place: PlaceResult(item: item, point: p1, customCategory: .fuel))
+        let engine = AlongRouteSearchEngine(provider: provider)
+
+        let now = Date()
+        let legOption = LegOption(
+            name: "Main",
+            distance: 1_200,
+            duration: 180,
+            geometry: [p1, p2],
+            steps: [],
+            notices: [],
+            tolls: .no,
+            highways: .no,
+            providerMetadata: .fixture
+        )
+        let route = RouteAlternative(
+            id: UUID(),
+            legs: [RouteLeg(index: 0, option: legOption, departure: now, arrival: now.addingTimeInterval(180))]
+        )
+
+        engine.find(.fuel, along: route)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while engine.status == .loading && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let callsAfterFirst = provider.calls
+        XCTAssertGreaterThan(callsAfterFirst, 0)
+
+        // Second lookup for identical route + category must hit cache with 0 additional calls.
+        engine.find(.fuel, along: route)
+        XCTAssertEqual(provider.calls, callsAfterFirst)
+        XCTAssertEqual(engine.status, .found)
+    }
 }

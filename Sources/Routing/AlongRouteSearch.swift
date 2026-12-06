@@ -118,9 +118,24 @@ final class AlongRouteSearchEngine {
         case idle, loading, found, partial, unavailable
     }
 
+    private struct CacheKey: Hashable {
+        let routeID: UUID
+        let category: PlaceCategory
+    }
+
+    private struct CacheEntry {
+        let results: [AlongRoutePlace]
+        let status: Status
+        let storedAt: Date
+        var lastAccessed: Date
+    }
+
     @ObservationIgnored private let provider: any NearbyRouteSearchProvider
     @ObservationIgnored private var request: Task<Void, Never>?
     @ObservationIgnored private var requestID = UUID()
+    @ObservationIgnored private var cache: [CacheKey: CacheEntry] = [:]
+    @ObservationIgnored private static let cacheTTL: TimeInterval = 180
+    @ObservationIgnored private static let maxCacheEntries = 8
 
     private(set) var status: Status = .idle
     private(set) var results: [AlongRoutePlace] = []
@@ -133,6 +148,16 @@ final class AlongRouteSearchEngine {
     func find(_ category: PlaceCategory, along route: RouteAlternative) {
         reset()
         self.category = category
+        let key = CacheKey(routeID: route.id, category: category)
+        let now = Date()
+        if var cached = cache[key], now.timeIntervalSince(cached.storedAt) < Self.cacheTTL {
+            cached.lastAccessed = now
+            cache[key] = cached
+            self.results = cached.results
+            self.status = cached.status
+            return
+        }
+
         status = .loading
         let id = requestID
         let centers = RouteSpatial.centers(for: route)
@@ -142,9 +167,18 @@ final class AlongRouteSearchEngine {
             var failures = 0
             let radius = min(6_500, max(1_800, route.distance / Double(max(centers.count, 1)) / 2))
             for center in centers {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self.requestID == id else { return }
                 do {
-                    places += try await self.provider.nearby(category, center: center, radius: radius)
+                    let batch = try await self.provider.nearby(category, center: center, radius: radius)
+                    guard !Task.isCancelled, self.requestID == id else { return }
+                    if !batch.isEmpty {
+                        places += batch
+                        // Emit early usable results progressively while remaining centers load.
+                        let progressive = RouteSpatial.filter(places, on: route)
+                        if !progressive.isEmpty {
+                            self.results = progressive
+                        }
+                    }
                 } catch is CancellationError {
                     return
                 } catch {
@@ -153,13 +187,28 @@ final class AlongRouteSearchEngine {
                 }
             }
             guard !Task.isCancelled, self.requestID == id else { return }
-            self.results = RouteSpatial.filter(places, on: route)
-            self.status = if centers.isEmpty || (failures > 0 && places.isEmpty) {
+            let finalResults = RouteSpatial.filter(places, on: route)
+            let finalStatus: Status = if centers.isEmpty || (failures > 0 && places.isEmpty) {
                 .unavailable
             } else {
                 failures > 0 ? .partial : .found
             }
+            self.results = finalResults
+            self.status = finalStatus
+            if finalStatus == .found || finalStatus == .partial {
+                self.storeInCache(key: key, results: finalResults, status: finalStatus)
+            }
         }
+    }
+
+    private func storeInCache(key: CacheKey, results: [AlongRoutePlace], status: Status) {
+        let now = Date()
+        cache = cache.filter { now.timeIntervalSince($0.value.storedAt) < Self.cacheTTL }
+        if cache.count >= Self.maxCacheEntries,
+           let oldest = cache.min(by: { $0.value.lastAccessed < $1.value.lastAccessed })?.key {
+            cache.removeValue(forKey: oldest)
+        }
+        cache[key] = CacheEntry(results: results, status: status, storedAt: now, lastAccessed: now)
     }
 
     /// Bounded nearby search used for Apple routes and for nearby/next-stop/destination scopes.

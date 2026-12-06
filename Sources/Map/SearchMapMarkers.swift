@@ -257,18 +257,50 @@ final class SearchMapMarkers {
         let showTitle: Bool
     }
 
+    private struct LayoutCacheKey: Equatable {
+        let resultIDs: [UUID]
+        let selected: UUID?
+        let centerLatQ: Int
+        let centerLonQ: Int
+        let spanLatQ: Int
+        let spanLonQ: Int
+        let widthQ: Int
+        let heightQ: Int
+        let topInsetQ: Int
+        let bottomInsetQ: Int
+    }
+
     private var markers: [UUID: SearchResultAnnotation] = [:]
     private var signatures: [UUID: MarkerSignature] = [:]
     private var visibleLabelIDs: Set<UUID> = []
     private var selection: UUID?
+    private var lastLayoutKey: LayoutCacheKey?
     private static let reuseID = "NovaSearchResult"
     private static let clusterReuseID = "NovaSearchCluster"
 
     private(set) var visibleMarkerCount: Int = 0
     private(set) var lastUsableRect: CGRect = .zero
+    private(set) var layoutPasses: Int = 0
 
     func update(on map: MKMapView, results: [PlaceResult], selected: UUID?,
                 topInset: CGFloat = 12, bottomInset: CGFloat = 12) {
+        let layoutKey = LayoutCacheKey(
+            resultIDs: results.map(\.id),
+            selected: selected,
+            centerLatQ: Int((map.region.center.latitude * 10_000).rounded()),
+            centerLonQ: Int((map.region.center.longitude * 10_000).rounded()),
+            spanLatQ: Int((map.region.span.latitudeDelta * 10_000).rounded()),
+            spanLonQ: Int((map.region.span.longitudeDelta * 10_000).rounded()),
+            widthQ: Int(map.bounds.width.rounded()),
+            heightQ: Int(map.bounds.height.rounded()),
+            topInsetQ: Int(topInset.rounded()),
+            bottomInsetQ: Int(bottomInset.rounded())
+        )
+        if layoutKey == lastLayoutKey {
+            return
+        }
+        lastLayoutKey = layoutKey
+        layoutPasses += 1
         let usableRect = SearchMapMarkerLayout.usableMapRect(
             viewportSize: map.bounds.size,
             topInset: topInset,
