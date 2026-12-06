@@ -4,17 +4,17 @@ import UIKit
 enum NovaPalette {
     // MARK: - Core Semantic Tokens (Light & Dark Reference Palettes)
 
-    /// Root canvas surface (#F7F9FF light / #0A1327 dark).
+    /// Root canvas surface (#F8F7FC light / #0A1327 dark).
     static let canvas = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.039, green: 0.075, blue: 0.153, alpha: 1) // #0A1327
-            : UIColor(red: 0.969, green: 0.976, blue: 1.000, alpha: 1) // #F7F9FF
+            : UIColor(red: 0.973, green: 0.969, blue: 0.988, alpha: 1) // #F8F7FC
     })
 
-    /// Primary panel surface (#FFFFFF light / #152742 dark).
+    /// Primary panel surface (#FFFFFF light / #14233F dark).
     static let panel = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.082, green: 0.153, blue: 0.259, alpha: 1) // #152742
+            ? UIColor(red: 0.078, green: 0.137, blue: 0.247, alpha: 1) // #14233F
             : UIColor.white
     })
 
@@ -25,10 +25,10 @@ enum NovaPalette {
             : UIColor.white
     })
 
-    /// Inner card surface (#F0F2FC light / #16243C dark).
+    /// Inner card surface (#F0F2FC light / #192C4A dark).
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.086, green: 0.141, blue: 0.235, alpha: 1) // #16243C
+            ? UIColor(red: 0.098, green: 0.173, blue: 0.290, alpha: 1) // #192C4A
             : UIColor(red: 0.941, green: 0.949, blue: 0.988, alpha: 1) // #F0F2FC
     })
 
@@ -39,25 +39,25 @@ enum NovaPalette {
             : UIColor.white
     })
 
-    /// Opaque sheet / modal background (#FFFFFF light / #152742 dark).
+    /// Opaque sheet / modal background (#FFFFFF light / #14233F dark).
     static let cardSolid = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.082, green: 0.153, blue: 0.259, alpha: 1) // #152742
+            ? UIColor(red: 0.078, green: 0.137, blue: 0.247, alpha: 1) // #14233F
             : UIColor.white
     })
 
-    /// Primary text role (#11152D light / #F3F7FF dark).
+    /// Primary text role (#10132D light / #F5F7FF dark).
     static let textPrimary = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.953, green: 0.969, blue: 1.000, alpha: 1) // #F3F7FF
-            : UIColor(red: 0.067, green: 0.082, blue: 0.176, alpha: 1) // #11152D
+            ? UIColor(red: 0.961, green: 0.969, blue: 1.000, alpha: 1) // #F5F7FF
+            : UIColor(red: 0.063, green: 0.075, blue: 0.176, alpha: 1) // #10132D
     })
 
-    /// Secondary text role (#4F567A light / #B8C6E2 dark).
+    /// Secondary text role (#505477 light / #B7C7E4 dark).
     static let textSecondary = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.722, green: 0.776, blue: 0.886, alpha: 1) // #B8C6E2
-            : UIColor(red: 0.310, green: 0.337, blue: 0.478, alpha: 1) // #4F567A
+            ? UIColor(red: 0.718, green: 0.780, blue: 0.894, alpha: 1) // #B7C7E4
+            : UIColor(red: 0.314, green: 0.329, blue: 0.467, alpha: 1) // #505477
     })
 
     /// Brand primary accent (#0648F6 light / #40DAF7 dark).
@@ -295,6 +295,32 @@ enum NovaPalette {
         scheme == .dark
             ? Color(red: 0.063, green: 0.125, blue: 0.235) // deep navy
             : Color(red: 0.145, green: 0.220, blue: 0.435) // crisp dark slate-blue
+    }
+}
+
+/// Deterministic WCAG 2.1 contrast calculation for Aurora Design System token verification.
+enum AuroraContrast {
+    static func relativeLuminance(red: Double, green: Double, blue: Double) -> Double {
+        func linearize(_ channel: Double) -> Double {
+            let clamped = min(1, max(0, channel))
+            return clamped <= 0.03928 ? clamped / 12.92 : pow((clamped + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue)
+    }
+
+    static func ratio(foreground: UIColor, background: UIColor, style: UIUserInterfaceStyle) -> Double {
+        let traits = UITraitCollection(userInterfaceStyle: style)
+        let fg = foreground.resolvedColor(with: traits)
+        let bg = background.resolvedColor(with: traits)
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        fg.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        bg.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        let l1 = relativeLuminance(red: Double(r1), green: Double(g1), blue: Double(b1))
+        let l2 = relativeLuminance(red: Double(r2), green: Double(g2), blue: Double(b2))
+        let lighter = max(l1, l2)
+        let darker = min(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
     }
 }
 

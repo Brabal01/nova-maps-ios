@@ -1480,3 +1480,17 @@
 "Providers and guidance" = "Poskytovatelé a navigace";
 "Saved data and diagnostics" = "Uložená data a diagnostika";
 "Saved locally on this device" = "Uloženo lokálně v zařízení";
+"Expand panel" = "Zvětšit panel";
+"Collapse panel" = "Zmenšit panel";
+"Sends only the final destination to Waze. Waze calculates its own route." = "Do Waze se předá pouze konečný cíl. Waze si trasu spočítá samostatně.";
+"Waze calculates its own route to this destination." = "Waze si k tomuto cíli spočítá vlastní trasu.";
+"Waze receives only the final destination. Nova Maps navigation stays active." = "Do Waze se předá jen konečný cíl. Navigace v Nova Maps zůstane aktivní.";
+"Quick guide" = "Rychlý průvodce";
+"Explore maps, public transit, walking, cycling, and driving with clear local controls." = "Prozkoumejte mapy, MHD, chůzi, kolo i jízdu autem s přehledným lokálním ovládáním.";
+"Continuous map panels" = "Plynulé mapové panely";
+"Drag the bottom sheet to any height and release it where you want it to stay." = "Táhněte spodní panel do libovolné výšky a pusťte jej tam, kde má zůstat.";
+"Driving, walking, cycling & transit" = "Auto, chůze, kolo a MHD";
+"Switch travel modes right above the map panel, compare alternatives, and inspect live or scheduled departures." = "Přepínejte režimy přímo nad panelem, porovnávejte alternativy a prohlížejte živé či plánované odjezdy.";
+"Independent radar map layer" = "Nezávislá mapa radarů";
+"Enable mapped cameras in Map layers whenever you want, separately from audio warnings." = "Zapněte mapované radary ve Vrstvách mapy kdykoli potřebujete, nezávisle na zvukových upozorněních.";
+"Your favorites, collections, routes, and settings stay local with backup and export support." = "Oblíbená místa, kolekce, trasy i nastavení zůstávají lokálně s podporou záloh a exportu.";

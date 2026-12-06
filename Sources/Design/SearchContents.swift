@@ -41,18 +41,26 @@ struct SearchContents: View {
                     suggestions
                 }
             case .loading:
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Searching for places…")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(NovaPalette.textSecondary)
-                }
-                .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .novaGlassCard(radius: 16)
-                if !search.places.isEmpty {
-                    header("Previous results")
-                    resultRows(sorted(search.places), origin: map.routingLocation())
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Searching for places…")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(NovaPalette.textSecondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                    .novaGlassCard(radius: 16)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("searchLoadingIndicator")
+                    if search.places.isEmpty {
+                        NovaSkeletonRow()
+                        NovaSkeletonRow()
+                        NovaSkeletonRow()
+                    } else {
+                        header("Previous results")
+                        resultRows(sorted(search.places), origin: map.routingLocation())
+                    }
                 }
             case let .results(places):
                 if compactResults, clusterPlaces == nil {

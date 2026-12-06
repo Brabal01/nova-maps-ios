@@ -17,6 +17,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var scheme
     @State private var preferredProvider: RoutingProviderKind = RoutingSettingsStore.preferredProvider()
     @State private var confirmingReset = false
+    @State private var showQuickGuide = false
     @State private var transitFavorites = FavoriteTransitStopStore()
 
     private var activeTint: Color {
@@ -25,7 +26,7 @@ struct SettingsView: View {
 
     private var versionText: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "3.0.0"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "52"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "53"
         return "\(version) (\(build))"
     }
 
@@ -299,6 +300,15 @@ struct SettingsView: View {
                                 }
                                 .accessibilityIdentifier("openDiagnostics")
                                 groupDivider
+                                Button {
+                                    NovaHaptics.selection(enabled: settings.haptics)
+                                    showQuickGuide = true
+                                } label: {
+                                    dashboardRow("Quick guide", icon: "sparkles", tint: NovaPalette.accentViolet, value: nil)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("openQuickGuide")
+                                groupDivider
                                 Button(role: .destructive) {
                                     confirmingReset = true
                                 } label: {
@@ -351,6 +361,9 @@ struct SettingsView: View {
                 }
             } message: {
                 Text("Map layers, traffic options, and data provider preferences will return to their defaults. Saved places will not be deleted.")
+            }
+            .sheet(isPresented: $showQuickGuide) {
+                AuroraQuickGuideView()
             }
         }
         .tint(activeTint)

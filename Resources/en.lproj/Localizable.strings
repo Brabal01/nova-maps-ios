@@ -1474,3 +1474,17 @@
 "Providers and guidance" = "Providers and guidance";
 "Saved data and diagnostics" = "Saved data and diagnostics";
 "Saved locally on this device" = "Saved locally on this device";
+"Expand panel" = "Expand panel";
+"Collapse panel" = "Collapse panel";
+"Sends only the final destination to Waze. Waze calculates its own route." = "Sends only the final destination to Waze. Waze calculates its own route.";
+"Waze calculates its own route to this destination." = "Waze calculates its own route to this destination.";
+"Waze receives only the final destination. Nova Maps navigation stays active." = "Waze receives only the final destination. Nova Maps navigation stays active.";
+"Quick guide" = "Quick guide";
+"Explore maps, public transit, walking, cycling, and driving with clear local controls." = "Explore maps, public transit, walking, cycling, and driving with clear local controls.";
+"Continuous map panels" = "Continuous map panels";
+"Drag the bottom sheet to any height and release it where you want it to stay." = "Drag the bottom sheet to any height and release it where you want it to stay.";
+"Driving, walking, cycling & transit" = "Driving, walking, cycling & transit";
+"Switch travel modes right above the map panel, compare alternatives, and inspect live or scheduled departures." = "Switch travel modes right above the map panel, compare alternatives, and inspect live or scheduled departures.";
+"Independent radar map layer" = "Independent radar map layer";
+"Enable mapped cameras in Map layers whenever you want, separately from audio warnings." = "Enable mapped cameras in Map layers whenever you want, separately from audio warnings.";
+"Your favorites, collections, routes, and settings stay local with backup and export support." = "Your favorites, collections, routes, and settings stay local with backup and export support.";
