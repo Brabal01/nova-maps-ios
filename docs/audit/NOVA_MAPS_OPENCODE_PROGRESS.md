@@ -308,6 +308,29 @@ and text-search expectations are addressed above; the remaining ones need the ne
   isolation, so the full-run UI failures are order/resource-sensitive legacy simulator failures,
   not compile or unit regressions.
 
+## Second Full Verification after UI stabilization
+
+- Run [47633246707](https://github.com/Brabal01/nova-maps-ios/actions/runs/47633246707) at
+  `4e5b79e87418e1e5a457af95c9ecf79e399d517b`.
+- SideStore compile, Full compile, IPA validation, Debug unit tests, Release smoke and analyzer:
+  passed.
+- Quality gate: **failed** on five unique UI methods (each failed both iterations):
+  1. `ExplorerSmokeTests.testMeasurementAndReturnToDetail`
+  2. `RedesignJourneyTests.testKeyboardDoesNotCoverSearchListAndCloseRestoresDock`
+  3. `V68ManeuverPreviewUITests.testManualZoomOutSurvivesGestureCompletionAndRecenterKeepsSelection`
+  4. `V7LayerJourneyUITests.testRadarMarkersAreVisibleAndSelectableWithoutGuidance`
+  5. `V7LayerJourneyUITests.testTransitStopDepartureAndTripUseProductionPresentation`
+- The reset-state launch argument, keyboard clear wait and scene-state ignore reduced the previous
+  seven failures to five. InterfaceJourneyTests now pass in the full run.
+- V7 radar/transit still pass in an isolated targeted run but fail in the full suite, so their
+  remaining defect is full-suite ordering/fixture lifecycle, not the compiled screen code.
+- Diagnostic IPA:
+  [NovaMaps-SideStore-Diagnostic-UNVERIFIED](https://github.com/Brabal01/nova-maps-ios/actions/runs/47633246707/artifacts/15984400405)
+  (`5,540,168` bytes).
+- Fast IPA at the same code SHA:
+  [NovaMaps-SideStore-Fast](https://github.com/Brabal01/nova-maps-ios/actions/runs/47633229285/artifacts/15981196023)
+  (`5,538,540` bytes), `UNVERIFIED — DEVICE TEST BUILD`, tests `NOT RUN`.
+
 ## Checks actually run in this session
 
 - `git diff --check`: clean.
