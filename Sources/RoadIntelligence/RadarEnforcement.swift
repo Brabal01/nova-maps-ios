@@ -41,6 +41,18 @@ struct RadarBounds: Equatable, Codable, Hashable, Sendable {
         point.latitude >= south && point.latitude <= north
             && point.longitude >= west && point.longitude <= east
     }
+
+    func covers(_ other: RadarBounds, tolerance: Double = 0.0005) -> Bool {
+        south <= other.south + tolerance &&
+            north >= other.north - tolerance &&
+            west <= other.west + tolerance &&
+            east >= other.east - tolerance
+    }
+
+    func intersects(_ other: RadarBounds) -> Bool {
+        south <= other.north && north >= other.south &&
+            west <= other.east && east >= other.west
+    }
 }
 
 struct RadarViewport: Equatable, Sendable {
@@ -67,6 +79,10 @@ struct RadarViewport: Equatable, Sendable {
     static let maximumLongitudeSpan = 0.30
     static let minimumLatitudeSpan = 0.025
     static let minimumLongitudeSpan = 0.035
+
+    var isPartiallyBounded: Bool {
+        latitudeSpan > Self.maximumLatitudeSpan * 1.05 || longitudeSpan > Self.maximumLongitudeSpan * 1.05
+    }
 
     func requestBounds() -> RadarBounds? {
         let latSpan = min(max(latitudeSpan, Self.minimumLatitudeSpan), Self.maximumLatitudeSpan)
@@ -222,6 +238,11 @@ protocol RadarDataProviding: Sendable {
     func load(_ request: RadarRequest) async throws -> RadarFetchResult
     func cachedBytes() async -> Int
     func clear() async
+    func nextAllowedRequestDate() async -> Date?
+}
+
+extension RadarDataProviding {
+    func nextAllowedRequestDate() async -> Date? { nil }
 }
 
 private struct RadarOSMReply: Decodable, Sendable {
@@ -579,7 +600,7 @@ actor RadarRepository: RadarDataProviding {
     private let transport: Transport
     private let clock: @Sendable () -> Date
     private let cache: RadarCache
-    private var memory: [String: RadarFetchResult] = [:]
+    private var memory: [String: (result: RadarFetchResult, lastAccessed: Date)] = [:]
     private var nextRequest = Date.distantPast
     private var busy = false
     private var failureCount = 0
@@ -600,14 +621,15 @@ actor RadarRepository: RadarDataProviding {
         try Task.checkCancellation()
         let now = clock()
         cache.prune(now: now)
-        if let cached = memory[request.cacheKey],
-           now.timeIntervalSince(cached.fetchedAt) < Self.memoryLifetime,
-           now.timeIntervalSince(cached.osmBase) < Self.sourceLifetime {
-            return cached
+        if let entry = memory[request.cacheKey],
+           now.timeIntervalSince(entry.result.fetchedAt) < Self.memoryLifetime,
+           now.timeIntervalSince(entry.result.osmBase) < Self.sourceLifetime {
+            memory[request.cacheKey] = (entry.result, now)
+            return entry.result
         }
         if let record = cache.read(request), now.timeIntervalSince(record.fetchedAt) < Self.diskLifetime,
            now.timeIntervalSince(record.osmBase) < Self.sourceLifetime {
-            memory[request.cacheKey] = record.result
+            storeInMemory(key: request.cacheKey, result: record.result, now: now)
             return record.result
         }
         guard !busy else { throw RadarDataError.busy }
@@ -636,9 +658,8 @@ actor RadarRepository: RadarDataProviding {
                 throw RadarDataError.stale
             }
             failureCount = 0
-            memory[request.cacheKey] = result
+            storeInMemory(key: request.cacheKey, result: result, now: clock())
             cache.write(RadarCacheRecord(result), request: request)
-            if memory.count > 24 { memory.removeAll() }
             return result
         } catch {
             if let retryAfter { nextRequest = max(nextRequest, retryAfter) }
@@ -655,10 +676,26 @@ actor RadarRepository: RadarDataProviding {
         return cache.files().reduce(0) { $0 + $1.bytes }
     }
 
+    func nextAllowedRequestDate() async -> Date? {
+        let now = clock()
+        return nextRequest > now ? nextRequest : nil
+    }
+
     func clear() async {
         generation = UUID()
         memory.removeAll()
         for file in cache.files() { try? FileManager.default.removeItem(at: file.url) }
+    }
+
+    private func storeInMemory(key: String, result: RadarFetchResult, now: Date) {
+        memory[key] = (result, now)
+        while memory.count > 24 {
+            if let oldest = memory.min(by: { $0.value.lastAccessed < $1.value.lastAccessed })?.key {
+                memory.removeValue(forKey: oldest)
+            } else {
+                break
+            }
+        }
     }
 }
 

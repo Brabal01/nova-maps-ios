@@ -7,12 +7,27 @@ enum RadarLayerState: String, Equatable, Sendable {
     case idle
     case loading
     case available
+    case partial
     case empty
     case stale
     case unavailable
     case regionRestricted
     case regionUnknown
     case zoomIn
+}
+
+struct RadarViewportSnapshot: Equatable, Sendable {
+    let cacheKey: String
+    let bounds: RadarBounds
+    let markers: [RadarEnforcementMarker]
+    let fetchedAt: Date
+    let osmBase: Date
+    let source: String
+    let isPartialCoverage: Bool
+    let receivedElements: Int
+    let parsedCandidates: Int
+    let deduplicatedCount: Int
+    let rejectedCount: Int
 }
 
 struct RadarLayerDiagnostics: Equatable, Sendable {
@@ -39,53 +54,67 @@ struct RadarLayerDiagnostics: Equatable, Sendable {
 final class RadarLayerStore {
     private(set) var state: RadarLayerState = .disabled
     private(set) var markers: [RadarEnforcementMarker] = []
+    private(set) var visibleMarkers: [RadarEnforcementMarker] = []
     private(set) var diagnostics = RadarLayerDiagnostics()
+    private(set) var activeSnapshot: RadarViewportSnapshot?
 
     private(set) var options = NavigationSettings.RoadValues()
     private(set) var hasConsent = false
+    var selectedMarkerID: String? {
+        didSet {
+            if selectedMarkerID != oldValue {
+                recomputeVisibleMarkers()
+            }
+        }
+    }
 
     @ObservationIgnored private let provider: any RadarDataProviding
     @ObservationIgnored private let regions = RoadRegionIndex()
+    @ObservationIgnored private let clock: @Sendable () -> Date
+    @ObservationIgnored private let debounceNanoseconds: UInt64
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var requestTask: Task<Void, Never>?
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
+    @ObservationIgnored private var cooldownRetryTask: Task<Void, Never>?
     @ObservationIgnored private var lastViewport: RadarViewport?
     @ObservationIgnored private var lastRequest: RadarRequest?
     @ObservationIgnored private var pendingRequest: RadarRequest?
-    @ObservationIgnored private var lastResultAt: Date?
+    @ObservationIgnored private var snapshots: [String: RadarViewportSnapshot] = [:]
     @ObservationIgnored private var cachedBytesValue = 0
+    @ObservationIgnored private var autoRetryScheduledForRequest: RadarRequest?
+    @ObservationIgnored private static let maxSnapshots = 6
 
-    init(provider: (any RadarDataProviding)? = nil) {
+    init(
+        provider: (any RadarDataProviding)? = nil,
+        clock: @escaping @Sendable () -> Date = { Date() },
+        debounceNanoseconds: UInt64 = 450_000_000
+    ) {
         self.provider = provider ?? RadarRepository()
+        self.clock = clock
+        self.debounceNanoseconds = debounceNanoseconds
     }
 
     var isEnabled: Bool { options.radarMapEnabled }
     var isConsentRequired: Bool { options.radarMapEnabled && !hasConsent }
     var cachedBytes: Int { cachedBytesValue }
-
-    var visibleMarkers: [RadarEnforcementMarker] {
-        guard isEnabled, hasConsent, state != .zoomIn else { return [] }
-        guard markers.count > 160 else { return markers }
-        let center = lastViewport?.center
-        return Array(markers.sorted {
-            guard let center else { return $0.id < $1.id }
-            return $0.point.distance(to: center) < $1.point.distance(to: center)
-        }.prefix(160))
-    }
+    var lastFetchedAt: Date? { activeSnapshot?.fetchedAt ?? diagnostics.lastRequestAt }
+    var sourceUpdatedAt: Date? { activeSnapshot?.osmBase ?? diagnostics.sourceUpdatedAt }
+    var isPartialCoverage: Bool { state == .partial || activeSnapshot?.isPartialCoverage == true }
 
     var statusTitle: String {
         switch state {
-        case .disabled: String(localized: "Radar layer off")
+        case .disabled: String(localized: "Radar layer is off")
         case .consentRequired: String(localized: "Radar data consent required")
         case .idle: String(localized: "Radar layer ready")
-        case .loading: String(localized: "Loading mapped cameras")
+        case .loading: String(localized: "Loading mapped cameras…")
         case .available: String(localized: "Mapped cameras available")
+        case .partial: String(localized: "Data covers part of this area")
         case .empty: String(localized: "No mapped cameras in this area")
-        case .stale: String(localized: "Mapped camera data is stale")
-        case .unavailable: String(localized: "Mapped cameras unavailable")
-        case .regionRestricted: String(localized: "Radar layer restricted here")
-        case .regionUnknown: String(localized: "Radar layer needs a confirmed region")
-        case .zoomIn: String(localized: "Zoom in to load mapped cameras")
+        case .stale: String(localized: "Showing older radar data")
+        case .unavailable: String(localized: "Radar data is unavailable right now")
+        case .regionRestricted: String(localized: "Radar display is restricted in this area")
+        case .regionUnknown: String(localized: "The map region could not be verified")
+        case .zoomIn: String(localized: "Zoom in to see mapped cameras")
         }
     }
 
@@ -100,15 +129,21 @@ final class RadarLayerStore {
         guard options.radarMapEnabled else {
             cancel()
             state = .disabled
+            recomputeVisibleMarkers()
             return
         }
         guard hasConsent else {
             cancel()
+            markers = []
+            activeSnapshot = nil
+            snapshots.removeAll()
             state = .consentRequired
+            recomputeVisibleMarkers()
             return
         }
         if state == .disabled || state == .consentRequired || enabledChanged || consentChanged {
-            state = markers.isEmpty ? .idle : .available
+            state = markers.isEmpty ? .idle : (activeSnapshot?.isPartialCoverage == true ? .partial : .available)
+            recomputeVisibleMarkers()
         }
         if (enabledChanged || consentChanged), let lastViewport {
             update(lastViewport)
@@ -120,11 +155,17 @@ final class RadarLayerStore {
     func update(_ viewport: RadarViewport) {
         lastViewport = viewport
         guard options.radarMapEnabled else {
+            cancel()
             state = .disabled
+            recomputeVisibleMarkers()
             return
         }
         guard hasConsent else {
+            cancel()
+            markers = []
+            activeSnapshot = nil
             state = .consentRequired
+            recomputeVisibleMarkers()
             return
         }
         let country = regions.country(at: viewport.center)
@@ -133,55 +174,72 @@ final class RadarLayerStore {
         guard let country else {
             cancel()
             markers = []
+            activeSnapshot = nil
             lastRequest = nil
-            lastResultAt = nil
             state = .regionUnknown
             diagnostics.phase = "regionUnknown"
+            recomputeVisibleMarkers()
             return
         }
         guard JurisdictionPolicy.permitsMappedEnforcement(in: country) else {
             cancel()
             markers = []
+            activeSnapshot = nil
             lastRequest = nil
-            lastResultAt = nil
             state = .regionRestricted
             diagnostics.phase = "regionRestricted"
-            diagnostics.visibleMarkers = 0
+            recomputeVisibleMarkers()
             return
         }
         if viewport.latitudeSpan > 0.8 || viewport.longitudeSpan > 1.2 {
             cancel()
             state = .zoomIn
             diagnostics.phase = "zoomIn"
+            recomputeVisibleMarkers()
             return
         }
         guard let bounds = viewport.requestBounds() else {
+            cancel()
+            markers = []
+            activeSnapshot = nil
             state = .unavailable
             diagnostics.phase = "invalidBounds"
+            recomputeVisibleMarkers()
             return
         }
+
+        let now = clock()
         let request = RadarRequest(bounds: bounds)
-        if let previous = lastRequest,
-           let lastResultAt,
-           Date().timeIntervalSince(lastResultAt) < RadarRepository.memoryLifetime,
-           previous.bounds.contains(viewport.center) || request == previous {
-            let fresh = diagnostics.sourceUpdatedAt.map {
-                Date().timeIntervalSince($0) <= RadarRepository.sourceLifetime
-            } ?? false
-            state = !fresh ? .stale : markers.isEmpty ? .empty : .available
-            diagnostics.visibleMarkers = visibleMarkers.count
+        let partial = viewport.isPartiallyBounded
+
+        // Check whether an already-loaded snapshot covers the full requested bounds.
+        // If so, cancel any superseded pending/in-flight work (fixes A -> B -> A race) and restore it.
+        if let covering = bestCoveringSnapshot(for: bounds, now: now) {
+            cancel()
+            applySnapshot(covering, partial: partial, now: now)
             return
         }
-        if let previous = lastRequest, !previous.bounds.contains(viewport.center) {
+
+        // Clear markers only when the active snapshot no longer intersects the requested viewport.
+        if let existing = activeSnapshot, !existing.bounds.intersects(bounds) {
             markers = []
-            diagnostics.visibleMarkers = 0
+            activeSnapshot = nil
+            recomputeVisibleMarkers()
         }
-        schedule(request)
+        schedule(request, partial: partial)
     }
 
     func refresh() {
+        cancel()
+        if let lastRequest {
+            snapshots.removeValue(forKey: lastRequest.cacheKey)
+        }
+        if let activeKey = activeSnapshot?.cacheKey {
+            snapshots.removeValue(forKey: activeKey)
+        }
+        activeSnapshot = nil
         lastRequest = nil
-        lastResultAt = nil
+        autoRetryScheduledForRequest = nil
         guard let lastViewport else { return }
         update(lastViewport)
     }
@@ -191,91 +249,151 @@ final class RadarLayerStore {
         await provider.clear()
         cachedBytesValue = 0
         markers = []
+        activeSnapshot = nil
+        snapshots.removeAll()
         lastRequest = nil
-        lastResultAt = nil
-        state = .idle
+        autoRetryScheduledForRequest = nil
+        state = options.radarMapEnabled ? (hasConsent ? .idle : .consentRequired) : .disabled
         diagnostics.phase = "cleared"
-        if let lastViewport { update(lastViewport) }
+        recomputeVisibleMarkers()
+        if let lastViewport, options.radarMapEnabled, hasConsent {
+            update(lastViewport)
+        }
     }
 
     func loadCacheBytes() async {
         cachedBytesValue = await provider.cachedBytes()
     }
 
-    private func schedule(_ request: RadarRequest) {
-        if request == pendingRequest && debounceTask != nil { return }
-        if request == lastRequest {
-            if requestTask != nil { return }
-            if diagnostics.lastError != nil, let attemptedAt = diagnostics.lastRequestAt,
-               Date().timeIntervalSince(attemptedAt) < 30 { return }
+    private func bestCoveringSnapshot(for bounds: RadarBounds, now: Date) -> RadarViewportSnapshot? {
+        if let current = activeSnapshot,
+           now.timeIntervalSince(current.fetchedAt) < RadarRepository.memoryLifetime,
+           current.bounds.covers(bounds) {
+            return current
         }
+        return snapshots.values
+            .filter {
+                now.timeIntervalSince($0.fetchedAt) < RadarRepository.memoryLifetime &&
+                    $0.bounds.covers(bounds)
+            }
+            .max(by: { $0.fetchedAt < $1.fetchedAt })
+    }
+
+    private func applySnapshot(_ snapshot: RadarViewportSnapshot, partial: Bool, now: Date) {
+        activeSnapshot = snapshot
+        markers = snapshot.markers
+        lastRequest = RadarRequest(bounds: snapshot.bounds)
+        diagnostics.source = snapshot.source
+        diagnostics.receivedElements = snapshot.receivedElements
+        diagnostics.parsedCandidates = snapshot.parsedCandidates
+        diagnostics.deduplicated = snapshot.deduplicatedCount
+        diagnostics.rejected = snapshot.rejectedCount
+        diagnostics.sourceUpdatedAt = snapshot.osmBase
+        diagnostics.lastRequestAt = snapshot.fetchedAt
+        diagnostics.lastError = nil
+
+        let isFresh = now.timeIntervalSince(snapshot.osmBase) <= RadarRepository.sourceLifetime
+        if !isFresh {
+            state = .stale
+            diagnostics.phase = "stale"
+        } else if snapshot.markers.isEmpty {
+            state = .empty
+            diagnostics.phase = "empty"
+        } else if partial || snapshot.isPartialCoverage {
+            state = .partial
+            diagnostics.phase = "partial"
+        } else {
+            state = .available
+            diagnostics.phase = "available"
+        }
+        recomputeVisibleMarkers()
+    }
+
+    private func schedule(_ request: RadarRequest, partial: Bool) {
+        if request == pendingRequest && debounceTask != nil { return }
+        if request == lastRequest && requestTask != nil { return }
+
         debounceTask?.cancel()
         requestTask?.cancel()
+        cooldownRetryTask?.cancel()
         requestTask = nil
+        cooldownRetryTask = nil
         pendingRequest = request
         generation = UUID()
         let token = generation
+        let delayNs = debounceNanoseconds
         debounceTask = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+            if delayNs > 0 {
+                do { try await Task.sleep(nanoseconds: delayNs) } catch { return }
+            }
             guard let self, !Task.isCancelled, self.generation == token else { return }
             self.pendingRequest = nil
-            self.start(request, token: token)
+            self.start(request, partial: partial, token: token)
         }
     }
 
-    private func start(_ request: RadarRequest, token: UUID) {
+    private func start(_ request: RadarRequest, partial: Bool, token: UUID) {
+        guard options.radarMapEnabled, hasConsent else { return }
         lastRequest = request
-        lastResultAt = nil
         state = .loading
         diagnostics.phase = "loading"
         diagnostics.source = "OpenStreetMap Overpass"
         diagnostics.lastError = nil
-        diagnostics.lastRequestAt = Date()
+        diagnostics.lastRequestAt = clock()
         let provider = provider
+        let signpostID = NovaSignposts.radar.makeSignpostID()
+        let interval = NovaSignposts.radar.beginInterval("RadarLoad", id: signpostID)
         requestTask = Task { [weak self] in
+            defer { NovaSignposts.radar.endInterval("RadarLoad", interval) }
             do {
                 let result = try await provider.load(request)
                 try Task.checkCancellation()
-                guard let self, self.generation == token else { return }
-                self.accept(result, now: Date())
+                guard let self, self.generation == token, self.options.radarMapEnabled, self.hasConsent else { return }
+                self.accept(result, request: request, partial: partial, now: self.clock())
             } catch is CancellationError {
                 return
             } catch {
-                guard let self, self.generation == token else { return }
-                self.fail(error)
+                guard let self, self.generation == token, self.options.radarMapEnabled, self.hasConsent else { return }
+                await self.fail(error, request: request, partial: partial, token: token)
             }
         }
     }
 
-    private func accept(_ result: RadarFetchResult, now: Date) {
-        markers = result.markers
-        lastResultAt = now
-        diagnostics.source = result.source
-        diagnostics.receivedElements = result.receivedElements
-        diagnostics.parsedCandidates = result.parsedCandidates
-        diagnostics.deduplicated = result.deduplicatedCount
-        diagnostics.rejected = result.rejectedCount
-        diagnostics.sourceUpdatedAt = result.osmBase
-        diagnostics.lastRequestAt = result.fetchedAt
-        diagnostics.visibleMarkers = visibleMarkers.count
-        diagnostics.phase = result.markers.isEmpty ? "empty" : "available"
-        if now.timeIntervalSince(result.osmBase) > RadarRepository.sourceLifetime {
-            state = .stale
-        } else if result.markers.isEmpty {
-            state = .empty
-        } else {
-            state = .available
+    private func accept(_ result: RadarFetchResult, request: RadarRequest, partial: Bool, now: Date) {
+        // Border safety: exclude any marker whose own coordinate falls inside a restricted/unpermitted country.
+        let permittedMarkers = result.markers.filter { marker in
+            guard let markerCountry = regions.country(at: marker.point) else { return false }
+            return JurisdictionPolicy.permitsMappedEnforcement(in: markerCountry)
         }
+        let snapshot = RadarViewportSnapshot(
+            cacheKey: request.cacheKey,
+            bounds: request.bounds,
+            markers: permittedMarkers,
+            fetchedAt: result.fetchedAt,
+            osmBase: result.osmBase,
+            source: result.source,
+            isPartialCoverage: partial,
+            receivedElements: result.receivedElements,
+            parsedCandidates: result.parsedCandidates,
+            deduplicatedCount: result.deduplicatedCount,
+            rejectedCount: result.rejectedCount + (result.markers.count - permittedMarkers.count)
+        )
+        storeSnapshot(snapshot)
+        autoRetryScheduledForRequest = nil
         requestTask = nil
+        applySnapshot(snapshot, partial: partial, now: now)
     }
 
-    private func fail(_ error: Error) {
+    private func fail(_ error: Error, request: RadarRequest, partial: Bool, token: UUID) async {
         requestTask = nil
+        let now = clock()
+        let hasCoveringSnapshot = activeSnapshot.map { $0.bounds.covers(request.bounds) } ?? false
+
         guard let dataError = error as? RadarDataError else {
-            state = .unavailable
+            state = hasCoveringSnapshot ? .stale : .unavailable
             diagnostics.phase = "unavailable"
             diagnostics.lastError = diagnostics.phase
-            diagnostics.visibleMarkers = visibleMarkers.count
+            recomputeVisibleMarkers()
             return
         }
         switch dataError {
@@ -283,17 +401,76 @@ final class RadarLayerStore {
             state = .stale
             diagnostics.phase = "stale"
         case .busy, .deferred:
-            state = markers.isEmpty ? .unavailable : .available
+            // Never report .available unless we hold a genuinely fresh snapshot covering this viewport.
+            if let snapshot = activeSnapshot, hasCoveringSnapshot {
+                let fresh = now.timeIntervalSince(snapshot.osmBase) <= RadarRepository.sourceLifetime &&
+                    now.timeIntervalSince(snapshot.fetchedAt) < RadarRepository.memoryLifetime
+                state = fresh ? (snapshot.isPartialCoverage ? .partial : .available) : .stale
+            } else {
+                state = .unavailable
+            }
             diagnostics.phase = "deferred"
+            // Schedule a single bounded automatic retry when stationary so the user recovers once cooldown ends.
+            if autoRetryScheduledForRequest != request {
+                autoRetryScheduledForRequest = request
+                let nextAllowed = await provider.nextAllowedRequestDate()
+                let waitSeconds = nextAllowed.map { max(0.05, min(30.0, $0.timeIntervalSince(clock()))) } ?? 2.0
+                cooldownRetryTask?.cancel()
+                cooldownRetryTask = Task { [weak self] in
+                    let ns = UInt64(waitSeconds * 1_000_000_000)
+                    do { try await Task.sleep(nanoseconds: ns) } catch { return }
+                    guard let self, !Task.isCancelled, self.generation == token,
+                          self.options.radarMapEnabled, self.hasConsent else { return }
+                    self.start(request, partial: partial, token: token)
+                }
+            }
         case .http(let status):
-            state = .unavailable
+            state = hasCoveringSnapshot ? .stale : .unavailable
             diagnostics.phase = "http\(status)"
         case .invalidData, .oversized:
-            state = .unavailable
+            state = hasCoveringSnapshot ? .stale : .unavailable
             diagnostics.phase = "invalidData"
         }
         diagnostics.lastError = diagnostics.phase
-        diagnostics.visibleMarkers = visibleMarkers.count
+        recomputeVisibleMarkers()
+    }
+
+    private func storeSnapshot(_ snapshot: RadarViewportSnapshot) {
+        snapshots[snapshot.cacheKey] = snapshot
+        while snapshots.count > Self.maxSnapshots {
+            if let oldest = snapshots.min(by: { $0.value.fetchedAt < $1.value.fetchedAt })?.key {
+                snapshots.removeValue(forKey: oldest)
+            } else {
+                break
+            }
+        }
+    }
+
+    private func recomputeVisibleMarkers() {
+        guard isEnabled, hasConsent, state != .zoomIn, state != .regionRestricted, state != .regionUnknown else {
+            visibleMarkers = []
+            diagnostics.visibleMarkers = 0
+            return
+        }
+        if markers.count <= 160 {
+            visibleMarkers = markers
+            diagnostics.visibleMarkers = markers.count
+            return
+        }
+        let center = lastViewport?.center
+        var sorted = markers.sorted { lhs, rhs in
+            guard let center else { return lhs.id < rhs.id }
+            return lhs.point.distance(to: center) < rhs.point.distance(to: center)
+        }
+        var capped = Array(sorted.prefix(160))
+        if let selectedID = selectedMarkerID,
+           !capped.contains(where: { $0.id == selectedID }),
+           let selected = markers.first(where: { $0.id == selectedID }) {
+            capped.removeLast()
+            capped.append(selected)
+        }
+        visibleMarkers = capped
+        diagnostics.visibleMarkers = capped.count
     }
 
     private func cancel() {
@@ -302,6 +479,8 @@ final class RadarLayerStore {
         pendingRequest = nil
         requestTask?.cancel()
         requestTask = nil
+        cooldownRetryTask?.cancel()
+        cooldownRetryTask = nil
         generation = UUID()
     }
 }

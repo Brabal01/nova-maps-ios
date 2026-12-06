@@ -67,6 +67,8 @@ struct NavigationScreen: View {
     @State private var parkedCar = ParkedCarStore()
     @State private var tripHistory = TripHistoryStore()
     @State private var radarSelection: RadarEnforcementMarker?
+    @State private var lastRadarUpdatePoint: GeoPoint?
+    @State private var lastRadarOptions: NavigationSettings.RoadValues?
     #if DEBUG
     @State private var simulator = NavigationSimulation()
     #endif
@@ -84,10 +86,19 @@ struct NavigationScreen: View {
         return nil
     }
 
-    private func configureRadar() {
-        radar.configure(options: session.roadOptions, hasConsent: session.roadOptions.allowsRadarMapData)
-        guard let point = session.frame?.position,
-              let viewport = RadarViewport(center: point, radiusMeters: 1_800) else { return }
+    private func configureRadar(force: Bool = false) {
+        let currentOptions = session.roadOptions
+        let optionsChanged = force || lastRadarOptions != currentOptions
+        if optionsChanged {
+            lastRadarOptions = currentOptions
+            radar.configure(options: currentOptions, hasConsent: currentOptions.allowsRadarMapData)
+        }
+        guard let point = session.frame?.position else { return }
+        if !optionsChanged, let previous = lastRadarUpdatePoint, previous.distance(to: point) < 250 {
+            return
+        }
+        guard let viewport = RadarViewport(center: point, radiusMeters: 1_800) else { return }
+        lastRadarUpdatePoint = point
         radar.update(viewport)
     }
 
@@ -243,7 +254,10 @@ struct NavigationScreen: View {
         .onChange(of: session.geometryOffset) { redraw(force: false) }
         .onChange(of: session.offer?.route.id) { redraw(force: true) }
         .onChange(of: session.settings.value) { session.settingsChanged() }
-        .onChange(of: session.settings.road) { session.roadSettingsChanged() }
+        .onChange(of: session.settings.road) {
+            session.roadSettingsChanged()
+            configureRadar(force: true)
+        }
         .onChange(of: scenePhase, initial: true) { _, value in
             session.setForeground(value != .background)
             if value == .active {
@@ -312,10 +326,10 @@ struct NavigationScreen: View {
             .presentationBackground(NovaPalette.cardSolid)
         }
         .task {
-            configureRadar()
+            configureRadar(force: true)
         }
         .onChange(of: session.frame?.position) { _, _ in
-            configureRadar()
+            configureRadar(force: false)
         }
         #if DEBUG
         .task {
@@ -335,7 +349,7 @@ struct NavigationScreen: View {
                 ))
             }
         }
-        if radar.isEnabled {
+        if radar.isEnabled && radar.hasConsent {
             content = RadarMapComposer.appending(radar.visibleMarkers, to: content)
         }
         // V6.2 Milestone 10: Road objects (traffic signals, railway crossings, STOP signs) are shown

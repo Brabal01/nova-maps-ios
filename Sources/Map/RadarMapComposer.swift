@@ -6,12 +6,35 @@ enum RadarMapComposer {
     static func appending(_ markers: [RadarEnforcementMarker], to content: RouteMapContent) -> RouteMapContent {
         guard !markers.isEmpty else { return content }
         var result = content
-        let existing = Set(result.markers.compactMap { marker -> String? in
-            if case let .radar(radar) = marker.kind { return radar.id }
-            if case let .enforcement(id, _, _, _) = marker.kind { return id }
-            return nil
-        })
-        for marker in markers where !existing.contains(marker.id) {
+        var existingIDs = Set<String>()
+        var existingEnforcement: [(point: GeoPoint, kind: SpeedCameraEncounter.Kind, role: RadarEnforcementMarker.Role)] = []
+        for marker in result.markers {
+            switch marker.kind {
+            case let .radar(radar):
+                existingIDs.insert(radar.id)
+                existingEnforcement.append((radar.point, radar.kind, radar.role))
+            case let .enforcement(id, kind, role, _):
+                existingIDs.insert(id)
+                let mappedRole: RadarEnforcementMarker.Role = switch role {
+                case .sectionStart: .sectionStart
+                case .sectionEnd: .sectionEnd
+                case .device: .device
+                }
+                existingEnforcement.append((marker.point, kind, mappedRole))
+            default:
+                continue
+            }
+        }
+        for marker in markers {
+            guard !existingIDs.contains(marker.id) else { continue }
+            let isCoincidentSameKind = existingEnforcement.contains { existing in
+                existing.kind == marker.kind &&
+                    existing.role == marker.role &&
+                    existing.point.distance(to: marker.point) <= 15
+            }
+            guard !isCoincidentSameKind else { continue }
+            existingIDs.insert(marker.id)
+            existingEnforcement.append((marker.point, marker.kind, marker.role))
             result.markers.append(.init(point: marker.point, title: marker.title, kind: .radar(marker)))
         }
         return result
