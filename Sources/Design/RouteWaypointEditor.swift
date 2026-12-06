@@ -63,11 +63,13 @@ struct RouteWaypointEditor: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(NovaPalette.accent)
                         .accessibilityHidden(true)
-                    TextField("Search places or coordinates", text: $search.query)
+                    TextField("Search places or coordinates", text: Binding(
+                        get: { search.query },
+                        set: { search.userEditedQuery($0, region: map.region) }
+                    ))
                         .font(.body.weight(.medium))
                         .focused($focused)
                         .submitLabel(.search)
-                        .onChange(of: flow.search.query) { flow.search.queryChanged(region: map.region) }
                         .onSubmit(submit)
                         .accessibilityIdentifier("routeWaypointSearch")
                     if !search.query.isEmpty {
@@ -195,7 +197,12 @@ struct RouteWaypointEditor: View {
                     ForEach(flow.search.suggestions) { suggestion in
                         Button {
                             focused = false
-                            flow.search.run(.suggestion(suggestion), region: map.region)
+                            if case let .photon(record) = suggestion.token {
+                                let place = PhotonPlaceSearchProvider.makePlaceResult(from: record)
+                                flow.choose(RouteWaypoint(place: place))
+                            } else {
+                                flow.search.run(.suggestion(suggestion), region: map.region)
+                            }
                         } label: {
                             resultLabel(suggestion.title, detail: suggestion.subtitle, icon: "magnifyingglass", tint: .secondary)
                         }
@@ -217,7 +224,7 @@ struct RouteWaypointEditor: View {
         case .loading:
             HStack(spacing: 10) {
                 ProgressView()
-                Text("Searching Apple Maps").font(.subheadline).foregroundStyle(.secondary)
+                Text("Searching for places…").font(.subheadline).foregroundStyle(.secondary)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)

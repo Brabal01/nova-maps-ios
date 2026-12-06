@@ -146,7 +146,7 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Sendable {
 }
 
 struct PlaceSuggestion: Identifiable {
-    let id = UUID()
+    let id: UUID
     let title: String
     let subtitle: String
     let provider: PlaceProviderKind
@@ -157,18 +157,63 @@ struct PlaceSuggestion: Identifiable {
         return nil
     }
 
-    init(title: String, subtitle: String, completion: MKLocalSearchCompletion) {
+    init(title: String, subtitle: String, completion: MKLocalSearchCompletion, disambiguator: Int = 0) {
         self.title = title
         self.subtitle = subtitle
         self.provider = .appleMaps
         self.token = .apple(completion)
+        self.id = Self.deterministicID(
+            provider: .appleMaps,
+            title: title,
+            subtitle: subtitle,
+            token: .apple(completion),
+            disambiguator: disambiguator
+        )
     }
 
-    init(title: String, subtitle: String, provider: PlaceProviderKind, token: PlaceSuggestionToken) {
+    init(title: String, subtitle: String, provider: PlaceProviderKind, token: PlaceSuggestionToken, disambiguator: Int = 0) {
         self.title = title
         self.subtitle = subtitle
         self.provider = provider
         self.token = token
+        self.id = Self.deterministicID(
+            provider: provider,
+            title: title,
+            subtitle: subtitle,
+            token: token,
+            disambiguator: disambiguator
+        )
+    }
+
+    /// Generates a refresh-stable UUID so autocomplete rows retain SwiftUI & VoiceOver identity
+    /// across SDK refreshes while keeping distinct branches or providers separate.
+    static func deterministicID(
+        provider: PlaceProviderKind,
+        title: String,
+        subtitle: String,
+        token: PlaceSuggestionToken,
+        disambiguator: Int = 0
+    ) -> UUID {
+        let normTitle = SearchIntentParser.normalize(title)
+        let normSub = SearchIntentParser.normalize(subtitle)
+        let tokenSeed: String
+        switch token {
+        case .apple:
+            tokenSeed = "apple"
+        case let .photon(record):
+            if let osmID = record.osmIdentifier {
+                tokenSeed = "photon:\(osmID)"
+            } else {
+                let latQ = Int((record.point.latitude * 10_000).rounded())
+                let lonQ = Int((record.point.longitude * 10_000).rounded())
+                tokenSeed = "photon:\(latQ):\(lonQ)"
+            }
+        case let .google(record):
+            tokenSeed = "google:\(record.placeID ?? record.featureID ?? record.name)"
+        }
+        let base = "sug:\(provider.rawValue):\(tokenSeed):\(normTitle)|\(normSub)"
+        let seed = disambiguator == 0 ? base : "\(base)#\(disambiguator)"
+        return PlaceResult.stableUUID(from: seed)
     }
 }
 
@@ -239,7 +284,7 @@ struct PlaceResult: Identifiable {
         return stableUUID(from: salted)
     }
 
-    private static func stableUUID(from string: String) -> UUID {
+    static func stableUUID(from string: String) -> UUID {
         var h1: UInt64 = 0xcbf29ce484222325
         var h2: UInt64 = 0x84222325cbf29ce4
         let prime: UInt64 = 0x100000001b3
@@ -405,13 +450,27 @@ struct PlaceResult: Identifiable {
         parsedQuery: ParsedSearchQuery?,
         contextCenter: GeoPoint
     ) -> [PlaceResult] {
+        guard places.count > 1 else { return places }
         let normalizedQuery = parsedQuery?.normalizedQuery ?? ""
-        return places.sorted { lhs, rhs in
-            let lScore = relevanceScore(lhs, query: normalizedQuery, parsedQuery: parsedQuery, center: contextCenter)
-            let rScore = relevanceScore(rhs, query: normalizedQuery, parsedQuery: parsedQuery, center: contextCenter)
-            if abs(lScore - rScore) > 0.01 { return lScore > rScore }
-            return lhs.point.distance(to: contextCenter) < rhs.point.distance(to: contextCenter)
+        struct ScoredPlace {
+            let place: PlaceResult
+            let score: Double
+            let distance: Double
+            let tieBreak: String
         }
+        let scored: [ScoredPlace] = places.map { place in
+            ScoredPlace(
+                place: place,
+                score: relevanceScore(place, query: normalizedQuery, parsedQuery: parsedQuery, center: contextCenter),
+                distance: place.point.distance(to: contextCenter),
+                tieBreak: place.id.uuidString
+            )
+        }
+        return scored.sorted { lhs, rhs in
+            if abs(lhs.score - rhs.score) > 0.01 { return lhs.score > rhs.score }
+            if abs(lhs.distance - rhs.distance) > 0.5 { return lhs.distance < rhs.distance }
+            return lhs.tieBreak < rhs.tieBreak
+        }.map(\.place)
     }
 
     static func relevanceScore(
@@ -578,13 +637,39 @@ enum SearchQuery {
     case suggestion(PlaceSuggestion)
 }
 
+struct SearchExecutionOutcome {
+    let places: [PlaceResult]
+    let fallbackUsed: String?
+    let partialFailure: Bool
+    let providerCalls: Int
+
+    init(places: [PlaceResult], fallbackUsed: String? = nil, partialFailure: Bool = false, providerCalls: Int = 1) {
+        self.places = places
+        self.fallbackUsed = fallbackUsed
+        self.partialFailure = partialFailure
+        self.providerCalls = providerCalls
+    }
+}
+
 @MainActor
 protocol PlaceSearchProvider: AnyObject {
+    var providerConfigurationSignature: String { get }
+    var isCategorySearchDisabled: Bool { get }
     func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
                  onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void)
     func cancelSuggestions()
     func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult]
+    func execute(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> SearchExecutionOutcome
     func cancelSearch()
+}
+
+extension PlaceSearchProvider {
+    var providerConfigurationSignature: String { "default|\(Locale.current.identifier)" }
+    var isCategorySearchDisabled: Bool { false }
+    func execute(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> SearchExecutionOutcome {
+        let places = try await results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+        return SearchExecutionOutcome(places: places)
+    }
 }
 
 @MainActor
@@ -604,9 +689,14 @@ final class ApplePlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchProv
                     onUpdate([])
                     return
                 }
-                onUpdate(active.completer.results.prefix(8).map {
-                    PlaceSuggestion(title: $0.title, subtitle: $0.subtitle, completion: $0)
-                })
+                var seenCounts: [String: Int] = [:]
+                let mapped: [PlaceSuggestion] = active.completer.results.prefix(8).map { completion in
+                    let key = "\(SearchIntentParser.normalize(completion.title))|\(SearchIntentParser.normalize(completion.subtitle))"
+                    let count = seenCounts[key, default: 0]
+                    seenCounts[key] = count + 1
+                    return PlaceSuggestion(title: completion.title, subtitle: completion.subtitle, completion: completion, disambiguator: count)
+                }
+                onUpdate(mapped)
             }
         }
         let completer = MKLocalSearchCompleter()

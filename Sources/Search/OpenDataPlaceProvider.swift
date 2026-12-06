@@ -460,6 +460,14 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     private var suggestionGeneration = UUID()
     private(set) var lastFallbackUsed: String?
 
+    var providerConfigurationSignature: String {
+        "\(settings.searchProvider.rawValue)|\(settings.poiProvider.rawValue)|\(settings.lowDataMode)|\(Locale.current.identifier)"
+    }
+
+    var isCategorySearchDisabled: Bool {
+        settings.poiProvider == .off
+    }
+
     init(
         settings: MapSettings,
         apple: (any PlaceSearchProvider & NearbyRouteSearchProvider)? = nil,
@@ -484,6 +492,8 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             apple.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] appleSuggestions in
                 guard let self, self.suggestionGeneration == token else { return }
                 if appleSuggestions.count >= 3 || query.count < 3 || self.settings.lowDataMode {
+                    // Cancel any in-flight Photon augmentation spawned by an earlier sparse Apple callback.
+                    self.photon.cancelSuggestions()
                     onUpdate(appleSuggestions)
                     return
                 }
@@ -527,85 +537,137 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
     }
 
     func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
-        lastFallbackUsed = nil
+        try await execute(for: query, region: region, inVisibleRegion: inVisibleRegion).places
+    }
+
+    func execute(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> SearchExecutionOutcome {
+        try Task.checkCancellation()
+        let searchMode = settings.searchProvider
+        let poiMode = settings.poiProvider
+        let lowData = settings.lowDataMode
         let center = GeoPoint(coordinate: region.center)
         let parsed = SearchIntentParser.parse(query, inVisibleRegion: inVisibleRegion)
 
         if case .category = query {
-            switch settings.poiProvider {
+            switch poiMode {
             case .off:
-                return []
+                lastFallbackUsed = nil
+                return SearchExecutionOutcome(places: [], fallbackUsed: nil, partialFailure: false, providerCalls: 0)
             case .appleOnly:
-                return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+                let items = try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+                try Task.checkCancellation()
+                lastFallbackUsed = nil
+                return SearchExecutionOutcome(places: items, fallbackUsed: nil, partialFailure: false, providerCalls: 1)
             case .openDataOnly:
-                do {
-                    let results = try await photon.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
-                    if !results.isEmpty { return results }
-                } catch {}
-                lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
-                return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+                // Strict OpenStreetMap / Photon-only policy: never silently fall back to Apple Maps.
+                let items = try await photon.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+                try Task.checkCancellation()
+                lastFallbackUsed = nil
+                return SearchExecutionOutcome(places: items, fallbackUsed: nil, partialFailure: false, providerCalls: 1)
             case .automaticHybrid:
                 return try await runHybridQuery(query, parsed: parsed, region: region,
-                                                inVisibleRegion: inVisibleRegion, center: center)
+                                                inVisibleRegion: inVisibleRegion, center: center,
+                                                lowDataMode: lowData)
             }
         }
 
-        switch settings.searchProvider {
+        switch searchMode {
         case .appleMaps:
-            return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+            let items = try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+            try Task.checkCancellation()
+            lastFallbackUsed = nil
+            return SearchExecutionOutcome(places: items, fallbackUsed: nil, partialFailure: false, providerCalls: 1)
         case .photonOSM:
+            var photonFailed = false
             do {
                 let results = try await photon.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
-                if !results.isEmpty { return results }
+                try Task.checkCancellation()
+                if !results.isEmpty {
+                    lastFallbackUsed = nil
+                    return SearchExecutionOutcome(places: results, fallbackUsed: nil, partialFailure: false, providerCalls: 1)
+                }
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
+                try Task.checkCancellation()
+                photonFailed = true
                 Diagnostics.search.debug("Photon search failed, falling back to Apple Maps.")
             }
-            lastFallbackUsed = PlaceProviderKind.appleMaps.displayName
-            return try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+            let fallbackName = PlaceProviderKind.appleMaps.displayName
+            let appleResults = try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+            try Task.checkCancellation()
+            lastFallbackUsed = fallbackName
+            return SearchExecutionOutcome(
+                places: appleResults,
+                fallbackUsed: fallbackName,
+                partialFailure: photonFailed,
+                providerCalls: 2
+            )
         case .automaticHybrid:
             return try await runHybridQuery(query, parsed: parsed, region: region,
-                                            inVisibleRegion: inVisibleRegion, center: center)
+                                            inVisibleRegion: inVisibleRegion, center: center,
+                                            lowDataMode: lowData)
         }
     }
 
     /// True Hybrid Search 3.0 (fixes audit F-006 + prevents distant secondary flood):
     /// evaluates Apple result quality and augments sparse or geographically irrelevant results with Photon/OSM,
-    /// then deduplicates safely (F-024) and ranks with intent awareness.
+    /// returning deduplicated candidates so SearchEngine performs a single refine + rank pass.
     private func runHybridQuery(
         _ query: SearchQuery,
         parsed: ParsedSearchQuery,
         region: MKCoordinateRegion,
         inVisibleRegion: Bool,
-        center: GeoPoint?
-    ) async throws -> [PlaceResult] {
+        center: GeoPoint?,
+        lowDataMode: Bool
+    ) async throws -> SearchExecutionOutcome {
+        try Task.checkCancellation()
         var appleResults: [PlaceResult] = []
         var appleError: Error?
+        var calls = 1
         do {
             appleResults = try await apple.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
+            try Task.checkCancellation()
             appleError = error
             Diagnostics.search.debug("Apple search failed in hybrid mode, trying Photon/OSM.")
         }
+        try Task.checkCancellation()
 
         let needsPhoton = HybridSearchQualityEvaluator.shouldAugmentWithSecondary(
             primaryResults: appleResults,
             query: query,
             parsed: parsed,
             center: center,
-            lowDataMode: settings.lowDataMode
+            lowDataMode: lowDataMode
         )
         guard needsPhoton else {
-            return center.map { PlaceResult.ranked(PlaceResult.unique(appleResults), parsedQuery: parsed, contextCenter: $0) }
-                ?? PlaceResult.unique(appleResults)
+            lastFallbackUsed = nil
+            return SearchExecutionOutcome(
+                places: PlaceResult.unique(appleResults),
+                fallbackUsed: nil,
+                partialFailure: false,
+                providerCalls: calls
+            )
         }
 
+        calls += 1
         var photonResults: [PlaceResult] = []
+        var fallbackName: String?
+        var partialFailure = appleError != nil
         do {
             photonResults = try await photon.results(for: query, region: region, inVisibleRegion: inVisibleRegion)
+            try Task.checkCancellation()
             if appleResults.isEmpty && !photonResults.isEmpty {
-                lastFallbackUsed = PlaceProviderKind.photonOSM.displayName
+                fallbackName = PlaceProviderKind.photonOSM.displayName
             }
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
+            try Task.checkCancellation()
+            partialFailure = true
             if appleResults.isEmpty, let appleError {
                 throw appleError
             }
@@ -625,22 +687,22 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
         }
 
         let combined = PlaceResult.unique(appleResults + filteredSecondary)
-        if let center {
-            return PlaceResult.ranked(combined, parsedQuery: parsed, contextCenter: center)
-        }
-        return combined
+        lastFallbackUsed = fallbackName
+        return SearchExecutionOutcome(
+            places: combined,
+            fallbackUsed: fallbackName,
+            partialFailure: partialFailure,
+            providerCalls: calls
+        )
     }
 
     func nearby(_ category: PlaceCategory, center: GeoPoint, radius: Double) async throws -> [PlaceResult] {
+        try Task.checkCancellation()
         switch settings.poiProvider {
         case .off:
             return []
         case .openDataOnly:
-            do {
-                let results = try await photon.nearby(category, center: center, radius: radius)
-                if !results.isEmpty { return results }
-            } catch {}
-            return try await apple.nearby(category, center: center, radius: radius)
+            return try await photon.nearby(category, center: center, radius: radius)
         case .appleOnly, .automaticHybrid:
             return try await apple.nearby(category, center: center, radius: radius)
         }

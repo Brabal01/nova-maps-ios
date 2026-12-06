@@ -35,6 +35,8 @@ struct ExplorerView: View {
     @State private var pendingRoadStart: RoadStart?
     @State private var showLayersOverlay = false
     @State private var bottomPanelHeight: CGFloat = 152
+    /// Monotonic owner for all Explorer search/selection actions so late async callbacks never overwrite a newer action.
+    @State private var searchActionGeneration = 0
     /// Guards against a second "Directions" tap restarting the planner while the first is loading.
     @State private var routePlannerOpenedAt = Date.distantPast
     #if DEBUG
@@ -146,7 +148,9 @@ struct ExplorerView: View {
             }
             await radar.loadCacheBytes()
         }
-        .onChange(of: settings.searchProvider) { _, _ in search.providerPreferenceChanged() }
+        .onChange(of: settings.searchProvider) { _, _ in handleSearchProviderChange() }
+        .onChange(of: settings.poiProvider) { _, _ in handleSearchProviderChange() }
+        .onChange(of: settings.lowDataMode) { _, _ in handleSearchProviderChange() }
         .onChange(of: routes.session.alternatives.map(\.id)) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
         .onChange(of: settings.integrateTrafficIntoRoute) { if !navigation.visible { routes.refreshTraffic(settings: settings) } }
         .onChange(of: routes.selectedTrafficSnapshot) { recordPlannerTraffic() }
@@ -179,6 +183,18 @@ struct ExplorerView: View {
                 routes.refreshTraffic(settings: settings)
             }
         }
+        .onDisappear {
+            detail.cancel()
+            selectionCoordinator.cancel()
+            search.cancelActiveWork()
+        }
+    }
+
+    private func handleSearchProviderChange() {
+        searchActionGeneration += 1
+        selectionCoordinator.cancel()
+        search.providerPreferenceChanged()
+        routes.search.providerPreferenceChanged()
     }
 
     private func recordPlannerTraffic() {
@@ -709,6 +725,8 @@ struct ExplorerView: View {
                     .accessibilityIdentifier("placeSearch")
                 if !search.query.isEmpty {
                     NovaIconButton(title: "Clear search", icon: "xmark.circle.fill", tint: .secondary) {
+                        searchActionGeneration += 1
+                        selectionCoordinator.cancel()
                         search.clear()
                         searchFocused = true
                     }
@@ -1201,9 +1219,11 @@ struct ExplorerView: View {
     }
 
     private func cancelSearch() {
+        searchActionGeneration += 1
         searchFocused = false
         selectionCoordinator.cancel()
         selectionCoordinator.clearBatch()
+        detail.cancel()
         search.clear()
         searchCameraDecision = nil
         clusterPlaces = nil
@@ -1309,7 +1329,11 @@ struct ExplorerView: View {
     }
 
     private func searchSuggestion(_ suggestion: PlaceSuggestion) {
+        searchActionGeneration += 1
+        let actionGen = searchActionGeneration
         searchFocused = false
+        detail.cancel()
+        search.cancelActiveWork()
         map.clearSelection()
         search.query = suggestion.title
         library.record(suggestion.title)
@@ -1326,16 +1350,20 @@ struct ExplorerView: View {
             provider: search.provider,
             region: map.region,
             inVisibleRegion: search.inVisibleRegion,
+            isCurrent: { searchActionGeneration == actionGen && !routes.isOpen },
             onCategory: { category in
+                guard searchActionGeneration == actionGen else { return }
                 prepareSubmittedSearch()
                 runCategory(category, entryPoint: .categorySuggestion)
             },
             onResolved: { place in
+                guard searchActionGeneration == actionGen else { return }
                 search.installResolvedBatch([place], queryText: suggestion.title,
                                             region: map.region, userLocation: map.routingLocation())
                 selectSearchPlace(place)
             },
             onMultiple: { places in
+                guard searchActionGeneration == actionGen else { return }
                 prepareSubmittedSearch()
                 search.installResolvedBatch(places, queryText: suggestion.title,
                                             region: map.region, userLocation: map.routingLocation())
@@ -1369,6 +1397,9 @@ struct ExplorerView: View {
     }
 
     private func prepareSubmittedSearch() {
+        searchActionGeneration += 1
+        selectionCoordinator.cancel()
+        detail.cancel()
         requestedTracking = nil
         map.tracking = .off
         searchCameraDecision = nil
@@ -1454,7 +1485,9 @@ struct ExplorerView: View {
     }
 
     private func pick(_ place: MapSelection, focus: Bool = true) {
+        searchActionGeneration += 1
         detail.cancel()
+        selectionCoordinator.cancel()
         searchFocused = false
         showLayersOverlay = false
         if presentation.context == .search { returnSearchViewport = map.region }

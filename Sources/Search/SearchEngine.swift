@@ -25,6 +25,7 @@ struct SearchDiagnosticsSnapshot: Equatable, Encodable, Sendable {
     var requestState: String = "idle"
     var activeFallback: String? = nil
     var processingDurationMs: Int? = nil
+    var providerCallCount: Int = 0
     var cacheHit: Bool = false
     var cacheEntryCount: Int = 0
 }
@@ -33,6 +34,7 @@ enum SearchFailureReason: Equatable, Sendable {
     case unavailable
     case throttled
     case offline
+    case categoriesDisabled
 }
 
 @MainActor @Observable
@@ -64,10 +66,11 @@ final class SearchEngine {
     @ObservationIgnored private var requestID = UUID()
     @ObservationIgnored private var lastQuery: SearchQuery?
     @ObservationIgnored private var lastScope = false
-    @ObservationIgnored private var lastTextSignature: (text: String, lat: Double, lon: Double, scoped: Bool)?
+    @ObservationIgnored private var lastTextSignature: (text: String, lat: Double, lon: Double, latSpan: Double, lonSpan: Double, scoped: Bool, config: String)?
     @ObservationIgnored private var queryCache: [String: CacheEntry] = [:]
     @ObservationIgnored private static let cacheTTL: TimeInterval = 180
     @ObservationIgnored private static let maxCacheEntries = 40
+    @ObservationIgnored private static let maxCachedPlacesPerEntry = 60
 
     /// Monotonic request generation. Every reset creates a new generation; late callbacks from an
     /// older generation are ignored. This is the single authority for stale-work rejection.
@@ -108,8 +111,15 @@ final class SearchEngine {
         }
     }
 
+    var currentGeneration: Int { generation }
+
+    func cancelActiveWork() {
+        resetWork()
+    }
+
     func providerPreferenceChanged() {
         queryCache.removeAll()
+        lastTextSignature = nil
         pendingEntryPoint = .providerChange
         pendingAction = .providerChange
         if case .loading = state {
@@ -200,17 +210,47 @@ final class SearchEngine {
         bypassLocalFilter: Bool = false
     ) {
         let restrictToRegion = inArea || inVisibleRegion
+        let providerSignature = provider.providerConfigurationSignature
+        if case .category = query, provider.isCategorySearchDisabled {
+            resetWork()
+            pendingEntryPoint = entryPoint
+            pendingAction = action ?? .category
+            batch = nil
+            lastQuery = query
+            lastScope = restrictToRegion
+            lastTextSignature = nil
+            failureReason = .categoriesDisabled
+            state = .failed
+            diagnostics = SearchDiagnosticsSnapshot(
+                entryPoint: entryPoint,
+                action: pendingAction,
+                committedCategory: Self.category(of: query),
+                generation: generation,
+                autocompleteCancelled: autocompleteCancelledCount,
+                intent: .category,
+                requestState: "categoriesDisabled",
+                providerCallCount: 0,
+                cacheHit: false,
+                cacheEntryCount: queryCache.count
+            )
+            return
+        }
         if case let .text(rawText) = query {
             let normalized = rawText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if let prev = lastTextSignature,
                prev.text == normalized,
                prev.scoped == restrictToRegion,
+               prev.config == providerSignature,
                abs(prev.lat - region.center.latitude) < 0.0005,
                abs(prev.lon - region.center.longitude) < 0.0005,
+               abs(prev.latSpan - region.span.latitudeDelta) < 0.005,
+               abs(prev.lonSpan - region.span.longitudeDelta) < 0.005,
                case .loading = state {
                 return
             }
-            lastTextSignature = (normalized, region.center.latitude, region.center.longitude, restrictToRegion)
+            lastTextSignature = (normalized, region.center.latitude, region.center.longitude,
+                                 region.span.latitudeDelta, region.span.longitudeDelta,
+                                 restrictToRegion, providerSignature)
         } else {
             lastTextSignature = nil
         }
@@ -234,7 +274,12 @@ final class SearchEngine {
 
         let initialParsed = SearchIntentParser.parse(query, inVisibleRegion: restrictToRegion)
         let anchorLocation = Self.anchorLocation(for: query, userLocation: userLocation)
-        let cacheKey = Self.makeCacheKey(query: query, region: region, inVisibleRegion: restrictToRegion)
+        let cacheKey = Self.makeCacheKey(
+            query: query,
+            region: region,
+            inVisibleRegion: restrictToRegion,
+            providerSignature: providerSignature
+        )
         let now = Date()
         if !bypassCache, var cached = queryCache[cacheKey], now.timeIntervalSince(cached.storedAt) < Self.cacheTTL {
             cached.lastAccessed = now
@@ -248,6 +293,7 @@ final class SearchEngine {
                 inArea: restrictToRegion,
                 fallback: cached.fallback,
                 durationMs: 0,
+                providerCallCount: 0,
                 cacheHit: true,
                 bypassLocalFilter: bypassLocalFilter
             )
@@ -257,37 +303,38 @@ final class SearchEngine {
         let id = requestID
         let clock = ContinuousClock()
         let start = clock.now
+        let signpostID = NovaSignposts.search.makeSignpostID()
+        let interval = NovaSignposts.search.beginInterval("SearchRun", id: signpostID)
         searchTask = Task { [weak self] in
+            defer { NovaSignposts.search.endInterval("SearchRun", interval) }
             guard let self, !Task.isCancelled else { return }
             do {
-                let rawPlaces = try await self.provider.results(for: query, region: region, inVisibleRegion: restrictToRegion)
+                let outcome = try await self.provider.execute(for: query, region: region, inVisibleRegion: restrictToRegion)
                 guard !Task.isCancelled, self.requestID == id else { return }
-                let unique = PlaceResult.unique(rawPlaces)
-                let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: anchorLocation)
-                    ?? GeoPoint(coordinate: region.center)
-                let refined = SearchIntentParser.refine(initialParsed, with: unique, contextCenter: contextCenter)
-                let ranked: [PlaceResult]
-                if let contextCenter {
-                    ranked = PlaceResult.ranked(unique, parsedQuery: refined, contextCenter: contextCenter)
-                } else {
-                    ranked = unique
-                }
+                let unique = PlaceResult.unique(outcome.places)
                 let elapsed = start.duration(to: clock.now)
                 let durationMs = max(0, Int(elapsed.components.seconds * 1_000 + elapsed.components.attoseconds / 1_000_000_000_000_000))
-                let fallback = (self.provider as? HybridPlaceSearchProvider)?.lastFallbackUsed
-                self.storeInCache(key: cacheKey, rawCount: rawPlaces.count, places: ranked, fallback: fallback)
+                self.storeInCache(
+                    key: cacheKey,
+                    rawCount: outcome.places.count,
+                    places: Array(unique.prefix(Self.maxCachedPlacesPerEntry)),
+                    fallback: outcome.fallbackUsed
+                )
                 self.finalizeBatch(
-                    rawCount: rawPlaces.count,
-                    uniquePlaces: ranked,
-                    initialParsed: refined,
+                    rawCount: outcome.places.count,
+                    uniquePlaces: unique,
+                    initialParsed: initialParsed,
                     region: region,
                     userLocation: anchorLocation,
                     inArea: restrictToRegion,
-                    fallback: fallback,
+                    fallback: outcome.fallbackUsed,
                     durationMs: durationMs,
+                    providerCallCount: outcome.providerCalls,
                     cacheHit: false,
                     bypassLocalFilter: bypassLocalFilter
                 )
+            } catch is CancellationError {
+                return
             } catch {
                 guard !Task.isCancelled, self.requestID == id else { return }
                 let failure = error as NSError
@@ -301,6 +348,7 @@ final class SearchEngine {
                         inArea: restrictToRegion,
                         fallback: nil,
                         durationMs: nil,
+                        providerCallCount: 1,
                         cacheHit: false,
                         bypassLocalFilter: bypassLocalFilter
                     )
@@ -445,15 +493,23 @@ final class SearchEngine {
         inArea: Bool,
         fallback: String?,
         durationMs: Int?,
+        providerCallCount: Int,
         cacheHit: Bool,
         bypassLocalFilter: Bool
     ) {
         let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: userLocation)
+            ?? GeoPoint(coordinate: region.center)
         let refined = SearchIntentParser.refine(initialParsed, with: uniquePlaces, contextCenter: contextCenter)
+        let ranked: [PlaceResult]
+        if let contextCenter {
+            ranked = PlaceResult.ranked(uniquePlaces, parsedQuery: refined, contextCenter: contextCenter)
+        } else {
+            ranked = uniquePlaces
+        }
         let eligibility = bypassLocalFilter
-            ? SearchLocalRelevancePolicy.Result(places: uniquePlaces, rejectedCount: 0)
+            ? SearchLocalRelevancePolicy.Result(places: ranked, rejectedCount: 0)
             : SearchLocalRelevancePolicy.filter(
-                uniquePlaces, parsed: refined, region: region,
+                ranked, parsed: refined, region: region,
                 userLocation: userLocation, inArea: inArea
             )
         let eligible = eligibility.places
@@ -499,6 +555,7 @@ final class SearchEngine {
             requestState: eligible.isEmpty ? "empty" : "results",
             activeFallback: fallback,
             processingDurationMs: durationMs,
+            providerCallCount: providerCallCount,
             cacheHit: cacheHit,
             cacheEntryCount: queryCache.count
         )
@@ -514,17 +571,23 @@ final class SearchEngine {
         queryCache[key] = CacheEntry(rawCount: rawCount, places: places, fallback: fallback, storedAt: now, lastAccessed: now)
     }
 
-    private static func makeCacheKey(query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) -> String {
+    private static func makeCacheKey(
+        query: SearchQuery,
+        region: MKCoordinateRegion,
+        inVisibleRegion: Bool,
+        providerSignature: String
+    ) -> String {
         let latB = (region.center.latitude * 100).rounded() / 100
         let lonB = (region.center.longitude * 100).rounded() / 100
-        let spanB = (region.span.latitudeDelta * 50).rounded() / 50
+        let latSpanB = (region.span.latitudeDelta * 50).rounded() / 50
+        let lonSpanB = (region.span.longitudeDelta * 50).rounded() / 50
         let queryKey: String
         switch query {
         case let .text(text): queryKey = "t:\(SearchIntentParser.normalize(text))"
         case let .category(cat): queryKey = "c:\(cat.rawValue)"
         case let .suggestion(sug): queryKey = "s:\(SearchIntentParser.normalize(sug.title))|\(SearchIntentParser.normalize(sug.subtitle))"
         }
-        return "\(queryKey)|\(latB)|\(lonB)|\(spanB)|\(inVisibleRegion)"
+        return "\(providerSignature)|\(queryKey)|\(latB)|\(lonB)|\(latSpanB)|\(lonSpanB)|\(inVisibleRegion)"
     }
 
     private static func defaultAction(for query: SearchQuery, inArea: Bool) -> SearchActionKind {
