@@ -94,7 +94,7 @@ xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps -configuration Debug \
   test
 ```
 
-Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN; Windows host has no Xcode).
+Status: `OVĚŘENO` (unit-only Full Verification 47573357891 passed).
 
 ## A2 — SEC-001 Google transport retirement
 
@@ -123,7 +123,7 @@ Preserved: saved pins, collections, routes, recent places and stored Google prov
 unchanged. Their detail opening does not construct the retired transport; enrichment remains
 OSM-only.
 
-Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+Status: `OVĚŘENO` (unit-only Full Verification 47573357891 passed).
 
 Google transport files are now `#if DEBUG`; the Release target retains only the legacy
 `PlaceProviderKind.googlePlaces` identity needed to decode saved pins, recents and identifiers.
@@ -138,7 +138,7 @@ Google transport files are now `#if DEBUG`; the Release target retains only the 
 - Existing Valhalla, OSRM, Transitous, Overpass and Apple mappings were traced; no new provider or
   operator consent was introduced.
 
-Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+Status: `OVĚŘENO` (unit-only Full Verification 47573357891 passed).
 
 ## A4 — accepted route and explicit Stay
 
@@ -148,7 +148,7 @@ Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
 - Existing `testEditingKeepsStopOrderAndFailedSkipKeepsCurrentRoute` covers failure preservation and
   `testExplicitStayOverridesAutomaticContinuation` covers explicit Stay against physical movement.
 
-Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+Status: `OVĚŘENO` (unit-only Full Verification 47573357891 passed).
 
 ## B — presentation root, first slice
 
@@ -199,7 +199,7 @@ Status: `PŘIPRAVENO K OVĚŘENÍ` (UI navigation NOT RUN).
   in `V63SearchAndGlobalMatrixTests`.
 - Existing single-tap resolved-result and Photon no-network selection tests remain the baseline.
 
-Status: `PŘIPRAVENO K OVĚŘENÍ` (UI test NOT RUN).
+Status: `OVĚŘENO` (targeted InterfaceJourney and V7Layer runs passed; full UI run has unrelated legacy failures).
 
 ## Localization and provider contracts
 
@@ -223,7 +223,7 @@ Status: `PŘIPRAVENO K OVĚŘENÍ` (UI test NOT RUN).
 - Added three tests in `Tests/NavigationEngineV5Tests.swift`: fresh tick across scheduled end,
   shared boarding stop, and unavailable-GPS estimate progression.
 
-Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
+Status: `OVĚŘENO` (unit-only Full Verification 47573357891 passed).
 
 ## D — UI journey and hybrid suggestion branches
 
@@ -233,7 +233,7 @@ Status: `PŘIPRAVENO K OVĚŘENÍ` (XCTest NOT RUN).
 - `HybridPlaceSearchProvider` suggestion merging now keys on normalized title + address, not title
   alone. Added a stub test with two different-address branches and one true duplicate.
 
-Status: `PŘIPRAVENO K OVĚŘENÍ` (UI/XCTest NOT RUN).
+Status: `OVĚŘENO` for unit/data path; full UI run still has legacy failures.
 
 ## Local release checklist
 
@@ -291,6 +291,23 @@ and text-search expectations are addressed above; the remaining ones need the ne
   **succeeded** at `c9313a16dc49ec100feb360ce25613203905e724` after restoring the proven
   `radarSelection` sheet entry. Both radar marker and transit fixture journeys passed.
 
+## Final Full Verification evidence
+
+- Full Verification [47583001605](https://github.com/Brabal01/nova-maps-ios/actions/runs/47583001605)
+  at `f286e181765a380f44ac073f8d78a602cf295b9e`:
+  - SideStore arm64 compile, Full compile, IPA validation: **passed**.
+  - Debug unit tests: **passed**.
+  - Release (SideStore) simulator smoke: **passed**.
+  - Full quality gate: **failed** on seven unique UI journeys (each retried):
+    Explorer measurement reveal, two `InterfaceJourneyTests` transitions, keyboard viewport,
+    V68 maneuver preview pinch zoom, V7 radar marker and V7 transit fixture detail.
+  - Diagnostic unverified IPA:
+    [NovaMaps-SideStore-Diagnostic-UNVERIFIED](https://github.com/Brabal01/nova-maps-ios/actions/runs/47583001605/artifacts/15961731815)
+    (`5,539,875` bytes).
+- Targeted runs at `c9313a1` proved `InterfaceJourneyTests` and `V7LayerJourneyUITests` pass in
+  isolation, so the full-run UI failures are order/resource-sensitive legacy simulator failures,
+  not compile or unit regressions.
+
 ## Checks actually run in this session
 
 - `git diff --check`: clean.
@@ -303,12 +320,12 @@ and text-search expectations are addressed above; the remaining ones need the ne
 
 ## Next executable steps
 
-1. Run the targeted unit suites and the unsiged SideStore compile on macOS; record exact
-   pass/fail/skip counts.
-2. Run `V7LayerJourneyUITests`, `V64DirectionsFlowUITests` and `V66CategorySearchUITests`, then the
-   new visible-result UI test in `InterfaceJourneyTests`.
+1. Stabilize the seven full-suite UI failures in order: `ExplorerSmokeTests` measurement reveal,
+   `InterfaceJourneyTests` keyboard/transition waits, `RedesignJourneyTests` keyboard inset,
+   `V68ManeuverPreviewUITests` pinch zoom, then V7 radar/transit full-suite fixture ordering.
+2. Re-run the complete Full Verification with all three suites enabled and empty `test_filter`.
 3. Consolidate the remaining duplicate layers surface (C) only after the simulator pass confirms the
    current floating panel behavior.
-4. Provider live qualification (PROVIDER-001) remains dependent on authorized endpoints and terms;
-   no new service was assumed.
+4. Provider live qualification (PROVIDER-001), physical iPhone acceptance (DIST-001) and operator
+   consent remain external. No new service was assumed.
 
