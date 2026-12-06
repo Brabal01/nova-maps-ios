@@ -181,6 +181,134 @@ final class AuroraPanelAndWazeTests: XCTestCase {
         XCTAssertNil(commit.position)
     }
 
+    func testTopAnchoredLightSearchScrollAllowsDownwardScrollAndHandsOffOnlyAtBottom() {
+        let heights: [CGFloat] = [120, 280, 480]
+        let bounds = PanelDrag.bounds(for: heights)
+        let context = AnyHashable("light-search-results")
+
+        var session = PanelDragSession()
+        // At top of a scrollable top-anchored list (distanceToBottom = 320), swiping UP scrolls the list
+        // and MUST NOT collapse the Light Search panel.
+        let scrollFromTop = session.update(
+            locationY: 360,
+            startLocationY: 400,
+            translation: CGSize(width: 0, height: -40),
+            currentSettledHeight: 360,
+            bounds: bounds,
+            fromScroll: true,
+            scrollOffsetY: 0,
+            scrollDistanceToBottom: 320,
+            inverted: true,
+            contextID: context
+        )
+        XCTAssertNil(scrollFromTop, "Swiping up at top of top-anchored Light Search list must scroll, not collapse")
+        XCTAssertFalse(session.isDraggingPanel)
+
+        // Once user reaches the bottom of the list (distanceToBottom == 0), continued upward pull
+        // smoothly hands off to panel collapse with origin rebase (zero jump).
+        let bottomHandoff = session.update(
+            locationY: 300,
+            startLocationY: 400,
+            translation: CGSize(width: 0, height: -100),
+            currentSettledHeight: 360,
+            bounds: bounds,
+            fromScroll: true,
+            scrollOffsetY: 320,
+            scrollDistanceToBottom: 0,
+            inverted: true,
+            contextID: context
+        )
+        XCTAssertEqual(bottomHandoff ?? -1, 360, accuracy: 0.01, "Bottom handoff must rebase without jumping")
+        XCTAssertTrue(session.isDraggingPanel)
+
+        // Pulling up another 60pt after bottom handoff collapses height by 60pt (360 -> 300).
+        let collapsed = session.update(
+            locationY: 240,
+            startLocationY: 400,
+            translation: CGSize(width: 0, height: -160),
+            currentSettledHeight: 360,
+            bounds: bounds,
+            fromScroll: true,
+            scrollOffsetY: 320,
+            scrollDistanceToBottom: 0,
+            inverted: true,
+            contextID: context
+        )
+        XCTAssertEqual(collapsed ?? -1, 300, accuracy: 0.01)
+    }
+
+    func testPanelOvershootClampRebasesOriginForZeroDeadZoneOnReversal() {
+        let bounds: ClosedRange<CGFloat> = 220...560
+        let context = AnyHashable("home")
+        var session = PanelDragSession()
+
+        // Drag up 420pt from 220 (overshoots upperBound 560 by 80pt).
+        let overshot = session.update(
+            locationY: 280,
+            startLocationY: 700,
+            translation: CGSize(width: 0, height: -420),
+            currentSettledHeight: 220,
+            bounds: bounds,
+            fromScroll: false,
+            scrollOffsetY: 0,
+            inverted: false,
+            contextID: context
+        )
+        XCTAssertEqual(overshot ?? -1, 560, accuracy: 0.01)
+
+        // Immediately reversing downward by 30pt must shrink panel 560 -> 530 with zero dead-zone.
+        let reversed = session.update(
+            locationY: 310,
+            startLocationY: 700,
+            translation: CGSize(width: 0, height: -390),
+            currentSettledHeight: 220,
+            bounds: bounds,
+            fromScroll: false,
+            scrollOffsetY: 0,
+            inverted: false,
+            contextID: context
+        )
+        XCTAssertEqual(reversed ?? -1, 530, accuracy: 0.01, "Reversing after overshoot must respond 1:1 without dead-zone")
+    }
+
+    func testFastShortDragTransitionsFromResolvingAndCommitsCleanly() {
+        let heights: [CGFloat] = [220, 340, 560]
+        let bounds = PanelDrag.bounds(for: heights)
+        let context = AnyHashable("home")
+        var session = PanelDragSession()
+
+        // Tiny initial sample stays in .resolving
+        let initial = session.update(
+            locationY: 498,
+            startLocationY: 500,
+            translation: CGSize(width: 0, height: -2),
+            currentSettledHeight: 220,
+            bounds: bounds,
+            fromScroll: false,
+            scrollOffsetY: 0,
+            inverted: false,
+            contextID: context
+        )
+        XCTAssertNil(initial)
+        XCTAssertFalse(session.isDraggingPanel)
+
+        // Final gesture sample on release transitions to .draggingPanel and commits exact height
+        let finalSample = session.update(
+            locationY: 460,
+            startLocationY: 500,
+            translation: CGSize(width: 0, height: -40),
+            currentSettledHeight: 220,
+            bounds: bounds,
+            fromScroll: false,
+            scrollOffsetY: 0,
+            inverted: false,
+            contextID: context
+        )
+        XCTAssertEqual(finalSample ?? -1, 260, accuracy: 0.01)
+        let commit = session.end(heights: heights, inverted: false, contextID: context)
+        XCTAssertEqual(commit?.height ?? -1, 260, accuracy: 0.01)
+    }
+
     // MARK: - P0 Priority 2: Solid Blue Walking Line & Directional Navigation Arrow
 
     func testWalkingRouteIsSolidContinuousAcrossStandardAndHybridStyles() {
@@ -255,6 +383,14 @@ final class AuroraPanelAndWazeTests: XCTestCase {
                 walking: false, isStationary: true, travelHeading: 10, deviceHeading: 215, lastReliableHeading: 42
             ),
             42,
+            accuracy: 0.01
+        )
+        // Exact 360.0° boundary compass heading normalizes cleanly to 0° instead of falling back
+        XCTAssertEqual(
+            NavigationCameraController.resolvedPinBearing(
+                walking: true, isStationary: true, travelHeading: 10, deviceHeading: 360.0, lastReliableHeading: 42
+            ),
+            0,
             accuracy: 0.01
         )
     }

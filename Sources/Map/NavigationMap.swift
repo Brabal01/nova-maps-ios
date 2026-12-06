@@ -715,8 +715,8 @@ final class NavigationCameraController {
         deviceHeading: Double?,
         lastReliableHeading: Double?
     ) -> Double {
-        if walking, isStationary, let deviceHeading, deviceHeading.isFinite, (0..<360).contains(deviceHeading) {
-            return deviceHeading
+        if walking, isStationary, let deviceHeading, deviceHeading.isFinite, (0...360).contains(deviceHeading) {
+            return NavigationMath.angle(deviceHeading)
         }
         if isStationary, let lastReliableHeading, lastReliableHeading.isFinite {
             return lastReliableHeading
@@ -739,8 +739,8 @@ final class NavigationCameraController {
         case .northUp:
             return 0
         case .headingUp:
-            if let deviceHeading, (0..<360).contains(deviceHeading) {
-                return deviceHeading
+            if let deviceHeading, deviceHeading.isFinite, (0...360).contains(deviceHeading) {
+                return NavigationMath.angle(deviceHeading)
             }
             return lastReliableHeading ?? travelHeading
         case .courseUp:

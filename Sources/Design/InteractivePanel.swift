@@ -12,6 +12,14 @@ struct PanelDragCommit: Equatable, Sendable {
     let position: CGFloat?
 }
 
+struct PanelScrollEdgeState: Equatable, Sendable {
+    var offsetFromTop: CGFloat = 0
+    var distanceToBottom: CGFloat = .infinity
+
+    var isAtTop: Bool { !offsetFromTop.isFinite || offsetFromTop <= 1.0 }
+    var isAtBottom: Bool { distanceToBottom.isFinite && distanceToBottom <= 1.0 }
+}
+
 /// Single-owner gesture state machine for continuous panel dragging and scroll handoff.
 /// Pure value type so every gesture phase, scroll rebase, anchor inversion, and cancellation
 /// path is deterministically testable without SwiftUI runtime dependencies.
@@ -46,6 +54,7 @@ struct PanelDragSession: Equatable {
         bounds: ClosedRange<CGFloat>,
         fromScroll: Bool,
         scrollOffsetY: CGFloat,
+        scrollDistanceToBottom: CGFloat = .infinity,
         inverted: Bool,
         contextID: AnyHashable?
     ) -> CGFloat? {
@@ -58,6 +67,11 @@ struct PanelDragSession: Equatable {
 
         let clampedStart = min(bounds.upperBound, max(bounds.lowerBound, currentSettledHeight))
         let atTop = !scrollOffsetY.isFinite || scrollOffsetY <= 1.0
+        let atBottom = scrollDistanceToBottom.isFinite && scrollDistanceToBottom <= 1.0
+        // Bottom-anchored sheets collapse on downward pull past the top of the scroll view;
+        // top-anchored sheets (Light Search R10) collapse on upward pull only past the bottom of
+        // the scroll content so swiping up from the top scrolls the results list normally.
+        let atCollapseEdge = inverted ? atBottom : atTop
 
         switch phase {
         case .idle, .resolving:
@@ -78,7 +92,7 @@ struct PanelDragSession: Equatable {
 
             if fromScroll {
                 let collapsing = inverted ? (translation.height < 0) : (translation.height > 0)
-                if atTop && collapsing {
+                if atCollapseEdge && collapsing {
                     // Rebase originY to the exact handoff coordinate so already-consumed scroll motion
                     // is never reapplied as a sudden jump.
                     let origin = locationY
@@ -95,15 +109,22 @@ struct PanelDragSession: Equatable {
                 }
             } else {
                 let origin = startLocationY
-                let next = PanelDrag.height(
-                    from: clampedStart,
-                    translation: locationY - origin,
-                    in: bounds,
-                    inverted: inverted
-                )
+                let rawDelta = locationY - origin
+                let signedDelta = inverted ? rawDelta : -rawDelta
+                let unclamped = clampedStart + signedDelta
+                let next = min(bounds.upperBound, max(bounds.lowerBound, unclamped))
+                var nextOriginY = origin
+                var nextStartHeight = clampedStart
+                if unclamped > bounds.upperBound {
+                    nextOriginY = locationY
+                    nextStartHeight = bounds.upperBound
+                } else if unclamped < bounds.lowerBound {
+                    nextOriginY = locationY
+                    nextStartHeight = bounds.lowerBound
+                }
                 phase = .draggingPanel(
-                    originY: origin,
-                    startHeight: clampedStart,
+                    originY: nextOriginY,
+                    startHeight: nextStartHeight,
                     currentHeight: next,
                     contextID: contextID
                 )
@@ -117,8 +138,8 @@ struct PanelDragSession: Equatable {
             }
             let stepDelta = locationY - lastLocationY
             let collapsingStep = inverted ? (stepDelta < -0.5) : (stepDelta > 0.5)
-            if fromScroll && atTop && collapsingStep {
-                // Smooth scroll-to-panel takeover at the top edge with zero jump.
+            if fromScroll && atCollapseEdge && collapsingStep {
+                // Smooth scroll-to-panel takeover at the collapse edge with zero jump.
                 phase = .draggingPanel(
                     originY: locationY,
                     startHeight: clampedStart,
@@ -135,15 +156,23 @@ struct PanelDragSession: Equatable {
                 phase = .cancelled
                 return nil
             }
-            let next = PanelDrag.height(
-                from: startHeight,
-                translation: locationY - originY,
-                in: bounds,
-                inverted: inverted
-            )
+            let rawDelta = locationY - originY
+            let signedDelta = inverted ? rawDelta : -rawDelta
+            let unclamped = startHeight + signedDelta
+            let next = min(bounds.upperBound, max(bounds.lowerBound, unclamped))
+            // Rebase origin at bounds so reversing direction immediately tracks 1:1 without dead-zone.
+            var nextOriginY = originY
+            var nextStartHeight = startHeight
+            if unclamped > bounds.upperBound {
+                nextOriginY = locationY
+                nextStartHeight = bounds.upperBound
+            } else if unclamped < bounds.lowerBound {
+                nextOriginY = locationY
+                nextStartHeight = bounds.lowerBound
+            }
             phase = .draggingPanel(
-                originY: originY,
-                startHeight: startHeight,
+                originY: nextOriginY,
+                startHeight: nextStartHeight,
                 currentHeight: next,
                 contextID: capturedContext
             )
@@ -245,7 +274,7 @@ struct InteractivePanel<Header: View, Detail: View>: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var headerHeight: CGFloat = 0
-    @State private var scrollOffsetY: CGFloat = 0
+    @State private var scrollEdges = PanelScrollEdgeState()
     @State private var dragSession = PanelDragSession()
     @GestureState private var isGestureActive = false
 
@@ -281,7 +310,7 @@ struct InteractivePanel<Header: View, Detail: View>: View {
             }
         }
         .onChange(of: scrollID) { _, _ in
-            scrollOffsetY = 0
+            scrollEdges = PanelScrollEdgeState()
             dragSession.cancel()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -322,10 +351,20 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                     .scrollDismissesKeyboard(.interactively)
                     .scrollBounceBehavior(.basedOnSize)
                     .defaultScrollAnchor(.top)
-                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        geometry.contentOffset.y + geometry.contentInsets.top
-                    } action: { _, offset in
-                        scrollOffsetY = offset.isFinite ? offset : 0
+                    .onScrollGeometryChange(for: PanelScrollEdgeState.self) { geometry in
+                        let top = geometry.contentOffset.y + geometry.contentInsets.top
+                        let bottom: CGFloat
+                        if geometry.containerSize.height > 0, geometry.contentSize.height.isFinite {
+                            bottom = (geometry.contentSize.height + geometry.contentInsets.bottom - geometry.containerSize.height) - geometry.contentOffset.y
+                        } else {
+                            bottom = .infinity
+                        }
+                        return PanelScrollEdgeState(
+                            offsetFromTop: top.isFinite ? top : 0,
+                            distanceToBottom: bottom.isFinite ? bottom : .infinity
+                        )
+                    } action: { _, edges in
+                        scrollEdges = edges
                     }
                     .simultaneousGesture(
                         panelDragGesture(fromScroll: true, settled: settled, bounds: bounds),
@@ -367,7 +406,8 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                         currentSettledHeight: settled,
                         bounds: bounds,
                         fromScroll: fromScroll,
-                        scrollOffsetY: scrollOffsetY,
+                        scrollOffsetY: scrollEdges.offsetFromTop,
+                        scrollDistanceToBottom: scrollEdges.distanceToBottom,
                         inverted: isTopAnchored,
                         contextID: scrollID
                     )
@@ -377,7 +417,7 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    if dragSession.isDraggingPanel {
+                    if dragSession.phase != .cancelled {
                         _ = dragSession.update(
                             locationY: value.location.y,
                             startLocationY: value.startLocation.y,
@@ -385,7 +425,8 @@ struct InteractivePanel<Header: View, Detail: View>: View {
                             currentSettledHeight: settled,
                             bounds: bounds,
                             fromScroll: fromScroll,
-                            scrollOffsetY: scrollOffsetY,
+                            scrollOffsetY: scrollEdges.offsetFromTop,
+                            scrollDistanceToBottom: scrollEdges.distanceToBottom,
                             inverted: isTopAnchored,
                             contextID: scrollID
                         )

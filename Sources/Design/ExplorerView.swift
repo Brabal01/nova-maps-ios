@@ -1071,10 +1071,13 @@ struct ExplorerView: View {
     private func lightSearchTopAnchoredArea(availableHeight: CGFloat, availableWidth: CGFloat) -> some View {
         let showCompactHistory = !library.history.isEmpty && availableHeight > 540
         let maxHistoryCount = availableHeight > 740 ? 3 : 1
+        let maxTopHeight = max(160, min(availableHeight * 0.62, 520))
+        let compactTopHeight = min(120, maxTopHeight)
+        let middleTopHeight = min(maxTopHeight, max(compactTopHeight, min(availableHeight * 0.36, 315)))
         let topDetents: [CGFloat] = [
-            120,
-            max(220, min(availableHeight * 0.36, 315)),
-            max(340, min(availableHeight * 0.62, 520))
+            compactTopHeight,
+            middleTopHeight,
+            maxTopHeight
         ]
 
         return VStack(spacing: 10) {

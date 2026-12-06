@@ -24,7 +24,7 @@ fi
 xcodebuild -project NovaMaps.xcodeproj -scheme NovaMaps-ReleaseSmoke -configuration SideStore \
   -destination "id=$simulator_id" -destination-timeout 180 \
   -derivedDataPath build/release-simulator \
-  CODE_SIGNING_ALLOWED=NO \
+  CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES \
   build-for-testing 2>&1 | tee build/logs/release-smoke-build.log
 
 # Execute pure Release smoke UI tests with ZERO retries so flakiness cannot be masked.

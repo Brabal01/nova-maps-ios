@@ -279,15 +279,20 @@ final class GlobalTrafficAndRenderingV62Tests: XCTestCase {
         manager.update(on: map, content: content, mapStyle: .standard, provider: .apple, trafficState: .segmentedActive)
 
         XCTAssertEqual(manager.diagnostics.missingRendererHits, 0)
-        // Reference 09: walking polyline renderer uses crisp blue dots over real pedestrian geometry
+        // Aurora P0: active walking polyline renders as a continuous solid blue line without dashes.
+        var walkingFillFound = false
         for overlay in map.overlays {
             if let polyRenderer = manager.renderer(for: overlay) as? MKPolylineRenderer {
                 if polyRenderer.strokeColor == RouteStyleSpec.walkingCyan {
-                    XCTAssertNotNil(polyRenderer.lineDashPattern, "Walking route must render dotted pattern per Reference 09")
+                    walkingFillFound = true
+                    XCTAssertTrue(polyRenderer.lineDashPattern == nil || polyRenderer.lineDashPattern?.isEmpty == true,
+                                  "Walking route must render a continuous solid line without dashes")
                     XCTAssertEqual(polyRenderer.lineCap, .round)
+                    XCTAssertEqual(polyRenderer.lineJoin, .round)
                 }
             }
         }
+        XCTAssertTrue(walkingFillFound, "Expected walking fill overlay renderer")
     }
 
     func testDuplicateOverlayIDsAreDeduplicatedWithoutCrashing() {

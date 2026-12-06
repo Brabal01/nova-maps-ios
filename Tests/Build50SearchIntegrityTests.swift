@@ -327,20 +327,23 @@ final class Build50SearchIntegrityTests: XCTestCase {
 
     func testP2RankedLargeBatchIsDeterministic() {
         let center = GeoPoint(latitude: 49.5938, longitude: 17.2509)!
-        let places = (0..<200).map { i in
-            makePlace(
-                name: i == 137 ? "Olomouc hlavní nádraží" : "Place \(i)",
+        let places: [PlaceResult] = (0..<200).map { i in
+            let name = i == 137 ? "Olomouc hlavní nádraží" : "Place \(i)"
+            let lat: Double = 49.55 + Double(i % 20) * 0.005
+            let lon: Double = 17.20 + Double(i / 20) * 0.005
+            return makePlace(
+                name: name,
                 street: "Ulice \(i)",
                 houseNumber: "\(i + 1)",
-                lat: 49.55 + Double(i % 20) * 0.005,
-                lon: 17.20 + Double(i / 20) * 0.005,
+                lat: lat,
+                lon: lon,
                 externalID: "N\(i)"
             )
         }
         let firstRun = PlaceResult.ranked(places, query: "Olomouc hlavní nádraží", around: center)
-        let secondRun = PlaceResult.ranked(places.reversed(), query: "Olomouc hlavní nádraží", around: center)
+        let secondRun = PlaceResult.ranked(Array(places.reversed()), query: "Olomouc hlavní nádraží", around: center)
         XCTAssertEqual(firstRun.first?.title, "Olomouc hlavní nádraží")
-        XCTAssertEqual(firstRun.map(\.id), secondRun.map(\.id), "Ranking must be deterministic regardless of input order")
+        XCTAssertEqual(firstRun.map { $0.id }, secondRun.map { $0.id }, "Ranking must be deterministic regardless of input order")
     }
 
     // MARK: - Helpers

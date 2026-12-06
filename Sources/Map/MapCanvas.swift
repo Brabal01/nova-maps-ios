@@ -590,8 +590,10 @@ struct MapCanvas: UIViewRepresentable {
                 view.updateHeading(parent.locationEngine?.latestHeading, mapHeading: mapView.camera.heading)
                 return view
             }
-            if annotation is NavigationMapPin {
-                return NavigationMapPinView(annotation: annotation, reuseIdentifier: nil)
+            if let navPin = annotation as? NavigationMapPin {
+                let view = NavigationMapPinView(annotation: navPin, reuseIdentifier: nil)
+                view.rotate(relativeHeading: NavigationMath.delta(mapView.camera.heading, navPin.bearing))
+                return view
             }
             if let result = annotation as? SearchResultAnnotation {
                 return searchMarkers.view(for: result, on: mapView)
