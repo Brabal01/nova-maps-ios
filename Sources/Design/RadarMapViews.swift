@@ -141,6 +141,8 @@ struct RadarCameraDetailView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(NovaPalette.canvas)
         .navigationTitle(isFixture ? "TEST FIXTURE" : "Mapped camera")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -301,6 +303,8 @@ struct RadarSettingsView: View {
                 OSMAttribution()
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(NovaPalette.canvas)
         .navigationTitle("Radar and road alerts")
         .task {
             radar.configure(options: settings.road, hasConsent: settings.road.allowsRadarMapData)

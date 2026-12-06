@@ -172,6 +172,35 @@ final class RoutePlanningTests: XCTestCase {
         throw RoutingIssue.unavailable
     }
 
+    func testSwitchingModeClearsPreviousModeRouteImmediately() async throws {
+        let suite = "RoutePlanningTests.modeSwitch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let router = RecordingRouter { request in
+            [Self.option(request, duration: 300, distance: 1200)]
+        }
+        let session = RoutePlanningSession(
+            engine: RoutePlanningEngine(provider: router),
+            library: RouteLibrary(defaults: defaults),
+            defaults: defaults
+        )
+        let start = point(49.591, 17.247)
+        let end = point(49.598, 17.259)
+        session.open(destination: .coordinate(end))
+        session.setWaypoint(.coordinate(start), target: .start)
+        session.start()
+        try await waitUntil { session.selected != nil }
+        XCTAssertEqual(session.draft.mode, .driving)
+        XCTAssertNotNil(session.selected)
+        XCTAssertNotNil(session.lastAcceptedPlan)
+
+        session.setMode(.cycling)
+        XCTAssertEqual(session.draft.mode, .cycling)
+        XCTAssertNil(session.selected, "Switching mode must immediately clear the previous mode's Start-eligible route")
+        XCTAssertNil(session.lastAcceptedPlan, "Switching mode must not display a stale driving plan for cycling")
+    }
+
     private func draft(_ start: GeoPoint, _ stops: [GeoPoint], _ end: GeoPoint,
                        schedule: RouteSchedule = .now) -> RouteDraft {
         RouteDraft(start: .coordinate(start), destination: .coordinate(end),

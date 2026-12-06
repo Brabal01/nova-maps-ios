@@ -146,7 +146,12 @@ struct NavigationScreen: View {
                     VStack {
                         Spacer()
                         FloatingLayersPanel(settings: mapSettings, showsTrafficControl: true,
-                                            navigation: session.settings) {
+                                            navigation: session.settings,
+                                            isPitched: pitch,
+                                            onTogglePitch: {
+                                                NovaHaptics.selection(enabled: mapSettings.haptics)
+                                                pitch.toggle()
+                                            }) {
                             withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
                                 showLayersOverlay = false
                             }
@@ -304,6 +309,7 @@ struct NavigationScreen: View {
                 RadarCameraDetailView(marker: marker)
             }
             .presentationDetents([.medium, .large])
+            .presentationBackground(NovaPalette.cardSolid)
         }
         .task {
             configureRadar()
@@ -1019,34 +1025,10 @@ struct NavigationScreen: View {
                         }
                         Spacer(minLength: 4)
                     } else if !session.guided {
-                        HStack(spacing: 10) {
-                            Image(systemName: "steeringwheel")
-                                .font(.body.weight(.bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 34, height: 34)
-                                .background(NovaPalette.startGradient, in: Circle())
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text("Free Drive")
-                                    .font(.headline.weight(.bold))
-                                    .accessibilityIdentifier("freeDriveTitle")
-                                if let currentRoadTitle {
-                                    Text(currentRoadTitle)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                }
-                            }
-                        }
-                        Spacer(minLength: 4)
-                        Button("Find a destination") {
+                        FreeDriveBottomBar(currentRoadTitle: currentRoadTitle) {
                             session.end()
                             planDrive()
                         }
-                        .font(.caption.weight(.bold))
-                        .buttonStyle(.borderedProminent)
-                        .tint(NovaPalette.actionFill)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("freeDriveNavigate")
                     } else {
                         Text(stateLabel).font(.headline.weight(.bold))
                         Spacer(minLength: 4)
@@ -1641,11 +1623,11 @@ struct NavigationScreen: View {
     private func previewCapsule(_ title: LocalizedStringKey, icon: String) -> some View {
         Label(title, systemImage: icon)
             .font(.subheadline.weight(.bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(NovaPalette.actionForeground)
             .padding(.horizontal, 14)
             .frame(minHeight: 38)
-            .background(NovaPalette.accentGradient, in: Capsule())
-            .shadow(color: NovaPalette.accent.opacity(0.32), radius: 8, y: 3)
+            .background(NovaPalette.actionFill, in: Capsule())
+            .shadow(color: NovaPalette.accent.opacity(0.28), radius: 8, y: 3)
     }
 
     private func stepPreview(_ direction: Int) {

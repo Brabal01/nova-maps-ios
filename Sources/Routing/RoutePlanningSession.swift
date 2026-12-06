@@ -325,7 +325,13 @@ final class RoutePlanningSession {
 
     func setMode(_ mode: RouteMode) {
         guard draft.mode != mode else { return }
+        stopWork()
+        cancelOptimization()
         draft.mode = mode
+        // Switching transport mode must immediately invalidate any previously accepted route
+        // so Start and displayed alternatives never belong to a different mode.
+        lastAcceptedPlan = nil
+        state = .editing
         if draft.start != nil && draft.destination != nil && autoRecalculate {
             schedule(delay: nil)
         } else {
