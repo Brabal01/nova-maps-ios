@@ -78,6 +78,12 @@ struct PanelHandle: View {
             @unknown default: break
             }
         }
+        .accessibilityAction(named: Text("Expand panel")) {
+            onChange(height.moved(1))
+        }
+        .accessibilityAction(named: Text("Collapse panel")) {
+            onChange(height.moved(-1))
+        }
         .accessibilityIdentifier("panelHandle")
     }
 }

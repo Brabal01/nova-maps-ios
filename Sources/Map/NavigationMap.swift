@@ -289,10 +289,16 @@ final class NavigationMapPin: NSObject, MKAnnotation {
 }
 
 final class NavigationMapPinView: MKAnnotationView {
+    static let directionalSymbolName = "location.north.fill"
+
     private let halo = UIView()
     private let badge = UIView()
-    private let glyph = UIImageView(image: UIImage(systemName: "location.north.fill"))
+    private let glyph = UIImageView(image: UIImage(systemName: NavigationMapPinView.directionalSymbolName))
     private var currentWalking = false
+    private(set) var appliedSymbolName = NavigationMapPinView.directionalSymbolName
+    private(set) var appliedRelativeHeading: Double = 0
+
+    var glyphTransform: CGAffineTransform { glyph.transform }
 
     override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -334,29 +340,26 @@ final class NavigationMapPinView: MKAnnotationView {
     func configure(walking: Bool) {
         guard currentWalking != walking else { return }
         currentWalking = walking
-        if walking {
-            badge.backgroundColor = UIColor.white
-            badge.layer.borderColor = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 0.30).cgColor
-            glyph.image = UIImage(systemName: "figure.walk")
-            glyph.tintColor = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0)
-            glyph.transform = .identity
-        } else {
-            badge.backgroundColor = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0)
-            badge.layer.borderColor = UIColor.white.cgColor
-            glyph.image = UIImage(systemName: "location.north.fill")
-            glyph.tintColor = .white
-        }
+        // Standard directional navigation arrow for both driving and active walking/transit-walking.
+        appliedSymbolName = Self.directionalSymbolName
+        glyph.image = UIImage(systemName: Self.directionalSymbolName)
+        glyph.tintColor = .white
+        badge.backgroundColor = walking
+            ? UIColor(red: 0.024, green: 0.365, blue: 0.980, alpha: 1.0)
+            : UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0)
+        badge.layer.borderColor = UIColor.white.cgColor
+        halo.backgroundColor = walking
+            ? UIColor(red: 0.141, green: 0.847, blue: 0.980, alpha: 0.28)
+            : UIColor(red: 0.14, green: 0.62, blue: 1.0, alpha: 0.24)
     }
 
     func rotate(relativeHeading: Double) {
         if let pin = annotation as? NavigationMapPin {
             configure(walking: pin.isWalking)
         }
-        guard !currentWalking else {
-            glyph.transform = .identity
-            return
-        }
-        glyph.transform = CGAffineTransform(rotationAngle: relativeHeading * .pi / 180)
+        let safeHeading = relativeHeading.isFinite ? relativeHeading : 0
+        appliedRelativeHeading = safeHeading
+        glyph.transform = CGAffineTransform(rotationAngle: safeHeading * .pi / 180)
     }
 }
 
@@ -448,9 +451,16 @@ final class NavigationCameraController {
                 lastReliableHeading = frame.heading
             }
         }
+        let pinBearing = Self.resolvedPinBearing(
+            walking: frame.walking,
+            isStationary: frame.isStationary,
+            travelHeading: effectiveHeading,
+            deviceHeading: frame.deviceHeading,
+            lastReliableHeading: lastReliableHeading
+        )
 
         let animated = frame.renderMotion && !UIAccessibility.isReduceMotionEnabled
-        updatePin(on: map, frame: frame, effectiveHeading: effectiveHeading, animated: animated)
+        updatePin(on: map, frame: frame, pinBearing: pinBearing, animated: animated)
 
         // Route overview, free exploration and manual preview: never override the user's camera
         // with GPS or unrelated state updates.
@@ -572,9 +582,9 @@ final class NavigationCameraController {
         applySteadyFollow(frame: frame, previous: previous, effectiveHeading: effectiveHeading, on: map, animated: animated)
     }
 
-    private func updatePin(on map: MKMapView, frame: NavigationCameraFrame, effectiveHeading: Double, animated: Bool) {
+    private func updatePin(on map: MKMapView, frame: NavigationCameraFrame, pinBearing: Double, animated: Bool) {
         if let pin {
-            pin.bearing = effectiveHeading
+            pin.bearing = pinBearing
             pin.isWalking = frame.walking
             if animated {
                 UIView.animate(withDuration: 0.34, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
@@ -587,7 +597,7 @@ final class NavigationCameraController {
             }
         } else {
             let newPin = NavigationMapPin(frame)
-            newPin.bearing = effectiveHeading
+            newPin.bearing = pinBearing
             pin = newPin
             map.addAnnotation(newPin)
         }
@@ -693,6 +703,28 @@ final class NavigationCameraController {
         case .immediate:
             map.setCamera(camera, animated: false)
         }
+    }
+
+    /// Resolves the directional arrow bearing for active guidance.
+    /// While walking and stationary, a verified device compass heading lets the pedestrian orient
+    /// without altering position or triggering off-route checks; map heading is subtracted once in `rotate(on:)`.
+    nonisolated static func resolvedPinBearing(
+        walking: Bool,
+        isStationary: Bool,
+        travelHeading: Double,
+        deviceHeading: Double?,
+        lastReliableHeading: Double?
+    ) -> Double {
+        if walking, isStationary, let deviceHeading, deviceHeading.isFinite, (0..<360).contains(deviceHeading) {
+            return deviceHeading
+        }
+        if isStationary, let lastReliableHeading, lastReliableHeading.isFinite {
+            return lastReliableHeading
+        }
+        if travelHeading.isFinite {
+            return NavigationMath.angle(travelHeading)
+        }
+        return lastReliableHeading ?? 0
     }
 
     /// Resolves the camera heading strictly according to `orientationMode` so North Up never rotates

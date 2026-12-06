@@ -151,13 +151,13 @@ enum RouteStyleSpec {
     static let drivingTranslucentFallbackBlue = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 0.64)
     static let walkingCyan = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.149, green: 0.863, blue: 1.000, alpha: 1.0)
-            : UIColor(red: 0.039, green: 0.345, blue: 1.000, alpha: 1.0) // crisp dotted blue (Ref 09)
+            ? UIColor(red: 0.141, green: 0.847, blue: 0.980, alpha: 1.0) // #24D8FA luminous cyan in dark mode
+            : UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0) // #0648F6 solid Aurora blue in light mode
     }
     static let walkingCasingCyan = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.04, green: 0.10, blue: 0.22, alpha: 0.75)
-            : UIColor.white.withAlphaComponent(0.92)
+            ? UIColor(red: 0.722, green: 0.957, blue: 1.000, alpha: 0.78)
+            : UIColor(red: 0.008, green: 0.184, blue: 0.659, alpha: 0.86)
     }
     static let cyclingEmerald = UIColor(red: 0.06, green: 0.72, blue: 0.50, alpha: 1.0)
     static let cyclingCasingEmerald = UIColor(red: 0.02, green: 0.42, blue: 0.30, alpha: 0.65)
@@ -561,14 +561,15 @@ final class RouteOverlayManager {
             renderer.lineWidth = 5.5
             renderer.lineDashPattern = [8, 6]
         case .walking:
-            // Reference 09: crisp blue dotted pedestrian polyline over real walking geometry.
-            renderer.lineDashPattern = [1, 13]
+            // Continuous solid blue pedestrian polyline (shared by active walking and transit walking legs).
+            renderer.lineDashPattern = nil
             renderer.lineCap = .round
+            renderer.lineJoin = .round
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
                     ? UIColor.white.withAlphaComponent(0.88)
                     : RouteStyleSpec.walkingCasingCyan
-                renderer.lineWidth = RouteStyleSpec.walkingCasingWidth
+                renderer.lineWidth = imageryContrast ? 12.0 : RouteStyleSpec.walkingCasingWidth
             } else {
                 renderer.strokeColor = RouteStyleSpec.walkingCyan
                 renderer.lineWidth = RouteStyleSpec.walkingFillWidth

@@ -41,6 +41,7 @@ struct ExplorerView: View {
     @State private var pendingRoadStart: RoadStart?
     @State private var showLayersOverlay = false
     @State private var bottomPanelHeight: CGFloat = 280
+    @State private var topLightSearchPanelHeight: CGFloat = 260
     @State private var homeSelectedMode: RouteMode = .driving
     @State private var activeSearchCategory: PlaceCategory? = nil
     @State private var searchSortByDistance = false
@@ -284,7 +285,9 @@ struct ExplorerView: View {
             let safeBottom = geometry.safeAreaInsets.bottom
             let effectiveBottomInset: CGFloat = usesTopAnchoredLightSearch ? 24 : max(0, bottomPanelHeight - safeBottom)
             let effectiveTopInset: CGFloat = {
-                if usesTopAnchoredLightSearch { return min(geometry.size.height * 0.58, 420) }
+                if usesTopAnchoredLightSearch {
+                    return min(geometry.size.height * 0.68, max(200, topLightSearchPanelHeight + 168))
+                }
                 if showsRouteTopEndpointsBar { return 146 }
                 if showsSearchCategoryStrip { return 164 }
                 return 112
@@ -474,6 +477,7 @@ struct ExplorerView: View {
             }
         }
         .onChange(of: panel) { _, _ in
+            guard freePanelPosition == nil else { return }
             if routes.isOpen {
                 if routes.session.fitsOverview && routes.target == nil {
                     routes.session.showOverview()
@@ -1134,7 +1138,12 @@ struct ExplorerView: View {
                 anchor: .top,
                 scrollID: AnyHashable("light-search-results"),
                 onSelection: { if let height = PanelHeight(rawValue: $0) { changePanelHeight(height) } },
-                onSettledHeight: { _ in }
+                onDragCommit: { preset, position in commitPanelDrag(preset: preset, position: position) },
+                onSettledHeight: { settled in
+                    if abs(topLightSearchPanelHeight - settled) > 2 {
+                        topLightSearchPanelHeight = settled
+                    }
+                }
             ) {
                 PanelHandle(height: panel, onChange: changePanelHeight)
             } detail: {
@@ -1342,6 +1351,7 @@ struct ExplorerView: View {
             anchor: .bottom,
             scrollID: routes.isPickingOnMap ? nil : routes.isOpen ? AnyHashable(routes.scrollSection) : AnyHashable(presentation.context),
             onSelection: { if let height = PanelHeight(rawValue: $0) { changePanelHeight(height) } },
+            onDragCommit: { preset, position in commitPanelDrag(preset: preset, position: position) },
             onSettledHeight: {
                 guard !isKeyboardEditing else { return }
                 if abs(bottomPanelHeight - $0) > 2 { bottomPanelHeight = $0 }
@@ -1388,6 +1398,18 @@ struct ExplorerView: View {
         feedback()
         if height == .compact { searchFocused = false }
         resize(height)
+    }
+
+    private func commitPanelDrag(preset: Int, position: CGFloat?) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            freePanelPosition = position
+            if let height = PanelHeight(rawValue: preset) {
+                if height == .compact && position == nil { searchFocused = false }
+                presentation.height = height
+            }
+        }
     }
 
     private var measurementBar: some View {

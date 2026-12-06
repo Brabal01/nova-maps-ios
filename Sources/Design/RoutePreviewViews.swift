@@ -514,6 +514,21 @@ struct RoutePreviewContents: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
+
+            if session.draft.mode == .driving,
+               let handoff = WazeHandoff.destination(for: session.resolvedWaypoints),
+               let wazeURL = WazeHandoff.navigationURL(for: handoff.point) {
+                Button("Open in Waze", systemImage: "car.fill") { openURL(wazeURL) }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("routePreviewOpenInWaze")
+                if handoff.hasIntermediateStops {
+                    Text("Sends only the final destination to Waze. Waze calculates its own route.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text("Waze calculates its own route to this destination.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
         }
         .padding(.top, 6)
     }

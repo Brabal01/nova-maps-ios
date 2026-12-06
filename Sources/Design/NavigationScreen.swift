@@ -32,6 +32,7 @@ struct NavigationScreen: View {
 
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,6 +53,7 @@ struct NavigationScreen: View {
     @State private var showLayersOverlay = false
     @State private var drawerExpanded = false
     @State private var freeDrawerPosition: CGFloat?
+    @State private var drawerDragging = false
     @State private var drawerHeight: CGFloat = 240
     @State private var recentre: Task<Void, Never>?
     @State private var drawing: RouteMapContent = RouteMapContent()
@@ -465,7 +467,8 @@ struct NavigationScreen: View {
             heading: frame.heading,
             speed: speed,
             maneuverDistance: session.progress?.maneuverDistance,
-            walking: session.mode == .walking,
+            walking: session.mode == .walking
+                || (session.mode == .transit && session.transitProgress?.activeLeg.kind == .walk),
             follows: camera == .following || camera == .recentering,
             pitch: pitch,
             autoZoom: session.settings.value.automaticZoom,
@@ -1061,6 +1064,10 @@ struct NavigationScreen: View {
             selection: drawerExpanded ? 1 : 0, freePosition: $freeDrawerPosition,
             allowsDrag: true, scrollID: AnyHashable("navigationDrawer"),
             onSelection: { setDrawerExpanded($0 == 1) },
+            onDragCommit: { preset, position in
+                commitDrawerDrag(expanded: preset == 1, position: position)
+            },
+            onDraggingChanged: { drawerDragging = $0 },
             onSettledHeight: { if abs(bottomBarHeight - $0) > 2 { bottomBarHeight = $0 } }
         ) {
           VStack(spacing: 0) {
@@ -1156,7 +1163,9 @@ struct NavigationScreen: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if height > 0 { drawerHeight = height }
+                if !drawerDragging, height > 0, abs(drawerHeight - height) > 1 {
+                    drawerHeight = height
+                }
             }
         }
         .frame(maxWidth: 620)
@@ -1170,6 +1179,15 @@ struct NavigationScreen: View {
         NovaHaptics.selection(enabled: mapSettings.haptics)
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.28)) {
             freeDrawerPosition = nil
+            drawerExpanded = expanded
+        }
+    }
+
+    private func commitDrawerDrag(expanded: Bool, position: CGFloat?) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            freeDrawerPosition = position
             drawerExpanded = expanded
         }
     }
@@ -1307,6 +1325,13 @@ struct NavigationScreen: View {
                                    tint: .teal, disabled: session.state != .navigating || session.needsRefresh) {
                             session.alternativePreview()
                         }
+                        if let destinationPoint = session.destination?.point,
+                           let wazeURL = WazeHandoff.navigationURL(for: destinationPoint) {
+                            drawerTile("Open in Waze", icon: "car.fill", tint: .cyan) {
+                                openURL(wazeURL)
+                            }
+                            .accessibilityIdentifier("navigationOpenInWaze")
+                        }
                     }
                     if session.remainingTargets.count > 1 {
                         drawerTile("Skip next stop", icon: "forward.end.fill", tint: .purple,
@@ -1345,6 +1370,11 @@ struct NavigationScreen: View {
                 }
             }
 
+            if session.guided && session.mode == .driving && session.remainingTargets.count > 1 {
+                Text("Waze receives only the final destination. Nova Maps navigation stays active.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if session.guided && !session.canModify && !session.simulated {
                 Text("Stop to change waypoints.")
                     .font(.caption)

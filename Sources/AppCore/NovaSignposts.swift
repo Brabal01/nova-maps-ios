@@ -8,4 +8,5 @@ enum NovaSignposts {
     static let radar = OSSignposter(subsystem: "cz.novamaps.ios", category: "radar")
     static let map = OSSignposter(subsystem: "cz.novamaps.ios", category: "map")
     static let navigation = OSSignposter(subsystem: "cz.novamaps.ios", category: "navigation")
+    static let panel = OSSignposter(subsystem: "cz.novamaps.ios", category: "panel")
 }

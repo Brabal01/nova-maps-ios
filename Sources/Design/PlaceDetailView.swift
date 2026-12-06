@@ -330,11 +330,12 @@ struct PlaceDetailView: View {
                 .novaGlassCard(radius: 16)
             }
 
-            if let wazeURL = Self.wazeURL(for: selection.point) {
+            if let wazeURL = WazeHandoff.navigationURL(for: selection.point) {
                 Link(destination: wazeURL) {
                     infoRow(icon: "car.fill", tint: NovaPalette.accent, text: Text("Open in Waze"), showsChevron: true)
                 }
                 .novaGlassCard(radius: 16)
+                .accessibilityIdentifier("placeDetailOpenInWaze")
             }
 
             Button(action: onMeasure) {
@@ -855,21 +856,7 @@ struct PlaceDetailView: View {
 
     /// Official Waze public HTTPS deep link for an explicit user tap with valid destination coordinates.
     static func wazeURL(for point: GeoPoint) -> URL? {
-        guard point.latitude.isFinite, point.longitude.isFinite,
-              (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) else {
-            return nil
-        }
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = "waze.com"
-        components.path = "/ul"
-        let lat = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), point.latitude)
-        let lon = String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), point.longitude)
-        components.queryItems = [
-            URLQueryItem(name: "ll", value: "\(lat),\(lon)"),
-            URLQueryItem(name: "navigate", value: "yes")
-        ]
-        return components.url
+        WazeHandoff.navigationURL(for: point)
     }
 
     private func dialURL(_ phone: String) -> URL? {

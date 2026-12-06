@@ -1,8 +1,171 @@
+import OSLog
 import SwiftUI
 
-enum PanelAnchor: Equatable {
+enum PanelAnchor: Equatable, Sendable {
     case bottom
     case top
+}
+
+struct PanelDragCommit: Equatable, Sendable {
+    let height: CGFloat
+    let preset: Int
+    let position: CGFloat?
+}
+
+/// Single-owner gesture state machine for continuous panel dragging and scroll handoff.
+/// Pure value type so every gesture phase, scroll rebase, anchor inversion, and cancellation
+/// path is deterministically testable without SwiftUI runtime dependencies.
+struct PanelDragSession: Equatable {
+    enum Phase: Equatable {
+        case idle
+        case resolving(fromScroll: Bool, contextID: AnyHashable?)
+        case draggingPanel(originY: CGFloat, startHeight: CGFloat, currentHeight: CGFloat, contextID: AnyHashable?)
+        case scrolling(lastLocationY: CGFloat, contextID: AnyHashable?)
+        case cancelled
+    }
+
+    private(set) var phase: Phase = .idle
+
+    var isDraggingPanel: Bool {
+        if case .draggingPanel = phase { return true }
+        return false
+    }
+
+    var activeHeight: CGFloat? {
+        if case let .draggingPanel(_, _, currentHeight, _) = phase {
+            return currentHeight
+        }
+        return nil
+    }
+
+    mutating func update(
+        locationY: CGFloat,
+        startLocationY: CGFloat,
+        translation: CGSize,
+        currentSettledHeight: CGFloat,
+        bounds: ClosedRange<CGFloat>,
+        fromScroll: Bool,
+        scrollOffsetY: CGFloat,
+        inverted: Bool,
+        contextID: AnyHashable?
+    ) -> CGFloat? {
+        guard locationY.isFinite, startLocationY.isFinite,
+              translation.width.isFinite, translation.height.isFinite,
+              currentSettledHeight.isFinite else {
+            phase = .cancelled
+            return nil
+        }
+
+        let clampedStart = min(bounds.upperBound, max(bounds.lowerBound, currentSettledHeight))
+        let atTop = !scrollOffsetY.isFinite || scrollOffsetY <= 1.0
+
+        switch phase {
+        case .idle, .resolving:
+            let absW = abs(translation.width)
+            let absH = abs(translation.height)
+
+            // Reject horizontal gestures (carousels, maneuver swipe) cleanly.
+            if absW > 8 && absW >= absH {
+                phase = .scrolling(lastLocationY: locationY, contextID: contextID)
+                return nil
+            }
+
+            let verticalDominant = absH > absW * 1.2 && absH >= 4
+            guard verticalDominant else {
+                phase = .resolving(fromScroll: fromScroll, contextID: contextID)
+                return nil
+            }
+
+            if fromScroll {
+                let collapsing = inverted ? (translation.height < 0) : (translation.height > 0)
+                if atTop && collapsing {
+                    // Rebase originY to the exact handoff coordinate so already-consumed scroll motion
+                    // is never reapplied as a sudden jump.
+                    let origin = locationY
+                    phase = .draggingPanel(
+                        originY: origin,
+                        startHeight: clampedStart,
+                        currentHeight: clampedStart,
+                        contextID: contextID
+                    )
+                    return clampedStart
+                } else {
+                    phase = .scrolling(lastLocationY: locationY, contextID: contextID)
+                    return nil
+                }
+            } else {
+                let origin = startLocationY
+                let next = PanelDrag.height(
+                    from: clampedStart,
+                    translation: locationY - origin,
+                    in: bounds,
+                    inverted: inverted
+                )
+                phase = .draggingPanel(
+                    originY: origin,
+                    startHeight: clampedStart,
+                    currentHeight: next,
+                    contextID: contextID
+                )
+                return next
+            }
+
+        case let .scrolling(lastLocationY, capturedContext):
+            if capturedContext != contextID {
+                phase = .cancelled
+                return nil
+            }
+            let stepDelta = locationY - lastLocationY
+            let collapsingStep = inverted ? (stepDelta < -0.5) : (stepDelta > 0.5)
+            if fromScroll && atTop && collapsingStep {
+                // Smooth scroll-to-panel takeover at the top edge with zero jump.
+                phase = .draggingPanel(
+                    originY: locationY,
+                    startHeight: clampedStart,
+                    currentHeight: clampedStart,
+                    contextID: contextID
+                )
+                return clampedStart
+            }
+            phase = .scrolling(lastLocationY: locationY, contextID: capturedContext)
+            return nil
+
+        case let .draggingPanel(originY, startHeight, _, capturedContext):
+            if capturedContext != contextID {
+                phase = .cancelled
+                return nil
+            }
+            let next = PanelDrag.height(
+                from: startHeight,
+                translation: locationY - originY,
+                in: bounds,
+                inverted: inverted
+            )
+            phase = .draggingPanel(
+                originY: originY,
+                startHeight: startHeight,
+                currentHeight: next,
+                contextID: capturedContext
+            )
+            return next
+
+        case .cancelled:
+            return nil
+        }
+    }
+
+    mutating func end(heights: [CGFloat], inverted: Bool, contextID: AnyHashable?) -> PanelDragCommit? {
+        defer { phase = .idle }
+        guard case let .draggingPanel(_, _, currentHeight, capturedContext) = phase,
+              capturedContext == contextID else {
+            return nil
+        }
+        return PanelDrag.commit(targetHeight: currentHeight, heights: heights)
+    }
+
+    mutating func cancel() {
+        phase = .idle
+    }
 }
 
 enum PanelDrag {
@@ -14,8 +177,9 @@ enum PanelDrag {
     }
 
     static func bounds(for heights: [CGFloat]) -> ClosedRange<CGFloat> {
-        let lower = heights.first.flatMap { $0.isFinite ? max(0, $0) : nil } ?? 0
-        let upper = heights.last.flatMap { $0.isFinite ? max(lower, $0) : nil } ?? lower
+        let finite = heights.filter { $0.isFinite && $0 >= 0 }
+        guard let lower = finite.first else { return 0...0 }
+        let upper = finite.last.map { max(lower, $0) } ?? lower
         return lower...upper
     }
 
@@ -34,32 +198,38 @@ enum PanelDrag {
         return min(range.upperBound, max(range.lowerBound, start + delta))
     }
 
+    static func commit(targetHeight: CGFloat, heights: [CGFloat]) -> PanelDragCommit {
+        let range = bounds(for: heights)
+        let clamped = targetHeight.isFinite
+            ? min(range.upperBound, max(range.lowerBound, targetHeight))
+            : range.lowerBound
+        let last = max(0, heights.count - 1)
+        if range.upperBound <= range.lowerBound {
+            return PanelDragCommit(height: range.lowerBound, preset: 0, position: nil)
+        }
+        if clamped <= range.lowerBound + 0.5 {
+            return PanelDragCommit(height: range.lowerBound, preset: 0, position: nil)
+        }
+        if clamped >= range.upperBound - 0.5 {
+            return PanelDragCommit(height: range.upperBound, preset: last, position: nil)
+        }
+        let position = (clamped - range.lowerBound) / (range.upperBound - range.lowerBound)
+        // Intermediate heights expose detail content while holding the exact release height.
+        return PanelDragCommit(height: clamped, preset: min(1, last), position: position)
+    }
+
     static func release(from start: CGFloat, translation: CGFloat, heights: [CGFloat], inverted: Bool = false) -> (preset: Int, position: CGFloat?) {
         let range = bounds(for: heights)
         let target = height(from: start, translation: translation, in: range, inverted: inverted)
-        if target <= range.lowerBound { return (0, nil) }
-        let last = heights.count - 1
-        if target >= range.upperBound { return (last, nil) }
-        guard range.upperBound > range.lowerBound else { return (0, nil) }
-        let position = (target - range.lowerBound) / (range.upperBound - range.lowerBound)
-        // Intermediate heights show the expanded content without changing the resting position.
-        return (min(1, last), position)
+        let committed = commit(targetHeight: target, heights: heights)
+        return (committed.preset, committed.position)
     }
 }
 
-/// Keeps drag state in the sheet. The containing map receives only settled insets.
+/// Continuous draggable panel with single-owner gesture state.
 /// Supports both bottom-anchored sheets (top handle) and top-anchored cards (bottom handle, e.g. Light Search).
+/// Drag height updates stay local without animation; the containing map receives only settled insets.
 struct InteractivePanel<Header: View, Detail: View>: View {
-    private enum Drag: Equatable {
-        case rejected
-        case tracking(CGFloat)
-
-        var translation: CGFloat {
-            if case let .tracking(value) = self { return value }
-            return 0
-        }
-    }
-
     let detents: [CGFloat]
     let selection: Int
     @Binding var freePosition: CGFloat?
@@ -67,72 +237,113 @@ struct InteractivePanel<Header: View, Detail: View>: View {
     var anchor: PanelAnchor = .bottom
     let scrollID: AnyHashable?
     let onSelection: (Int) -> Void
+    var onDragCommit: ((Int, CGFloat?) -> Void)? = nil
+    var onDraggingChanged: ((Bool) -> Void)? = nil
     let onSettledHeight: (CGFloat) -> Void
     @ViewBuilder let header: () -> Header
     @ViewBuilder let detail: () -> Detail
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var headerHeight: CGFloat = 0
-    @State private var scrollAtTop = true
-    @GestureState private var headerDrag: Drag? = nil
-    @GestureState private var scrollDrag: Drag? = nil
+    @State private var scrollOffsetY: CGFloat = 0
+    @State private var dragSession = PanelDragSession()
+    @GestureState private var isGestureActive = false
 
     private var isTopAnchored: Bool { anchor == .top }
 
     var body: some View {
+        let range = PanelDrag.bounds(for: detents)
         let settled = PanelDrag.settledHeight(heights: detents, selection: selection, position: freePosition)
-        let translation = headerDrag?.translation ?? scrollDrag?.translation ?? 0
-        let visible = PanelDrag.height(from: settled, translation: translation, in: PanelDrag.bounds(for: detents), inverted: isTopAnchored)
+        let visible = dragSession.activeHeight.map { min(range.upperBound, max(range.lowerBound, $0)) } ?? settled
         let safeHeaderHeight = headerHeight.isFinite ? max(0, headerHeight) : 0
-        let settledHeight = settled + safeHeaderHeight
+        let settledTotal = settled + safeHeaderHeight
 
         VStack(spacing: 0) {
             if isTopAnchored {
-                detailSection(settled: settled, visible: visible)
-                headerSection
+                detailSection(settled: settled, visible: visible, bounds: range)
+                headerSection(settled: settled, bounds: range)
             } else {
-                headerSection
-                detailSection(settled: settled, visible: visible)
+                headerSection(settled: settled, bounds: range)
+                detailSection(settled: settled, visible: visible, bounds: range)
             }
         }
-        .onChange(of: settledHeight, initial: true) { _, value in
-            if headerHeight > 0 || isTopAnchored { onSettledHeight(value) }
+        .onChange(of: settledTotal, initial: true) { _, value in
+            guard !dragSession.isDraggingPanel else { return }
+            if headerHeight > 0 || isTopAnchored {
+                onSettledHeight(value)
+            }
         }
-        .onChange(of: scrollID) { scrollAtTop = true }
+        .onChange(of: dragSession.isDraggingPanel) { _, dragging in
+            onDraggingChanged?(dragging)
+            if !dragging, headerHeight > 0 || isTopAnchored {
+                let latestSettled = PanelDrag.settledHeight(heights: detents, selection: selection, position: freePosition)
+                onSettledHeight(latestSettled + safeHeaderHeight)
+            }
+        }
+        .onChange(of: scrollID) { _, _ in
+            scrollOffsetY = 0
+            dragSession.cancel()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                dragSession.cancel()
+            }
+        }
+        .onChange(of: isGestureActive) { wasActive, active in
+            if wasActive && !active && dragSession.phase != .idle {
+                dragSession.cancel()
+            }
+        }
     }
 
-    private var headerSection: some View {
+    private func headerSection(settled: CGFloat, bounds: ClosedRange<CGFloat>) -> some View {
         header()
             .contentShape(Rectangle())
-            .simultaneousGesture(drag(binding: $headerDrag, fromScroll: false), including: allowsDrag ? .all : .none)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+            .simultaneousGesture(
+                panelDragGesture(fromScroll: false, settled: settled, bounds: bounds),
+                including: allowsDrag ? .all : .none
+            )
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                if height.isFinite, height >= 0, abs(headerHeight - height) > 0.5 {
+                    headerHeight = height
+                }
+            }
     }
 
     @ViewBuilder
-    private func detailSection(settled: CGFloat, visible: CGFloat) -> some View {
+    private func detailSection(settled: CGFloat, visible: CGFloat, bounds: ClosedRange<CGFloat>) -> some View {
         if settled > 0 || visible > 0 {
             Group {
                 if let scrollID {
                     ScrollView {
                         detail()
                     }
-                        .scrollDismissesKeyboard(.interactively)
-                        .scrollBounceBehavior(.basedOnSize)
-                        .defaultScrollAnchor(.top)
-                        .onScrollGeometryChange(for: Bool.self) { geometry in
-                            geometry.contentOffset.y + geometry.contentInsets.top <= 1
-                        } action: { _, atTop in scrollAtTop = atTop }
-                        .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: true),
-                                             including: allowsDrag ? .all : .none)
-                        .id(scrollID)
-                        .frame(height: visible, alignment: .top)
-                        .accessibilityIdentifier("explorerPanelScroll")
+                    .scrollDisabled(dragSession.isDraggingPanel)
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .defaultScrollAnchor(.top)
+                    .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                        geometry.contentOffset.y + geometry.contentInsets.top
+                    } action: { _, offset in
+                        scrollOffsetY = offset.isFinite ? offset : 0
+                    }
+                    .simultaneousGesture(
+                        panelDragGesture(fromScroll: true, settled: settled, bounds: bounds),
+                        including: allowsDrag ? .all : .none
+                    )
+                    .id(scrollID)
+                    .frame(height: max(0, visible), alignment: .top)
+                    .accessibilityIdentifier("explorerPanelScroll")
                 } else {
-                    detail().fixedSize(horizontal: false, vertical: true)
-                        .simultaneousGesture(drag(binding: $scrollDrag, fromScroll: false),
-                                             including: allowsDrag ? .all : .none)
+                    detail()
+                        .fixedSize(horizontal: false, vertical: true)
+                        .simultaneousGesture(
+                            panelDragGesture(fromScroll: false, settled: settled, bounds: bounds),
+                            including: allowsDrag ? .all : .none
+                        )
                 }
             }
-            .frame(height: visible, alignment: .top)
+            .frame(height: max(0, visible), alignment: .top)
             .clipped()
             .allowsHitTesting(visible > 1)
             .accessibilityElement(children: .contain)
@@ -140,25 +351,68 @@ struct InteractivePanel<Header: View, Detail: View>: View {
         }
     }
 
-    private func drag(binding: GestureState<Drag?>, fromScroll: Bool) -> some Gesture {
-        DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .updating(binding) { value, state, transaction in
-                transaction.animation = nil
-                if state == nil {
-                    state = PanelDrag.canResize(value.translation, fromScroll: fromScroll, atTop: scrollAtTop, inverted: isTopAnchored)
-                        ? .tracking(0) : .rejected
-                }
-                if case .some(.tracking) = state { state = .tracking(value.translation.height) }
+    private func panelDragGesture(fromScroll: Bool, settled: CGFloat, bounds: ClosedRange<CGFloat>) -> some Gesture {
+        DragGesture(minimumDistance: fromScroll ? 6 : 8, coordinateSpace: .global)
+            .updating($isGestureActive) { _, state, _ in
+                state = true
             }
-            .onEnded { value in
-                guard case .some(.tracking) = binding.wrappedValue else { return }
-                let start = PanelDrag.settledHeight(heights: detents, selection: selection, position: freePosition)
-                let target = PanelDrag.release(from: start, translation: value.translation.height, heights: detents, inverted: isTopAnchored)
+            .onChanged { value in
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    if target.preset != selection { onSelection(target.preset) }
-                    freePosition = target.position
+                    _ = dragSession.update(
+                        locationY: value.location.y,
+                        startLocationY: value.startLocation.y,
+                        translation: value.translation,
+                        currentSettledHeight: settled,
+                        bounds: bounds,
+                        fromScroll: fromScroll,
+                        scrollOffsetY: scrollOffsetY,
+                        inverted: isTopAnchored,
+                        contextID: scrollID
+                    )
+                }
+            }
+            .onEnded { value in
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    if dragSession.isDraggingPanel {
+                        _ = dragSession.update(
+                            locationY: value.location.y,
+                            startLocationY: value.startLocation.y,
+                            translation: value.translation,
+                            currentSettledHeight: settled,
+                            bounds: bounds,
+                            fromScroll: fromScroll,
+                            scrollOffsetY: scrollOffsetY,
+                            inverted: isTopAnchored,
+                            contextID: scrollID
+                        )
+                    }
+                    guard let commit = dragSession.end(
+                        heights: detents,
+                        inverted: isTopAnchored,
+                        contextID: scrollID
+                    ) else {
+                        return
+                    }
+                    #if DEBUG
+                    let signpostID = NovaSignposts.panel.makeSignpostID()
+                    NovaSignposts.panel.emitEvent(
+                        "panelDragCommit",
+                        id: signpostID,
+                        "anchor=\(isTopAnchored ? "top" : "bottom", privacy: .public) h=\(Int(commit.height.rounded()), privacy: .public) preset=\(commit.preset, privacy: .public)"
+                    )
+                    #endif
+                    if let onDragCommit {
+                        onDragCommit(commit.preset, commit.position)
+                    } else {
+                        freePosition = commit.position
+                        if commit.preset != selection {
+                            onSelection(commit.preset)
+                        }
+                    }
                 }
             }
     }

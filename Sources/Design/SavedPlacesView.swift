@@ -687,6 +687,11 @@ private struct SavedPinCard: View {
             }
 
             Menu {
+                if let point = pin.resolvedCoordinate, let wazeURL = WazeHandoff.navigationURL(for: point) {
+                    Link(destination: wazeURL) {
+                        Label("Open in Waze", systemImage: "car.fill")
+                    }
+                }
                 Button {
                     onEdit()
                 } label: {
