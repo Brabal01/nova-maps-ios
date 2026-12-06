@@ -50,6 +50,48 @@ final class SearchJourneyTests: XCTestCase {
         XCTAssertEqual(engine.places.count, 2)
     }
 
+    func testThrottledAndOfflineFailuresPreserveUserQueryAndClassifyReason() async {
+        final class FailingProvider: PlaceSearchProvider {
+            var errorToThrow: Error = RoutingIssue.throttled
+            func suggest(_ query: String, region: MKCoordinateRegion, inVisibleRegion: Bool,
+                         onUpdate: @escaping @MainActor @Sendable ([PlaceSuggestion]) -> Void) {}
+            func results(for query: SearchQuery, region: MKCoordinateRegion, inVisibleRegion: Bool) async throws -> [PlaceResult] {
+                throw errorToThrow
+            }
+            func cancelSuggestions() {}
+            func cancelSearch() {}
+        }
+
+        let provider = FailingProvider()
+        let engine = SearchEngine(provider: provider)
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 49.59, longitude: 17.25),
+            span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+        )
+
+        engine.query = "Kavárna Olomouc"
+        engine.run(.text("Kavárna Olomouc"), region: region, bypassCache: true)
+        try? await Task.sleep(for: .milliseconds(60))
+        if case .failed = engine.state {
+            XCTAssertEqual(engine.failureReason, .throttled)
+            XCTAssertEqual(engine.query, "Kavárna Olomouc")
+            XCTAssertEqual(engine.diagnostics.requestState, "throttled")
+        } else {
+            XCTFail("Expected failed state on HTTP 429 throttled response")
+        }
+
+        provider.errorToThrow = RoutingIssue.offline
+        engine.run(.text("Kavárna Olomouc"), region: region, bypassCache: true)
+        try? await Task.sleep(for: .milliseconds(60))
+        if case .failed = engine.state {
+            XCTAssertEqual(engine.failureReason, .offline)
+            XCTAssertEqual(engine.query, "Kavárna Olomouc")
+            XCTAssertEqual(engine.diagnostics.requestState, "offline")
+        } else {
+            XCTFail("Expected failed state on offline response")
+        }
+    }
+
     private func makePlace(_ name: String, latitude: Double, longitude: Double) -> PlaceResult {
         let item = MKMapItem(placemark: MKPlacemark(
             coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude)

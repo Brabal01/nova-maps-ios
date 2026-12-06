@@ -776,6 +776,7 @@ private struct SavePlaceSheet: View {
             }
         }
         .presentationDetents([.medium])
+        .presentationBackground(NovaPalette.cardSolid)
     }
 }
 

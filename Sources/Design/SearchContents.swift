@@ -140,8 +140,17 @@ struct SearchContents: View {
                 }
             case .failed:
                 VStack(alignment: .leading, spacing: 10) {
-                    NovaNotice(title: offline ? "No internet connection" : "Search is temporarily unavailable",
-                               icon: offline ? "wifi.slash" : "exclamationmark.triangle", tone: .warning)
+                    let isOfflineFailure = offline || search.failureReason == .offline
+                    let isThrottledFailure = !isOfflineFailure && search.failureReason == .throttled
+                    NovaNotice(
+                        title: isOfflineFailure
+                            ? "No internet connection"
+                            : isThrottledFailure
+                            ? "Search rate limit reached. Try again shortly."
+                            : "Search is temporarily unavailable",
+                        icon: isOfflineFailure ? "wifi.slash" : isThrottledFailure ? "hourglass" : "exclamationmark.triangle",
+                        tone: .warning
+                    )
                         .accessibilityIdentifier("searchFailed")
                     Button(action: onRetry) {
                         Label("Try again", systemImage: "arrow.clockwise")

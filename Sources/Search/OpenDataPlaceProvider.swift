@@ -487,8 +487,10 @@ final class HybridPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
                     onUpdate(appleSuggestions)
                     return
                 }
-                // Augment sparse Apple autocomplete with Photon suggestions (F-006)
+                // Augment sparse Apple autocomplete with Photon suggestions (F-006).
+                // Cancel any prior Photon suggestion pass so intermediate Apple callbacks never race.
                 onUpdate(appleSuggestions)
+                self.photon.cancelSuggestions()
                 self.photon.suggest(query, region: region, inVisibleRegion: inVisibleRegion) { [weak self] photonSuggestions in
                     guard let self, self.suggestionGeneration == token else { return }
                     var merged = appleSuggestions

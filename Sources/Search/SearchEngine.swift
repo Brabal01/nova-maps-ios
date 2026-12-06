@@ -29,6 +29,12 @@ struct SearchDiagnosticsSnapshot: Equatable, Encodable, Sendable {
     var cacheEntryCount: Int = 0
 }
 
+enum SearchFailureReason: Equatable, Sendable {
+    case unavailable
+    case throttled
+    case offline
+}
+
 @MainActor @Observable
 final class SearchEngine {
     enum State {
@@ -74,6 +80,7 @@ final class SearchEngine {
     var inVisibleRegion = false
     private(set) var suggestions: [PlaceSuggestion] = []
     private(set) var state: State = .idle
+    private(set) var failureReason: SearchFailureReason = .unavailable
     private(set) var batch: ResultBatch?
     private(set) var diagnostics = SearchDiagnosticsSnapshot()
 
@@ -213,6 +220,7 @@ final class SearchEngine {
         if !retainingResults { batch = nil }
         lastQuery = query
         lastScope = restrictToRegion
+        failureReason = .unavailable
         state = .loading
         diagnostics = SearchDiagnosticsSnapshot(
             entryPoint: entryPoint,
@@ -298,8 +306,9 @@ final class SearchEngine {
                     )
                 } else {
                     Diagnostics.search.error("Place search failed, error code \(failure.code, privacy: .public)")
+                    self.failureReason = Self.classifyFailure(error)
                     self.state = .failed
-                    self.diagnostics.requestState = "failed"
+                    self.diagnostics.requestState = self.failureReason == .throttled ? "throttled" : self.failureReason == .offline ? "offline" : "failed"
                     self.diagnostics.intent = initialParsed.intent
                 }
             }
@@ -313,6 +322,7 @@ final class SearchEngine {
         lastScope = false
         resetWork()
         batch = nil
+        failureReason = .unavailable
         state = .idle
         diagnostics = SearchDiagnosticsSnapshot(
             entryPoint: .programmatic,
@@ -401,6 +411,29 @@ final class SearchEngine {
             cacheHit: false,
             cacheEntryCount: queryCache.count
         )
+    }
+
+    private static func classifyFailure(_ error: Error) -> SearchFailureReason {
+        if let issue = error as? RoutingIssue {
+            switch issue {
+            case .throttled: return .throttled
+            case .offline: return .offline
+            default: return .unavailable
+            }
+        }
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
+                return .offline
+            default:
+                return .unavailable
+            }
+        }
+        let nsError = error as NSError
+        if nsError.domain == MKError.errorDomain, nsError.code == MKError.Code.loadingThrottled.rawValue {
+            return .throttled
+        }
+        return .unavailable
     }
 
     private func finalizeBatch(
