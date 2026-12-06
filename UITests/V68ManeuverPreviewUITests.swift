@@ -80,10 +80,7 @@ final class V68ManeuverPreviewUITests: XCTestCase {
 
     @MainActor
     private func openSimulation(in app: XCUIApplication) {
-        let settings = app.buttons["openSettings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
+        openSettingsFromHome(in: app)
         let diagnostics = app.descendants(matching: .any)["openDiagnostics"].firstMatch
         reveal(diagnostics, in: app)
         diagnostics.tap()

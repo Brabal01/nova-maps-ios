@@ -138,13 +138,34 @@ enum RouteStyleSpec {
     static let alternativeFillWidth: CGFloat = 6.0
     static let alternativeCasingWidth: CGFloat = 9.5
 
-    static let drivingBlue = UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) // #007AFF
-    static let drivingCasingBlue = UIColor(red: 0.0, green: 0.30, blue: 0.78, alpha: 0.94)
-    static let drivingTranslucentFallbackBlue = UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 0.64)
-    static let walkingCyan = UIColor(red: 0.055, green: 0.647, blue: 0.914, alpha: 1.0) // #0EA5E9
-    static let walkingCasingCyan = UIColor(red: 0.012, green: 0.412, blue: 0.631, alpha: 0.88) // #0369A1
+    static let drivingBlue = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.141, green: 0.847, blue: 0.980, alpha: 1.0) // #24D8FA cyan in dark mode (Ref 08)
+            : UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0) // #0648F6 rich blue in light mode (Ref 02/03)
+    }
+    static let drivingCasingBlue = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.722, green: 0.957, blue: 1.000, alpha: 0.80) // pale cyan glow casing
+            : UIColor(red: 0.008, green: 0.184, blue: 0.659, alpha: 0.90)
+    }
+    static let drivingTranslucentFallbackBlue = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 0.64)
+    static let walkingCyan = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.149, green: 0.863, blue: 1.000, alpha: 1.0)
+            : UIColor(red: 0.039, green: 0.345, blue: 1.000, alpha: 1.0) // crisp dotted blue (Ref 09)
+    }
+    static let walkingCasingCyan = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.04, green: 0.10, blue: 0.22, alpha: 0.75)
+            : UIColor.white.withAlphaComponent(0.92)
+    }
     static let cyclingEmerald = UIColor(red: 0.06, green: 0.72, blue: 0.50, alpha: 1.0)
     static let cyclingCasingEmerald = UIColor(red: 0.02, green: 0.42, blue: 0.30, alpha: 0.65)
+    static let transitMint = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.196, green: 0.961, blue: 0.816, alpha: 1.0) // #32F5D0 (Ref 04)
+            : UIColor(red: 0.000, green: 0.490, blue: 0.396, alpha: 1.0) // #007D65
+    }
 }
 
 // V6.4.1: the previous `TranslucentTrafficCorridorRenderer` and `SegmentedDrivingRouteRenderer`
@@ -523,21 +544,16 @@ final class RouteOverlayManager {
                 renderer.lineWidth = RouteStyleSpec.cyclingFillWidth
             }
         case .alternative:
+            renderer.lineDashPattern = [10, 7]
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
                     ? UIColor.black.withAlphaComponent(0.55)
-                    : UIColor { traits in
-                        traits.userInterfaceStyle == .dark
-                            ? UIColor.black.withAlphaComponent(0.40)
-                            : UIColor.white.withAlphaComponent(0.72)
-                    }
+                    : NovaPalette.alternativeCasing
                 renderer.lineWidth = RouteStyleSpec.alternativeCasingWidth
             } else {
                 renderer.strokeColor = imageryContrast
-                    ? UIColor.systemGray4
-                    : UIColor { traits in
-                        traits.userInterfaceStyle == .dark ? .systemGray : .systemGray2
-                    }
+                    ? UIColor(red: 0.78, green: 0.74, blue: 1.0, alpha: 0.92)
+                    : NovaPalette.alternative
                 renderer.lineWidth = RouteStyleSpec.alternativeFillWidth
             }
         case .partial:
@@ -545,11 +561,12 @@ final class RouteOverlayManager {
             renderer.lineWidth = 5.5
             renderer.lineDashPattern = [8, 6]
         case .walking:
-            // Explicit owner requirement (V6.2 Milestone 5.2): continuous solid walking line in cyan (#0EA5E9),
-            // ZERO dots and ZERO dashes across planning, active walking, alternatives, and multimodal legs.
+            // Reference 09: crisp blue dotted pedestrian polyline over real walking geometry.
+            renderer.lineDashPattern = [1, 13]
+            renderer.lineCap = .round
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
-                    ? UIColor.white.withAlphaComponent(0.82)
+                    ? UIColor.white.withAlphaComponent(0.88)
                     : RouteStyleSpec.walkingCasingCyan
                 renderer.lineWidth = RouteStyleSpec.walkingCasingWidth
             } else {
@@ -570,11 +587,11 @@ final class RouteOverlayManager {
             renderer.lineCap = .butt
             renderer.lineJoin = .round
         case let .transit(hexColor):
-            let color = hexColor.flatMap(Self.color(fromHex:)) ?? RouteStyleSpec.drivingBlue
+            let color = hexColor.flatMap(Self.color(fromHex:)) ?? RouteStyleSpec.transitMint
             if line.isCasing {
                 renderer.strokeColor = imageryContrast
                     ? UIColor.white.withAlphaComponent(0.75)
-                    : color.withAlphaComponent(0.38)
+                    : color.withAlphaComponent(0.42)
                 renderer.lineWidth = RouteStyleSpec.transitCasingWidth
             } else {
                 renderer.strokeColor = color

@@ -71,10 +71,7 @@ final class V62VisualVerificationTests: XCTestCase {
     @MainActor
     func testV62TrafficSettingsAndAppleFallbackDisclosure() {
         let app = launchNova()
-        let settings = app.buttons["openSettings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 12))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
+        openSettingsFromHome(in: app)
 
         let trafficLink = app.descendants(matching: .any)["trafficSettingsLink"].firstMatch
         reveal(trafficLink, in: app)
@@ -83,6 +80,6 @@ final class V62VisualVerificationTests: XCTestCase {
         XCTAssertTrue(app.switches["appleTrafficFallbackToggle"].firstMatch.waitForExistence(timeout: 5))
         capture("54-v62-traffic-settings-global-and-fallback")
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["settingsBackButton"].tap()
     }
 }

@@ -48,7 +48,7 @@ final class V63NavigationAndRenderingTests: XCTestCase {
             }
         }
         XCTAssertEqual(selectedFillWidth, RouteStyleSpec.drivingFillWidth)
-        XCTAssertFalse(walkingHasDashes, "Walking route must remain continuous solid cyan")
+        XCTAssertTrue(walkingHasDashes, "Walking route must render dotted pedestrian line per Reference 09")
     }
 
     // MARK: - B2: Smooth Navigation Recenter State Machine

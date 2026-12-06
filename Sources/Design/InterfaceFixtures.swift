@@ -9,6 +9,9 @@ enum InterfaceFixtures {
     static var recentHistoryEnabled: Bool {
         ProcessInfo.processInfo.arguments.contains("--nova-uitest-recent-history")
     }
+    static var favoritesEnabled: Bool {
+        ProcessInfo.processInfo.arguments.contains("--nova-uitest-seed-favorites")
+    }
     static var cityViewportEnabled: Bool {
         enabled || ProcessInfo.processInfo.arguments.contains("--nova-uitest-apple-search")
     }
@@ -17,6 +20,22 @@ enum InterfaceFixtures {
         center: CLLocationCoordinate2D(latitude: 49.594, longitude: 17.251),
         latitudinalMeters: 1_850, longitudinalMeters: 1_850
     )
+
+    static func seedFavorites(in library: LocalLibrary) {
+        let spots: [(String, SavedPinRole, Double, Double)] = [
+            ("Olomoucký orloj", .favorite, 49.5941, 17.2512),
+            ("Galerie Šantovka", .favorite, 49.5892, 17.2546),
+            ("Smetanovy sady", .favorite, 49.5904, 17.2485)
+        ]
+        for (name, role, lat, lon) in spots {
+            if let point = GeoPoint(latitude: lat, longitude: lon) {
+                library.save(reference: .coordinate(point), name: name, role: role)
+            }
+        }
+        library.record("Kavárna Olomouc")
+        library.record("Náměstí Republiky")
+        library.record("Univerzita Palackého")
+    }
 
     static func seedRecentHistory(in library: LocalLibrary) {
         let entries: [(String, String, Double, Double)] = [

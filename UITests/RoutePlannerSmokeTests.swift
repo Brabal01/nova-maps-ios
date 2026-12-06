@@ -7,7 +7,7 @@ final class RoutePlannerSmokeTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let planner = app.buttons["openRoutePlanner"]
+        let planner = app.buttons["routeMode.driving"]
         XCTAssertTrue(planner.waitForExistence(timeout: 10))
         planner.tap()
 

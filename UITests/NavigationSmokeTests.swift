@@ -9,9 +9,6 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
         capture("09-driving-navigation")
-        let pitch = app.buttons["navigationPitch"]
-        XCTAssertTrue(pitch.exists)
-        pitch.tap()
         let overview = app.buttons["navigationOverview"]
         XCTAssertTrue(overview.waitForExistence(timeout: 5))
         overview.tap()
@@ -20,6 +17,9 @@ final class NavigationSmokeTests: XCTestCase {
         recentre.tap()
 
         app.buttons["navigationOptions"].tap()
+        let pitch = app.buttons["navigationPitch"]
+        XCTAssertTrue(pitch.waitForExistence(timeout: 5))
+        pitch.tap()
         app.buttons["Navigation settings"].tap()
         let guidance = app.descendants(matching: .any)["navigationVoiceGuidance"].firstMatch
         XCTAssertTrue(guidance.waitForExistence(timeout: 5))
@@ -50,9 +50,7 @@ final class NavigationSmokeTests: XCTestCase {
     @MainActor
     func testFreeDriveHasMapControlsWithoutGuidedRoute() {
         let app = launchNova()
-        let free = app.buttons["openFreeDrive"]
-        XCTAssertTrue(free.waitForExistence(timeout: 10))
-        free.tap()
+        openFreeDriveFromHome(in: app)
         let skipRoadSetup = app.alerts.buttons["Skip road setup"]
         if skipRoadSetup.waitForExistence(timeout: 3) { skipRoadSetup.tap() }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -64,15 +62,15 @@ final class NavigationSmokeTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["navigationInstruction"].firstMatch.exists)
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         capture("11-free-drive")
-        app.buttons["navigationPitch"].tap()
         app.buttons["navigationOptions"].tap()
+        app.buttons["navigationPitch"].tap()
         app.buttons["Parked car"].tap()
         XCTAssertTrue(app.navigationBars["Parked car"].waitForExistence(timeout: 6))
         XCTAssertTrue(app.buttons["saveParkedCar"].exists || app.buttons["Walk to parked car"].exists)
         capture("67-v7-parked-car")
         app.navigationBars.buttons["Done"].tap()
         endActiveNavigation(in: app)
-        XCTAssertTrue(free.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["openHomeMenu"].waitForExistence(timeout: 6))
     }
 
     @MainActor
@@ -102,10 +100,7 @@ final class NavigationSmokeTests: XCTestCase {
     @MainActor
     func testRoadIntelligencePrivacySettingAndAttribution() {
         let app = launchNova()
-        let settings = app.buttons["openSettings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
+        openSettingsFromHome(in: app)
         let link = app.descendants(matching: .any)["roadIntelligenceSettings"].firstMatch
         reveal(link, in: app)
         link.tap()
@@ -125,9 +120,7 @@ final class NavigationSmokeTests: XCTestCase {
     @MainActor
     func testLabeledFreeDriveFixedCameraAndAverageSpeed() {
         let app = launchNova(arguments: ["--ui-test-free-drive-road"])
-        let freeDrive = app.buttons["openFreeDrive"]
-        XCTAssertTrue(freeDrive.waitForExistence(timeout: 10))
-        freeDrive.tap()
+        openFreeDriveFromHome(in: app)
         XCTAssertTrue(app.staticTexts["freeDriveTitle"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["navigationSimulationBanner"].firstMatch.exists)
         let camera = app.descendants(matching: .any)["roadAlertCard"].firstMatch
@@ -176,10 +169,7 @@ final class NavigationSmokeTests: XCTestCase {
 
     @MainActor
     private func openSimulation(_ id: String, in app: XCUIApplication) {
-        let settings = app.buttons["openSettings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
+        openSettingsFromHome(in: app)
         let diagnostics = app.descendants(matching: .any)["openDiagnostics"].firstMatch
         reveal(diagnostics, in: app)
         diagnostics.tap()

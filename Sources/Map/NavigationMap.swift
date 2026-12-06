@@ -278,41 +278,84 @@ struct NavigationCameraFrame: Equatable {
 final class NavigationMapPin: NSObject, MKAnnotation {
     @objc dynamic var coordinate: CLLocationCoordinate2D
     var bearing: Double
+    var isWalking: Bool
 
     init(_ frame: NavigationCameraFrame) {
         coordinate = frame.visualPoint.coordinate
         bearing = frame.heading
+        isWalking = frame.walking
         super.init()
     }
 }
 
 final class NavigationMapPinView: MKAnnotationView {
+    private let halo = UIView()
+    private let badge = UIView()
     private let glyph = UIImageView(image: UIImage(systemName: "location.north.fill"))
+    private var currentWalking = false
 
     override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
-        frame = CGRect(x: 0, y: 0, width: 40, height: 40)
+        frame = CGRect(x: 0, y: 0, width: 58, height: 58)
         displayPriority = .required
         collisionMode = .circle
         canShowCallout = false
-        glyph.frame = CGRect(x: 4, y: 3, width: 32, height: 32)
+        backgroundColor = .clear
+
+        halo.frame = bounds
+        halo.layer.cornerRadius = 29
+        halo.backgroundColor = UIColor(red: 0.14, green: 0.62, blue: 1.0, alpha: 0.24)
+        addSubview(halo)
+
+        badge.frame = CGRect(x: 9, y: 9, width: 40, height: 40)
+        badge.layer.cornerRadius = 20
+        badge.backgroundColor = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0)
+        badge.layer.borderColor = UIColor.white.cgColor
+        badge.layer.borderWidth = 3
+        badge.layer.shadowRadius = 6
+        badge.layer.shadowOpacity = 0.34
+        badge.layer.shadowOffset = .zero
+        addSubview(badge)
+
+        glyph.frame = CGRect(x: 8, y: 7, width: 24, height: 24)
         glyph.contentMode = .scaleAspectFit
         glyph.tintColor = .white
-        backgroundColor = .systemBlue
-        layer.cornerRadius = 20
-        layer.shadowRadius = 5
-        layer.shadowOpacity = 0.38
-        layer.shadowOffset = .zero
-        layer.borderColor = UIColor.white.cgColor
-        layer.borderWidth = 2
-        addSubview(glyph)
+        badge.addSubview(glyph)
+
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Navigation position")
+        if let pin = annotation as? NavigationMapPin {
+            configure(walking: pin.isWalking)
+        }
     }
 
     required init?(coder: NSCoder) { return nil }
 
+    func configure(walking: Bool) {
+        guard currentWalking != walking else { return }
+        currentWalking = walking
+        if walking {
+            badge.backgroundColor = UIColor.white
+            badge.layer.borderColor = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 0.30).cgColor
+            glyph.image = UIImage(systemName: "figure.walk")
+            glyph.tintColor = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0)
+            glyph.transform = .identity
+        } else {
+            badge.backgroundColor = UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0)
+            badge.layer.borderColor = UIColor.white.cgColor
+            glyph.image = UIImage(systemName: "location.north.fill")
+            glyph.tintColor = .white
+        }
+    }
+
     func rotate(relativeHeading: Double) {
+        if let pin = annotation as? NavigationMapPin {
+            configure(walking: pin.isWalking)
+        }
+        guard !currentWalking else {
+            glyph.transform = .identity
+            return
+        }
         glyph.transform = CGAffineTransform(rotationAngle: relativeHeading * .pi / 180)
     }
 }
@@ -532,6 +575,7 @@ final class NavigationCameraController {
     private func updatePin(on map: MKMapView, frame: NavigationCameraFrame, effectiveHeading: Double, animated: Bool) {
         if let pin {
             pin.bearing = effectiveHeading
+            pin.isWalking = frame.walking
             if animated {
                 UIView.animate(withDuration: 0.34, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
                     pin.coordinate = frame.visualPoint.coordinate

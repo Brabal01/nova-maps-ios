@@ -34,7 +34,7 @@ final class V8EndToEndJourneyTests: XCTestCase {
         app.buttons["closeRoutePlanner"].tap()
         app.buttons["closePlaceDetail"].tap()
         app.buttons["cancelPlaceSearch"].tap()
-        XCTAssertTrue(app.buttons["openRoutePlanner"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["routeMode.driving"].waitForExistence(timeout: 5))
     }
 
     func testUninterruptedTransitStopBoardTripAndReturn() {
@@ -80,9 +80,7 @@ final class V8EndToEndJourneyTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["TEST FIXTURE"].waitForExistence(timeout: 6))
         app.buttons["Done"].firstMatch.tap()
 
-        let freeDrive = app.buttons["openFreeDrive"]
-        XCTAssertTrue(freeDrive.waitForExistence(timeout: 6))
-        freeDrive.tap()
+        openFreeDriveFromHome(in: app)
         XCTAssertTrue(app.descendants(matching: .any)["freeDriveTitle"].firstMatch.waitForExistence(timeout: 8))
         capture("76-v8-dark-freedrive")
         endActiveNavigation(in: app)

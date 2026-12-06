@@ -26,6 +26,7 @@ struct LibraryExperience: View {
     let onSelectHistoryQuery: (String) -> Void
     let onSelectTransitStop: (TransitStopSummary) -> Void
     let onOpenRouteRecord: (RouteRecord) -> Void
+    var onSelectTab: ((NovaAppTab) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var tab: SectionTab = .places
@@ -54,6 +55,10 @@ struct LibraryExperience: View {
                 routesTab
             case .history:
                 historyTab
+            }
+
+            if let onSelectTab {
+                NovaBottomTabBar(activeTab: .saved, onSelect: onSelectTab)
             }
         }
         .background(NovaPalette.canvas)

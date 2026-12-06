@@ -25,6 +25,19 @@ struct PlaceDetailView: View {
         case loading, available(MKLookAroundScene), noCoverage, failed
     }
 
+    private enum DetailTab: String, CaseIterable, Identifiable {
+        case overview, photos, more
+        var id: String { rawValue }
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .overview: "Overview"
+            case .photos: "Photos"
+            case .more: "More"
+            }
+        }
+    }
+
     let selection: MapSelection
     let map: MapEngine
     let library: LocalLibrary
@@ -36,13 +49,16 @@ struct PlaceDetailView: View {
     var onStepResult: ((Int) -> Void)? = nil
     let onRoute: () -> Void
     let onMeasure: () -> Void
+    var onClose: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var scheme
     @State private var sheet: Sheet?
     @State private var imagery: Imagery = .loading
     @State private var enrichment = PlaceEnrichmentService()
     @State private var hoursExpanded = false
     @State private var copiedCoordinates = false
+    @State private var activeTab: DetailTab = .overview
 
     private var category: PlaceCategory? {
         selection.item.flatMap { item in
@@ -65,6 +81,19 @@ struct PlaceDetailView: View {
         return enrichment.details?.website
     }
 
+    private var hasPhotosSection: Bool {
+        if let photos = enrichment.details?.photos, !photos.isEmpty { return true }
+        if case .available = imagery { return true }
+        return false
+    }
+
+    private var availableTabs: [DetailTab] {
+        var tabs: [DetailTab] = [.overview]
+        if hasPhotosSection { tabs.append(.photos) }
+        tabs.append(.more)
+        return tabs
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let idx = batchIndex, batchCount > 1, let onStepResult {
@@ -83,23 +112,38 @@ struct PlaceDetailView: View {
                         }
                     }
                 )
-            actionBar
-            if let photos = enrichment.details?.photos, !photos.isEmpty {
-                photoGallery(photos)
+
+            if activeTab == .overview {
+                if let photos = enrichment.details?.photos, !photos.isEmpty {
+                    photoGallery(photos)
+                }
+                addressAndShareRow
+                if let hours = enrichment.details?.openingHours {
+                    openingHoursCard(hours)
+                }
+                actionBar
+                if let description = enrichment.details?.description, !description.isEmpty {
+                    descriptionCard(description, source: enrichment.details?.descriptionSource)
+                }
+                if let amenities = enrichment.details?.amenities, !amenities.isEmpty {
+                    amenitiesStrip(amenities)
+                }
+                imageryContent
+                informationCard
+                attributionFooter
+            } else if activeTab == .photos {
+                if let photos = enrichment.details?.photos, !photos.isEmpty {
+                    photoGallery(photos)
+                }
+                imageryContent
+                attributionFooter
+            } else {
+                moreActionsSection
+                externalMapsCard
+                attributionFooter
             }
-            if let hours = enrichment.details?.openingHours {
-                openingHoursCard(hours)
-            }
-            if let description = enrichment.details?.description, !description.isEmpty {
-                descriptionCard(description, source: enrichment.details?.descriptionSource)
-            }
-            if let amenities = enrichment.details?.amenities, !amenities.isEmpty {
-                amenitiesStrip(amenities)
-            }
-            imageryContent
-            informationCard
-            externalMapsCard
-            attributionFooter
+
+            detailSectionTabs
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(item: $sheet) { requested in
@@ -116,6 +160,7 @@ struct PlaceDetailView: View {
         }
         .task(id: selection.id) {
             hoursExpanded = false
+            activeTab = .overview
             async let lookAroundTask: Void = loadImagery()
             if let settings {
                 enrichment.enrich(selection: selection, settings: settings, isOffline: isOffline)
@@ -172,105 +217,163 @@ struct PlaceDetailView: View {
     }
 
     private var heading: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(selection.title)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("placeTitle")
-                Spacer(minLength: 4)
-                Menu {
-                    if let existing = library.existingPin(for: selection.reference) {
-                        Button {
-                            library.togglePinnedDestination(existing.id)
-                            NovaHaptics.selection()
-                        } label: {
-                            Label(
-                                library.isPinnedDestination(existing.id)
-                                    ? "Unpin from Search"
-                                    : "Pin in Search",
-                                systemImage: library.isPinnedDestination(existing.id) ? "pin.slash" : "pin"
-                            )
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(selection.title)
+                        .font(.system(size: 23, weight: .bold))
+                        .foregroundStyle(NovaPalette.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("placeTitle")
+
+                    HStack(spacing: 6) {
+                        if let category {
+                            Text(category.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(NovaPalette.textSecondary)
+                        }
+                        if let origin = map.routingLocation() {
+                            if category != nil {
+                                Text("·").foregroundStyle(NovaPalette.textSecondary)
+                            }
+                            Text(units.format(meters: origin.distance(to: selection.point), locale: locale))
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(NovaPalette.textSecondary)
                         }
                     }
-                    if let shareURL {
-                        ShareLink(item: shareURL) {
-                            Label("Share place", systemImage: "square.and.arrow.up")
-                        }
-                    }
-                    Button {
-                        UIPasteboard.general.string = selection.point.copyText
-                        copiedCoordinates = true
-                        NovaHaptics.selection()
-                    } label: {
-                        Label("Copy coordinates", systemImage: "doc.on.doc")
-                    }
-                    Button {
-                        NovaHaptics.selection()
-                        onMeasure()
-                    } label: {
-                        Label("Measure distance", systemImage: "ruler")
-                    }
-                    if let appleURL = appleMapsURL {
-                        Link(destination: appleURL) {
-                            Label("Open in Apple Maps", systemImage: "map")
-                        }
-                    }
-                    if let wazeURL = Self.wazeURL(for: selection.point) {
-                        Link(destination: wazeURL) {
-                            Label("Open in Waze", systemImage: "car.fill")
-                        }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .novaHitTarget()
+                    .lineLimit(1)
                 }
-                .accessibilityLabel("More actions for \(selection.title)")
-                .accessibilityIdentifier("placeMoreActions")
-            }
-
-            HStack(spacing: 8) {
-                if let category {
-                    let tint = Color(uiColor: category.markerTint)
-                    HStack(spacing: 5) {
-                        Image(systemName: category.symbol)
-                            .font(.caption.weight(.bold))
-                        Text(category.title)
-                            .font(.caption.weight(.bold))
+                Spacer(minLength: 8)
+                if let onClose {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(NovaPalette.textPrimary)
+                            .frame(width: 36, height: 36)
+                            .background(NovaPalette.cardElevated, in: Circle())
+                            .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
-                    .foregroundStyle(tint)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(tint.opacity(0.14), in: Capsule())
+                    .buttonStyle(NovaPressButtonStyle())
+                    .accessibilityLabel("Close place")
+                    .accessibilityIdentifier("closePlaceDetail")
                 }
-
-                if let hours = enrichment.details?.openingHours {
-                    openingStatusBadge(hours.state)
-                }
-
-                if let origin = map.routingLocation() {
-                    HStack(spacing: 4) {
-                        Image(systemName: "location.fill")
-                            .font(.caption2)
-                        Text(units.format(meters: origin.distance(to: selection.point), locale: locale))
-                            .font(.caption.weight(.semibold).monospacedDigit())
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(NovaPalette.inset, in: Capsule())
-                }
-            }
-
-            if let item = selection.item, let address = PlaceResult.shortAddress(of: item), !address.isEmpty {
-                Text(address)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
             }
         }
+    }
+
+    @ViewBuilder
+    private var addressAndShareRow: some View {
+        let shortAddress = selection.item.flatMap { PlaceResult.shortAddress(of: $0) }
+        let fullAddress = selection.item?.placemark.title
+        let displayAddress = (shortAddress?.isEmpty == false ? shortAddress : nil) ?? fullAddress ?? selection.point.displayText(locale: locale)
+
+        HStack(spacing: 12) {
+            Image(systemName: "mappin.circle.fill")
+                .font(.title3)
+                .foregroundStyle(NovaPalette.accent)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayAddress)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(NovaPalette.textPrimary)
+                    .lineLimit(2)
+                if let shortAddress, let fullAddress, fullAddress != shortAddress, !fullAddress.isEmpty {
+                    Text(fullAddress)
+                        .font(.caption)
+                        .foregroundStyle(NovaPalette.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let shareURL {
+                ShareLink(item: shareURL) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(NovaPalette.textPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(NovaPalette.cardElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Share place")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var moreActionsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let existing = library.existingPin(for: selection.reference) {
+                Button {
+                    library.togglePinnedDestination(existing.id)
+                    NovaHaptics.selection()
+                } label: {
+                    infoRow(
+                        icon: library.isPinnedDestination(existing.id) ? "pin.slash" : "pin",
+                        tint: NovaPalette.accent,
+                        text: Text(library.isPinnedDestination(existing.id) ? "Unpin from Search" : "Pin in Search"),
+                        showsChevron: true
+                    )
+                }
+                .buttonStyle(.plain)
+                .novaGlassCard(radius: 16)
+            }
+
+            if let phone = effectivePhone, let dial = dialURL(phone) {
+                Link(destination: dial) {
+                    infoRow(icon: "phone.fill", tint: .green, text: Text(phone), showsChevron: true)
+                }
+                .novaGlassCard(radius: 16)
+            }
+
+            if let wazeURL = Self.wazeURL(for: selection.point) {
+                Link(destination: wazeURL) {
+                    infoRow(icon: "car.fill", tint: NovaPalette.accent, text: Text("Open in Waze"), showsChevron: true)
+                }
+                .novaGlassCard(radius: 16)
+            }
+
+            Button(action: onMeasure) {
+                infoRow(icon: "ruler", tint: NovaPalette.accent, text: Text("Measure distance"), showsChevron: true)
+            }
+            .buttonStyle(.plain)
+            .novaGlassCard(radius: 16)
+            .accessibilityIdentifier("startMeasurementMore")
+        }
+    }
+
+    private var detailSectionTabs: some View {
+        HStack(spacing: 4) {
+            ForEach(availableTabs) { tab in
+                let isSelected = activeTab == tab
+                Button {
+                    NovaHaptics.selection()
+                    withAnimation(.snappy(duration: 0.2)) {
+                        activeTab = tab
+                    }
+                } label: {
+                    Text(tab.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isSelected ? Color.white : NovaPalette.textSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background {
+                            if isSelected {
+                                Capsule().fill(NovaPalette.primaryFillGradient(for: scheme))
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(NovaPalette.card, in: Capsule())
+        .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
     }
 
     @ViewBuilder
@@ -315,43 +418,50 @@ struct PlaceDetailView: View {
     }
 
     private var actionBar: some View {
-        VStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button(action: {
                 NovaHaptics.impact(.light)
                 onRoute()
             }) {
-                Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                HStack(spacing: 8) {
+                    Image(systemName: "location.fill")
+                        .font(.subheadline.weight(.bold))
+                        .accessibilityHidden(true)
+                    Text("Directions")
+                        .font(.headline.weight(.bold))
+                }
             }
-            .buttonStyle(NovaPrimaryActionStyle())
+            .buttonStyle(NovaMintActionStyle())
             .accessibilityIdentifier("directionsForPlace")
 
-            HStack(spacing: 8) {
-                if selection.reference != nil {
-                    let isSaved = library.existingPin(for: selection.reference) != nil
-                    Button {
-                        NovaHaptics.selection()
-                        sheet = .save
-                    } label: {
-                        secondaryActionTile(
-                            title: isSaved ? "Saved" : "Save",
-                            icon: isSaved ? "bookmark.fill" : "bookmark",
-                            tint: NovaPalette.accent
-                        )
+            if selection.reference != nil {
+                let isSaved = library.existingPin(for: selection.reference) != nil
+                Button {
+                    NovaHaptics.selection()
+                    sheet = .save
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(isSaved ? NovaPalette.favoritePink : NovaPalette.textPrimary)
+                        Text(isSaved ? "Saved" : "Save")
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(NovaPalette.textPrimary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(isSaved ? "Saved" : "Save place")
-                    .accessibilityIdentifier("savePlaceButton")
+                    .padding(.horizontal, 18)
+                    .frame(minWidth: 112, minHeight: 54)
+                    .background(NovaPalette.cardElevated, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .strokeBorder(
+                                scheme == .dark ? NovaPalette.accentViolet.opacity(0.45) : NovaPalette.cardBorder,
+                                lineWidth: 1
+                            )
+                    )
                 }
-                if let shareURL {
-                    ShareLink(item: shareURL) {
-                        secondaryActionTile(title: "Share", icon: "square.and.arrow.up", tint: NovaPalette.accent)
-                    }
-                }
-                if let phone = effectivePhone, let dial = dialURL(phone) {
-                    Link(destination: dial) {
-                        secondaryActionTile(title: "Call", icon: "phone", tint: NovaPalette.accent)
-                    }
-                }
+                .buttonStyle(NovaPressButtonStyle())
+                .accessibilityLabel(isSaved ? "Saved" : "Save place")
+                .accessibilityIdentifier("savePlaceButton")
             }
         }
     }

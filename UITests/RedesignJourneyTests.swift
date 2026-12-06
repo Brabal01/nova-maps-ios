@@ -36,9 +36,8 @@ final class RedesignJourneyTests: XCTestCase {
             scroll.swipeUp()
             XCTAssertTrue(app.buttons["cancelPlaceSearch"].isHittable)
             app.buttons["cancelPlaceSearch"].tap()
-            XCTAssertTrue(app.buttons["openRoutePlanner"].waitForExistence(timeout: 5))
-            XCTAssertFalse(scroll.exists)
-            XCTAssertFalse(viewport.exists)
+            XCTAssertTrue(app.buttons["routeMode.driving"].waitForExistence(timeout: 5))
+            XCTAssertTrue(waitForNoKeyboard(in: app))
         }
     }
 
@@ -72,7 +71,7 @@ final class RedesignJourneyTests: XCTestCase {
         app.buttons["closePlaceDetail"].tap()
         XCTAssertTrue(app.buttons["cancelPlaceSearch"].waitForExistence(timeout: 5))
         app.buttons["cancelPlaceSearch"].tap()
-        XCTAssertTrue(app.buttons["openRoutePlanner"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["routeMode.driving"].waitForExistence(timeout: 5))
     }
 
     func testLayersAndForegroundRoundTrip() {
@@ -137,6 +136,121 @@ final class RedesignJourneyTests: XCTestCase {
         start.tap()
         XCTAssertTrue(app.descendants(matching: .any)["navigationLaneGuidance"].firstMatch.waitForExistence(timeout: 10))
         capture("46-roundabout-sign-and-lanes")
+        endActiveNavigation(in: app)
+    }
+
+    func testTenReferenceLightSuite() {
+        let app = launchNova(
+            arguments: [
+                "--nova-uitest-fixtures", "--nova-uitest-recent-history",
+                "--nova-uitest-seed-favorites", "--nova-uitest-signs",
+                "-map.appearance", "light"
+            ],
+            language: "cs", locale: "cs_CZ"
+        )
+
+        // Ref 01: Light Home Map
+        let search = app.textFields["placeSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        capture("81-ref01-home-light")
+
+        // Ref 10: Light Search & Results (top-anchored card over live map)
+        search.tap()
+        search.typeText("Restaurace\n")
+        XCTAssertTrue(waitForNoKeyboard(in: app))
+        let rows = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        capture("90-ref10-search-light")
+
+        // Open place detail -> Route Preview (Ref 02)
+        rows.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 6))
+        app.buttons["directionsForPlace"].tap()
+        let start = app.buttons["startGuidance"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        capture("82-ref02-route-preview-light")
+
+        // Ref 03: Light Driving Guidance with lanes & Then
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        capture("83-ref03-driving-light")
+        endActiveNavigation(in: app)
+
+        // Ref 09: Light Walking Guidance with dotted blue route
+        let walkMode = app.buttons["routeMode.walking"]
+        XCTAssertTrue(walkMode.waitForExistence(timeout: 8))
+        walkMode.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        capture("89-ref09-walking-light")
+        endActiveNavigation(in: app)
+    }
+
+    func testTenReferenceDarkSuite() {
+        let app = launchNova(
+            arguments: [
+                "--nova-uitest-fixtures", "--nova-uitest-recent-history",
+                "--nova-uitest-seed-favorites", "--nova-uitest-signs",
+                "-map.appearance", "dark"
+            ],
+            language: "cs", locale: "cs_CZ"
+        )
+
+        let search = app.textFields["placeSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        capture("92-home-dark")
+
+        // Layers Dark
+        app.buttons["mapLayersButton"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["floatingLayersPanel"].firstMatch.waitForExistence(timeout: 5))
+        capture("91-layers-dark")
+        app.buttons["closeLayersPanel"].tap()
+
+        // Ref 07: Dark Settings
+        openSettingsFromHome(in: app)
+        capture("87-ref07-settings-dark")
+        app.buttons["settingsBackButton"].tap()
+
+        // Ref 05: Dark Search Results
+        XCTAssertTrue(search.waitForExistence(timeout: 6))
+        search.tap()
+        search.typeText("Restaurace\n")
+        XCTAssertTrue(waitForNoKeyboard(in: app))
+        let rows = app.buttons.matching(identifier: "searchResultRow")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        capture("85-ref05-search-dark")
+
+        // Ref 06: Dark Place Detail
+        rows.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["placeTitle"].waitForExistence(timeout: 6))
+        capture("86-ref06-place-detail-dark")
+
+        // Route Preview -> Dark Driving Guidance (Ref 08)
+        app.buttons["directionsForPlace"].tap()
+        let start = app.buttons["startGuidance"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].firstMatch.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        capture("88-ref08-driving-dark")
+        endActiveNavigation(in: app)
+
+        // Ref 04: Dark Active Transit Guidance
+        let transitMode = app.buttons["routeMode.transit"]
+        XCTAssertTrue(transitMode.waitForExistence(timeout: 8))
+        transitMode.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        reveal(start, in: app)
+        start.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["transitNavigationCard"].firstMatch.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        capture("84-ref04-transit-dark")
         endActiveNavigation(in: app)
     }
 }

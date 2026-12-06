@@ -209,6 +209,7 @@ final class RoutePlanningTests: XCTestCase {
         throw RoutingIssue.unavailable
     }
 
+    @MainActor
     func testSwitchingModeClearsPreviousModeRouteImmediately() async throws {
         let suite = "RoutePlanningTests.modeSwitch.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -227,7 +228,7 @@ final class RoutePlanningTests: XCTestCase {
         session.open(destination: .coordinate(end))
         session.setWaypoint(.coordinate(start), target: .start)
         session.start()
-        try await waitUntil { session.selected != nil }
+        try await waitFor { session.selected != nil }
         XCTAssertEqual(session.draft.mode, .driving)
         XCTAssertNotNil(session.selected)
         XCTAssertNotNil(session.lastAcceptedPlan)

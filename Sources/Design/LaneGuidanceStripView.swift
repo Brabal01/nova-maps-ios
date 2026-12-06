@@ -1,58 +1,74 @@
 import SwiftUI
 
 /// Unified compact multi-lane guidance strip supporting single and combined directions,
-/// straight-through multi-lane highlighting, preferred follow-up lane emphasis, and light/dark themes.
+/// straight-through multi-lane highlighting, preferred follow-up lane emphasis, and light/dark themes (Refs 03 & 08).
 struct LaneGuidanceStripView: View {
     let guidance: LaneGuidance
     var onDarkBackground: Bool = true
     var compact: Bool = false
 
+    @Environment(\.colorScheme) private var scheme
+
+    private var activeTileFill: Color {
+        scheme == .dark
+            ? Color(red: 0.000, green: 0.800, blue: 1.000) // luminous cyan #00CCFF (Ref 08)
+            : Color(red: 0.000, green: 0.478, blue: 1.000) // vivid blue #007AFF (Ref 03)
+    }
+
     var body: some View {
         let lanes = guidance.lanesInTravelOrder
         let glyphSize: CGFloat = lanes.count > 8 ? 18 : lanes.count > 5 ? 22 : (compact ? 22 : 28)
-        HStack(spacing: lanes.count > 6 ? 3 : (compact ? 4 : 6)) {
+        HStack(spacing: 0) {
             ForEach(Array(lanes.enumerated()), id: \.offset) { index, lane in
                 if index > 0 {
-                    Rectangle()
-                        .fill(dividerColor)
-                        .frame(width: 1, height: glyphSize * 0.82)
+                    DashedLaneDivider()
+                        .stroke(
+                            Color.white.opacity(scheme == .dark ? 0.28 : 0.34),
+                            style: StrokeStyle(lineWidth: 1.25, dash: [4, 3])
+                        )
+                        .frame(width: 1.5, height: glyphSize * 1.15)
                 }
+
+                let isHighlighted = lane.isPreferred || lane.recommended
                 LaneGlyphView(
                     lane: lane,
-                    onDarkBackground: onDarkBackground,
+                    onDarkBackground: true,
                     size: glyphSize
                 )
-                .padding(.horizontal, lanes.count > 6 ? 2 : (compact ? 3 : 5))
-                .padding(.vertical, compact ? 2 : 4)
+                .padding(.horizontal, lanes.count > 6 ? 4 : (compact ? 6 : 12))
+                .padding(.vertical, compact ? 4 : 7)
+                .frame(maxWidth: compact ? nil : .infinity)
                 .background {
                     if lane.isPreferred {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(NovaPalette.accent.opacity(onDarkBackground ? 0.34 : 0.16))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(activeTileFill)
+                            .shadow(color: activeTileFill.opacity(scheme == .dark ? 0.50 : 0.28), radius: 8, y: 0)
                     } else if lane.recommended {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(NovaPalette.accent.opacity(onDarkBackground ? 0.18 : 0.10))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(activeTileFill.opacity(0.62))
                     }
                 }
+                .padding(.horizontal, isHighlighted ? 3 : 1)
             }
         }
-        .padding(.horizontal, compact ? 8 : 12)
-        .padding(.vertical, compact ? 4 : 6)
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 4 : 5)
         .frame(maxWidth: compact ? nil : .infinity)
-        .background {
-            if onDarkBackground {
-                Color.black.opacity(0.22)
-            } else {
-                NovaPalette.inset.opacity(0.65)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: compact ? 10 : 12, style: .continuous))
+        .background(
+            NovaPalette.laneStripFill(for: scheme),
+            in: RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: compact ? 12 : 16, style: .continuous)
+                .strokeBorder(
+                    scheme == .dark ? NovaPalette.cyanEdge.opacity(0.50) : Color.white.opacity(0.22),
+                    lineWidth: 1.1
+                )
+        )
+        .shadow(color: .black.opacity(scheme == .dark ? 0.38 : 0.14), radius: 8, y: 2)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilitySummary)
         .accessibilityIdentifier("navigationLaneGuidance")
-    }
-
-    private var dividerColor: Color {
-        onDarkBackground ? Color.white.opacity(0.18) : Color.primary.opacity(0.14)
     }
 
     private var accessibilitySummary: String {
@@ -68,6 +84,15 @@ struct LaneGuidanceStripView: View {
     }
 }
 
+private struct DashedLaneDivider: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        return path
+    }
+}
+
 private struct LaneGlyphView: View {
     let lane: LaneGuidance.Lane
     let onDarkBackground: Bool
@@ -76,17 +101,17 @@ private struct LaneGlyphView: View {
     private func color(for evidence: LaneGuidance.Evidence) -> Color {
         switch evidence {
         case .preferred:
-            return onDarkBackground ? .white : NovaPalette.accent
+            return .white
         case .recommended:
-            return onDarkBackground ? Color.white.opacity(0.95) : Color.primary
+            return Color.white.opacity(0.96)
         case .compatible:
-            return onDarkBackground ? Color.white.opacity(0.62) : Color.primary.opacity(0.66)
+            return Color.white.opacity(0.68)
         case .available:
-            return onDarkBackground ? Color.white.opacity(0.38) : Color.secondary.opacity(0.44)
+            return Color.white.opacity(0.50)
         case .restricted:
-            return onDarkBackground ? Color.white.opacity(0.18) : Color.secondary.opacity(0.26)
+            return Color.white.opacity(0.24)
         case .unknown:
-            return onDarkBackground ? Color.white.opacity(0.30) : Color.secondary.opacity(0.36)
+            return Color.white.opacity(0.38)
         }
     }
 
@@ -97,9 +122,8 @@ private struct LaneGlyphView: View {
             let stemX = w * 0.5
             let baseY = h * 0.88
             let forkY = h * 0.56
-            let lineW = max(2.0, size * 0.095)
+            let lineW = max(2.2, size * 0.105)
 
-            // Shared vertical entry stem
             var stem = Path()
             stem.move(to: CGPoint(x: stemX, y: baseY))
             stem.addLine(to: CGPoint(x: stemX, y: forkY))
@@ -125,8 +149,6 @@ private struct LaneGlyphView: View {
         let h = size.height
         let arrowColor = color(for: lane.evidence(for: direction))
 
-        // `unknown` is a real state: no dedicated arrow is mapped. Draw a neutral marker instead
-        // of inventing a straight arrow.
         if direction == .unknown {
             let radius = max(1.8, lineW * 0.72)
             var dot = Path()
@@ -180,7 +202,7 @@ private struct LaneGlyphView: View {
 
         let prev = control ?? CGPoint(x: stemX, y: forkY)
         let angle = atan2(tip.y - prev.y, tip.x - prev.x)
-        let headLen = max(4.2, min(w, h) * 0.21)
+        let headLen = max(4.2, min(w, h) * 0.22)
         let wing = 2.45
         var head = Path()
         head.move(to: CGPoint(x: tip.x + cos(angle + wing) * headLen, y: tip.y + sin(angle + wing) * headLen))

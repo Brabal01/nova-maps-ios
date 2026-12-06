@@ -9,9 +9,10 @@ struct SearchContents: View {
     let offline: Bool
     var clusterPlaces: [PlaceResult]? = nil
     var onClearCluster: (() -> Void)? = nil
-    /// Compact map-first summary shown while the results panel is collapsed. The complete list is
-    /// one deliberate expansion away instead of occupying the map by default.
     var compactResults = false
+    var sortByDistance = false
+    var openNowOnly = false
+    var onOpenFilters: (() -> Void)? = nil
     var onExpandResults: (() -> Void)? = nil
     let onSubmit: (String) -> Void
     let onCategory: (PlaceCategory) -> Void
@@ -28,6 +29,7 @@ struct SearchContents: View {
 
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicType
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: NovaLayout.spacing) {
@@ -43,14 +45,14 @@ struct SearchContents: View {
                     ProgressView()
                     Text("Searching for places…")
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NovaPalette.textSecondary)
                 }
                 .padding(.horizontal, 14)
-                .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                 .novaGlassCard(radius: 16)
                 if !search.places.isEmpty {
                     header("Previous results")
-                    resultRows(search.places, origin: map.routingLocation())
+                    resultRows(sorted(search.places), origin: map.routingLocation())
                 }
             case let .results(places):
                 if compactResults, clusterPlaces == nil {
@@ -58,9 +60,8 @@ struct SearchContents: View {
                 } else if let cluster = clusterPlaces, !cluster.isEmpty {
                     HStack(spacing: 8) {
                         Text("Places at this location")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(NovaPalette.textPrimary)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
                         if let onClearCluster {
@@ -69,45 +70,27 @@ struct SearchContents: View {
                                 .foregroundStyle(NovaPalette.accent)
                         }
                     }
-                    resultRows(cluster, origin: map.routingLocation())
+                    resultRows(sorted(cluster), origin: map.routingLocation())
                 } else {
-                    HStack(spacing: 8) {
-                        Text("Search results")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                        Button(action: onShowResults) {
-                            Label("Show on map", systemImage: "arrow.up.left.and.arrow.down.right")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(NovaPalette.accent)
-                                .padding(.horizontal, 11)
-                                .frame(minHeight: 44)
-                                .background(NovaPalette.accent.opacity(0.12), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Show results on map")
-                        .accessibilityIdentifier("showSearchResultsOnMap")
-                    }
+                    resultsHeader(count: places.count)
                     if let partition = search.partition, partition.hasDistantOutliers {
-                        let local = partition.inAreaResults + partition.nearbyResults
+                        let local = sorted(partition.inAreaResults + partition.nearbyResults)
                         if !local.isEmpty {
                             Text("In this area")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(NovaPalette.textSecondary)
                                 .accessibilityAddTraits(.isHeader)
                             resultRows(local, origin: map.routingLocation())
                         }
                         if !partition.distantResults.isEmpty {
                             Text("Further away")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(NovaPalette.textSecondary)
                                 .accessibilityAddTraits(.isHeader)
-                            resultRows(partition.distantResults, origin: map.routingLocation())
+                            resultRows(sorted(partition.distantResults), origin: map.routingLocation())
                         }
                     } else {
-                        resultRows(places, origin: map.routingLocation())
+                        resultRows(sorted(places), origin: map.routingLocation())
                     }
                 }
             case .empty:
@@ -118,7 +101,7 @@ struct SearchContents: View {
                     if offline {
                         Text("Saved places and history are still available.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                     }
                     HStack(spacing: 10) {
                         if let onSearchWider {
@@ -141,7 +124,7 @@ struct SearchContents: View {
                                 .background(NovaPalette.inset, in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(NovaPalette.textPrimary)
                         .disabled(offline)
                     }
                 }
@@ -163,19 +146,19 @@ struct SearchContents: View {
                             : isOfflineFailure ? "wifi.slash" : isThrottledFailure ? "hourglass" : "exclamationmark.triangle",
                         tone: .warning
                     )
-                        .accessibilityIdentifier("searchFailed")
+                    .accessibilityIdentifier("searchFailed")
                     if isCategoriesDisabled {
                         Text("Enable a category data provider in Settings to search nearby categories.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                     } else if isOfflineFailure {
                         Text("Saved places and history are still available.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                     } else if isThrottledFailure {
                         Text("Try again in a moment.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                     }
                     if !isCategoriesDisabled {
                         Button(action: onRetry) {
@@ -191,12 +174,83 @@ struct SearchContents: View {
                     }
                     if !search.places.isEmpty {
                         header("Previous results")
-                        resultRows(search.places, origin: map.routingLocation())
+                        resultRows(sorted(search.places), origin: map.routingLocation())
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func sorted(_ places: [PlaceResult]) -> [PlaceResult] {
+        guard sortByDistance, let origin = map.routingLocation() else { return places }
+        return places.sorted { origin.distance(to: $0.point) < origin.distance(to: $1.point) }
+    }
+
+    // MARK: - Results Header (Ref 05 Dark & Ref 10 Light)
+
+    private func resultsHeader(count: Int) -> some View {
+        HStack(spacing: 8) {
+            if scheme == .light {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(NovaPalette.accent)
+                    .accessibilityHidden(true)
+            }
+            HStack(spacing: 5) {
+                Text("Results")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(NovaPalette.textPrimary)
+                Text("(\(count))")
+                    .font(.title3.weight(.medium).monospacedDigit())
+                    .foregroundStyle(NovaPalette.textSecondary)
+            }
+            .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 8)
+
+            Button(action: onShowResults) {
+                Image(systemName: "map")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(NovaPalette.accent)
+                    .frame(width: 40, height: 40)
+                    .background(NovaPalette.inset, in: Circle())
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show results on map")
+            .accessibilityIdentifier("showSearchResultsOnMap")
+
+            if let onOpenFilters {
+                Button(action: onOpenFilters) {
+                    if scheme == .dark {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(NovaPalette.textPrimary)
+                            .frame(width: 42, height: 42)
+                            .background(NovaPalette.cardElevated, in: Circle())
+                            .overlay(Circle().strokeBorder(NovaPalette.cyanEdge.opacity(0.35), lineWidth: 1))
+                            .frame(minWidth: 44, minHeight: 44)
+                    } else {
+                        HStack(spacing: 5) {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.caption.weight(.bold))
+                            Text("Filters")
+                                .font(.caption.weight(.bold))
+                        }
+                        .foregroundStyle(NovaPalette.textPrimary)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .background(NovaPalette.inset, in: Capsule())
+                        .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75))
+                        .frame(minHeight: 44)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filters")
+                .accessibilityIdentifier("searchFiltersButton")
+            }
+        }
     }
 
     private func compactResultSummary(_ places: [PlaceResult]) -> some View {
@@ -209,7 +263,7 @@ struct SearchContents: View {
                     Image(systemName: first?.symbol ?? "mappin.and.ellipse")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 36, height: 36)
                         .background(
                             (first?.category.map { Color(uiColor: $0.markerTint) } ?? NovaPalette.accent).gradient,
                             in: Circle()
@@ -220,10 +274,10 @@ struct SearchContents: View {
                              ? String(localized: "1 result")
                              : String(localized: "\(places.count) results"))
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                         Text(first?.title ?? String(localized: "Search results"))
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(NovaPalette.textPrimary)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -240,7 +294,7 @@ struct SearchContents: View {
                         .foregroundStyle(NovaPalette.accent)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 36)
-                        .background(NovaPalette.accent.opacity(0.12), in: Capsule())
+                        .background(NovaPalette.accent.opacity(0.14), in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("expandSearchResults")
@@ -252,41 +306,131 @@ struct SearchContents: View {
         .novaGlassCard(radius: 18)
     }
 
+    // MARK: - Rich Result Cards (Ref 05 Dark & Ref 10 Light)
+
     private func resultRows(_ places: [PlaceResult], origin: GeoPoint?) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 10) {
             ForEach(places) { place in
-                let category = place.category
-                let tint = category.map { Color(uiColor: $0.markerTint) } ?? NovaPalette.accent
-                HStack(spacing: 4) {
-                    let straightDistance = origin.map { units.format(meters: $0.distance(to: place.point), locale: locale) }
-                    row(title: Text(place.title), subtitle: place.shortAddress, icon: place.symbol,
-                        tint: tint,
-                        trailing: straightDistance,
-                        trailingAccessibilityPrefix: String(localized: "Straight-line distance"),
-                        isResult: true) {
-                        onResult(place)
+                resultCard(place, origin: origin)
+            }
+        }
+    }
+
+    private func resultCard(_ place: PlaceResult, origin: GeoPoint?) -> some View {
+        let category = place.category
+        let tint = category.map { Color(uiColor: $0.markerTint) } ?? NovaPalette.accent
+        let straightDistance = origin.map { units.format(meters: $0.distance(to: place.point), locale: locale) }
+
+        return HStack(spacing: 12) {
+            Button {
+                onResult(place)
+            } label: {
+                HStack(spacing: 12) {
+                    // Left rounded thumbnail artwork (58x58)
+                    ZStack {
+                        LinearGradient(
+                            colors: [tint.opacity(scheme == .dark ? 0.85 : 0.92), tint.opacity(0.55)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Image(systemName: place.symbol)
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(.white)
                     }
-                    .accessibilityIdentifier("searchResultRow")
-                    Button {
-                        onDirections(place)
-                    } label: {
-                        Image(systemName: "arrow.turn.up.right")
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(NovaPalette.accent)
-                            .novaHitTarget()
+                    .frame(width: 56, height: 56)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.white.opacity(scheme == .dark ? 0.14 : 0.22), lineWidth: 0.75)
+                    )
+                    .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(place.title)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(NovaPalette.textPrimary)
+                            .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
+
+                        HStack(spacing: 4) {
+                            if let category {
+                                Text(category.title)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(NovaPalette.textSecondary)
+                            }
+                            if scheme == .light, let straightDistance {
+                                if category != nil {
+                                    Text("·").foregroundStyle(NovaPalette.textSecondary)
+                                }
+                                Text(straightDistance)
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(NovaPalette.textSecondary)
+                            }
+                        }
+                        .lineLimit(1)
+
+                        if let address = place.shortAddress, !address.isEmpty {
+                            Text(address)
+                                .font(.caption)
+                                .foregroundStyle(NovaPalette.textSecondary)
+                                .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Directions to \(place.title)")
-                    .accessibilityIdentifier("searchResultDirections")
+                    Spacer(minLength: 4)
                 }
-                if place.id != places.last?.id {
-                    Divider().padding(.leading, 56)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("searchResultRow")
+
+            VStack(alignment: .trailing, spacing: 4) {
+                if scheme == .dark, let straightDistance {
+                    Text(straightDistance)
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(NovaPalette.textSecondary)
+                        .accessibilityLabel("\(String(localized: "Straight-line distance")) \(straightDistance)")
                 }
+
+                Button {
+                    onDirections(place)
+                } label: {
+                    Group {
+                        if scheme == .dark {
+                            Image(systemName: "location.fill")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(NovaPalette.cyanEdge)
+                                .frame(width: 40, height: 40)
+                                .background(NovaPalette.cardElevated, in: Circle())
+                                .overlay(Circle().strokeBorder(NovaPalette.cyanEdge.opacity(0.45), lineWidth: 1))
+                        } else {
+                            Image(systemName: "arrow.turn.up.right")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(NovaPalette.accent)
+                                .frame(width: 40, height: 40)
+                                .background(NovaPalette.inset, in: Circle())
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(NovaPressButtonStyle())
+                .accessibilityLabel("Directions to \(place.title)")
+                .accessibilityIdentifier("searchResultDirections")
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .novaGlassCard(radius: 20)
+        .padding(.vertical, 9)
+        .background(
+            scheme == .dark ? NovaPalette.card : Color.white,
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(
+                    scheme == .dark ? NovaPalette.cyanEdge.opacity(0.24) : NovaPalette.cardBorder,
+                    lineWidth: 1
+                )
+        )
     }
 
     @ViewBuilder
@@ -331,7 +475,7 @@ struct SearchContents: View {
                 ForEach(search.suggestions) { suggestion in
                     Divider().padding(.leading, 48)
                     row(title: Text(suggestion.title), subtitle: suggestion.subtitle,
-                        icon: "magnifyingglass", tint: .secondary) { onSuggestion(suggestion) }
+                        icon: "magnifyingglass", tint: NovaPalette.textSecondary) { onSuggestion(suggestion) }
                 }
             }
             .padding(.horizontal, 10)
@@ -341,7 +485,7 @@ struct SearchContents: View {
     }
 
     private static let priorityCategories: [PlaceCategory] = {
-        let head: [PlaceCategory] = [.restaurants, .cafes, .parking, .fuel, .pharmacies]
+        let head: [PlaceCategory] = [.restaurants, .cafes, .parking, .fuel, .shops, .hotels, .pharmacies]
         let tail = PlaceCategory.allCases.filter { !head.contains($0) }
         return head + tail
     }()
@@ -365,7 +509,7 @@ struct SearchContents: View {
                                             .accessibilityHidden(true)
                                         savedPinTitle(pin)
                                             .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
+                                            .foregroundStyle(NovaPalette.textPrimary)
                                             .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
                                         Spacer(minLength: 0)
                                     }
@@ -414,7 +558,7 @@ struct SearchContents: View {
                         let recentItems = Array(library.history.prefix(4))
                         ForEach(recentItems, id: \.self) { query in
                             HStack(spacing: 6) {
-                                row(title: Text(query), subtitle: nil, icon: "clock.arrow.circlepath", tint: .secondary) {
+                                row(title: Text(query), subtitle: nil, icon: "clock.arrow.circlepath", tint: NovaPalette.textSecondary) {
                                     (onHistory ?? onSubmit)(query)
                                 }
                                 Button {
@@ -492,6 +636,7 @@ struct SearchContents: View {
 
             Toggle("Search in this map area", isOn: $search.inVisibleRegion)
                 .font(.subheadline.weight(.medium))
+                .tint(scheme == .dark ? NovaPalette.mintAccent : NovaPalette.accent)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
                 .novaGlassCard(radius: 16)
@@ -509,7 +654,7 @@ struct SearchContents: View {
                     .background(tint.gradient, in: Circle())
                 Text(category.title)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(NovaPalette.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -525,11 +670,11 @@ struct SearchContents: View {
     private func header(_ title: LocalizedStringKey) -> some View {
         Text(title)
             .font(.subheadline.weight(.bold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(NovaPalette.textSecondary)
             .accessibilityAddTraits(.isHeader)
     }
 
-    private func row(title: Text, subtitle: String?, icon: String, tint: Color = .secondary,
+    private func row(title: Text, subtitle: String?, icon: String, tint: Color = NovaPalette.textSecondary,
                      trailing: String? = nil, trailingAccessibilityPrefix: String? = nil,
                      isResult: Bool = false,
                      action: @escaping () -> Void) -> some View {
@@ -547,17 +692,17 @@ struct SearchContents: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(tint)
                         .frame(width: 28, height: 28)
-                        .background(tint.opacity(0.12), in: Circle())
+                        .background(tint.opacity(0.14), in: Circle())
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     title.font(.subheadline.weight(isResult ? .semibold : .medium))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(NovaPalette.textPrimary)
                         .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
                     if let subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                             .lineLimit(dynamicType.isAccessibilitySize ? nil : 2)
                     }
                 }
@@ -565,7 +710,7 @@ struct SearchContents: View {
                 if let trailing, !dynamicType.isAccessibilitySize {
                     Text(trailing)
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(NovaPalette.textSecondary)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
                         .background(NovaPalette.inset, in: Capsule())
@@ -590,8 +735,8 @@ struct SearchContents: View {
 func pinRoleTint(_ role: SavedPinRole) -> Color {
     switch role {
     case .home: NovaPalette.accent
-    case .work: NovaPalette.accentSecondary
-    case .favorite: .orange
+    case .work: NovaPalette.accentViolet
+    case .favorite: NovaPalette.favoritePink
     }
 }
 

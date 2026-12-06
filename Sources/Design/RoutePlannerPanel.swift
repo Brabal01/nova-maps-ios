@@ -24,6 +24,7 @@ struct RoutePlannerPanel: View {
     let favorites: [SavedPin]
     let units: DistanceUnits
     let cachedTopology: RoadGraph?
+    var hideInlineModePicker: Bool = false
     let requestLocation: () -> Void
     let selectOnMap: () -> Void
     let showMap: () -> Void
@@ -66,7 +67,7 @@ struct RoutePlannerPanel: View {
                     session.addAlongRoute(RouteWaypoint(place: place.place), onLeg: place.proximity.legIndex)
                 }
             } else if session.selected != nil && !flow.showsDraft {
-                modePicker
+                if !hideInlineModePicker { modePicker }
                 if session.draft.mode == .transit { transitControls }
                 RoutePreviewContents(flow: flow, units: units, showMap: showMap, startNavigation: startNavigation)
             } else {
@@ -83,7 +84,26 @@ struct RoutePlannerPanel: View {
                     }
                     .buttonStyle(.plain)
                 }
-                modePicker
+                if !hideInlineModePicker { modePicker }
+                HStack {
+                    Text("Directions")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(NovaPalette.textPrimary)
+                    Spacer()
+                    Button {
+                        NovaHaptics.selection()
+                        flow.screen = .library
+                    } label: {
+                        Label("Route library", systemImage: "bookmark.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(NovaPalette.accent)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 36)
+                            .background(NovaPalette.inset, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("openRouteLibrary")
+                }
                 waypoints
                 if session.draft.mode == .transit {
                     transitControls

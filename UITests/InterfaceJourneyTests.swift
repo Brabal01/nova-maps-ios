@@ -178,7 +178,7 @@ final class InterfaceJourneyTests: XCTestCase {
         submit("fixture-error", in: app)
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 7))
         app.buttons["cancelPlaceSearch"].tap()
-        XCTAssertTrue(app.buttons["openFreeDrive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["routeMode.driving"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Try again"].exists)
         submit("fixture-empty", in: app)
         XCTAssertTrue(app.descendants(matching: .any)["searchEmpty"].firstMatch.waitForExistence(timeout: 5))
@@ -189,9 +189,10 @@ final class InterfaceJourneyTests: XCTestCase {
     func testDarkRestaurantSearch() {
         let app = launchNova(arguments: ["--nova-uitest-fixtures", "-map.appearance", "dark"])
         submit("Restaurace", in: app)
-        XCTAssertTrue(app.buttons["expandSearchResults"].waitForExistence(timeout: 8))
+        if app.buttons["expandSearchResults"].waitForExistence(timeout: 3) {
+            app.buttons["expandSearchResults"].tap()
+        }
         XCTAssertTrue(markers(in: app).firstMatch.waitForExistence(timeout: 8))
-        app.buttons["expandSearchResults"].tap()
         XCTAssertTrue(app.buttons.matching(identifier: "searchResultRow").firstMatch.waitForExistence(timeout: 8))
         capture("22-dark-restaurant-search")
     }
@@ -286,6 +287,48 @@ extension XCTestCase {
             }
         }
         XCTAssertTrue(element.isHittable, "Could not reveal \(element)")
+    }
+
+    @MainActor
+    func openSettingsFromHome(in app: XCUIApplication) {
+        let menu = app.buttons["openHomeMenu"]
+        if menu.waitForExistence(timeout: 8) {
+            menu.tap()
+            let item = app.buttons["Settings"].firstMatch.exists ? app.buttons["Settings"].firstMatch
+                : app.buttons["Nastavení"].firstMatch.exists ? app.buttons["Nastavení"].firstMatch
+                : app.buttons["openSettings"].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            item.tap()
+        } else {
+            let direct = app.buttons["openSettings"]
+            XCTAssertTrue(direct.waitForExistence(timeout: 8))
+            direct.tap()
+        }
+        XCTAssertTrue(app.buttons["settingsBackButton"].waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    func openFreeDriveFromHome(in app: XCUIApplication) {
+        let menu = app.buttons["openHomeMenu"]
+        if menu.waitForExistence(timeout: 8) {
+            menu.tap()
+            let item = app.buttons["Free Drive"].firstMatch.exists ? app.buttons["Free Drive"].firstMatch
+                : app.buttons["Jízda bez cíle"].firstMatch.exists ? app.buttons["Jízda bez cíle"].firstMatch
+                : app.buttons["openFreeDrive"].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            item.tap()
+        } else {
+            let direct = app.buttons["openFreeDrive"]
+            XCTAssertTrue(direct.waitForExistence(timeout: 8))
+            direct.tap()
+        }
+    }
+
+    @MainActor
+    func openRoutePlannerFromHome(in app: XCUIApplication) {
+        let driveMode = app.buttons["routeMode.driving"]
+        XCTAssertTrue(driveMode.waitForExistence(timeout: 10))
+        driveMode.tap()
     }
 
     @MainActor

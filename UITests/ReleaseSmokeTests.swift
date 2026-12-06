@@ -41,12 +41,15 @@ final class ReleaseSmokeTests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
 
         // 4. Settings & Data Providers (verify no Debug simulation leaks in Release)
-        let settings = app.buttons["openSettings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        let menu = app.buttons["openHomeMenu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
+        menu.tap()
+        let settingsItem = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settingsItem.waitForExistence(timeout: 5))
+        settingsItem.tap()
+        XCTAssertTrue(app.buttons["settingsBackButton"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["openNavigationSimulation"].exists)
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["settingsBackButton"].tap()
     }
 
     @MainActor
@@ -55,7 +58,7 @@ final class ReleaseSmokeTests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let planner = app.buttons["openRoutePlanner"]
+        let planner = app.buttons["routeMode.driving"]
         XCTAssertTrue(planner.waitForExistence(timeout: 12))
         planner.tap()
 

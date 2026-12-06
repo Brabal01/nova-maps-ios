@@ -12,25 +12,39 @@ enum PanelHeight: Int, Equatable {
     }
 
     func contentHeight(in available: CGFloat, editing: Bool, results: Bool = false) -> CGFloat {
+        contentHeight(in: available, editing: editing, results: results, home: false, place: false, routePreview: false)
+    }
+
+    func contentHeight(
+        in available: CGFloat,
+        editing: Bool,
+        results: Bool = false,
+        home: Bool = false,
+        place: Bool = false,
+        routePreview: Bool = false
+    ) -> CGFloat {
         guard available.isFinite, available > 0 else { return 0 }
         let safeAvailable = max(0, available - 115)
         switch self {
         case .compact:
-            return results ? 58 : 0
+            if home { return max(220, min(available * 0.36, 310)) }
+            if results { return 58 }
+            return 0
         case .middle:
             if editing {
                 return max(88, min(safeAvailable * 0.68, 280))
             }
-            return results ? min(safeAvailable * 0.34, 250) : min(safeAvailable * 0.46, 330)
+            if home { return max(280, min(available * 0.50, 420)) }
+            if place { return max(320, min(available * 0.50, 440)) }
+            if routePreview { return max(270, min(available * 0.40, 355)) }
+            return results ? max(240, min(available * 0.39, 340)) : min(safeAvailable * 0.46, 330)
         case .expanded:
             if editing {
                 // `available` already excludes the keyboard via SwiftUI's native keyboard safe area.
-                // Reserve only the panel header + a small top map strip so the search surface sits
-                // flush on the keyboard with maximum scrollable height.
                 let headerAndTopMargin: CGFloat = available < 320 ? 104 : 124
                 return max(88, min(available - headerAndTopMargin, available * 0.86))
             }
-            return min(safeAvailable * 0.70, 560)
+            return min(safeAvailable * 0.74, 580)
         }
     }
 
@@ -42,15 +56,16 @@ enum PanelHeight: Int, Equatable {
 struct PanelHandle: View {
     let height: PanelHeight
     let onChange: (PanelHeight) -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button {
             onChange(height == .expanded ? .compact : height.moved(1))
         } label: {
             Capsule()
-                .fill(.secondary.opacity(0.42))
-                .frame(width: 38, height: 4.5)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .fill(scheme == .dark ? NovaPalette.textSecondary.opacity(0.50) : Color.secondary.opacity(0.38))
+                .frame(width: 40, height: 4.5)
+                .frame(maxWidth: .infinity, minHeight: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -73,6 +88,7 @@ struct TrafficCoverageLabel: View {
     var body: some View {
         Label(availability.title, systemImage: availability == .available ? "car.fill" : "info.circle")
             .font(.caption2.weight(.semibold))
+            .foregroundStyle(NovaPalette.textPrimary)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .novaGlassPill()
@@ -86,6 +102,7 @@ struct TrafficAttributionLabel: View {
     var body: some View {
         Text(verbatim: attribution)
             .font(.caption2.weight(.semibold))
+            .foregroundStyle(NovaPalette.textSecondary)
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .novaGlassPill()
@@ -93,7 +110,7 @@ struct TrafficAttributionLabel: View {
     }
 }
 
-/// Minimalist Apple-Maps-inspired circular compass button that always reflects true North
+/// Minimalist circular compass button that always reflects true North
 /// and switches map orientation with a single tap (never using dropdown menus).
 struct CompassControlButton: View {
     let mapHeading: Double
@@ -164,6 +181,7 @@ struct MapLocationButton: View {
     let tracking: TrackingMode
     var waitingForLocation: Bool = false
     let onTracking: (TrackingMode) -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Menu {
@@ -178,7 +196,7 @@ struct MapLocationButton: View {
         } label: {
             Image(systemName: trackingIcon)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(tracking == .off ? NovaPalette.textPrimary : NovaPalette.accent)
+                .foregroundStyle(tracking == .off ? NovaPalette.accent : (scheme == .dark ? NovaPalette.mintAccent : NovaPalette.accent))
                 .novaGlassCircle(size: 48)
         } primaryAction: {
             onTracking(tracking == .off ? .position : .off)
@@ -193,7 +211,7 @@ struct MapLocationButton: View {
 
     private var trackingIcon: String {
         switch tracking {
-        case .off: "location"
+        case .off: "location.fill"
         case .position: "location.fill"
         case .compass: "location.north.line"
         case .course: "location.north.line.fill"
@@ -245,7 +263,7 @@ struct MapControls: View {
     }
 }
 
-// MARK: - Floating Liquid Glass Map Layers Panel
+// MARK: - Unified Sliding Map Layers Sheet (Krok 5, Light & Dark)
 
 @MainActor
 struct FloatingLayersPanel: View {
@@ -263,20 +281,35 @@ struct FloatingLayersPanel: View {
     let onClose: () -> Void
     @State private var showRadarConsent = false
     @State private var showCoverageDetails = false
+    @Environment(\.colorScheme) private var scheme
+
+    private var activeTint: Color {
+        scheme == .dark ? NovaPalette.mintAccent : NovaPalette.accent
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            Capsule()
+                .fill(scheme == .dark ? NovaPalette.textSecondary.opacity(0.45) : Color.secondary.opacity(0.35))
+                .frame(width: 40, height: 4.5)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 2)
+                .accessibilityHidden(true)
+
             HStack {
-                Label("Map layers", systemImage: "square.3.layers.3d")
-                    .font(.headline.weight(.bold))
+                Text("Map layers")
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(NovaPalette.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                        .background(NovaPalette.inset, in: Circle())
-                        .novaHitTarget()
+                    Text("Close")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(NovaPalette.textPrimary)
+                        .padding(.horizontal, 14)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .background(NovaPalette.inset, in: Capsule())
+                        .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close layers")
@@ -284,7 +317,8 @@ struct FloatingLayersPanel: View {
             }
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Map style cards: Standard / Satellite / Hybrid
                     HStack(spacing: 10) {
                         ForEach(MapStyle.allCases, id: \.self) { style in
                             MapStylePreviewCard(style: style, selected: settings.style == style) {
@@ -296,42 +330,107 @@ struct FloatingLayersPanel: View {
                         }
                     }
 
-                    VStack(spacing: 8) {
-                        if let onTogglePitch {
+                    // Display section
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Display")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(NovaPalette.textSecondary)
+                            .accessibilityAddTraits(.isHeader)
+
+                        VStack(spacing: 8) {
+                            if let onTogglePitch {
+                                layerToggleRow(
+                                    title: "3D view",
+                                    subtitle: nil,
+                                    icon: "cube.fill",
+                                    tint: activeTint,
+                                    isOn: Binding(get: { isPitched }, set: { _ in onTogglePitch() })
+                                )
+                                .accessibilityIdentifier("mapPitchToggle")
+                            }
                             layerToggleRow(
-                                title: "3D view",
-                                icon: "view.3d",
-                                tint: NovaPalette.accent,
-                                isOn: Binding(get: { isPitched }, set: { _ in onTogglePitch() })
+                                title: "Terrain",
+                                subtitle: nil,
+                                icon: "mountain.2.fill",
+                                tint: .green,
+                                isOn: $settings.terrain
                             )
-                            .accessibilityIdentifier("mapPitchToggle")
+                            if settings.style != .satellite {
+                                layerToggleRow(
+                                    title: "Points of Interest",
+                                    subtitle: nil,
+                                    icon: "mappin.and.ellipse",
+                                    tint: NovaPalette.favoritePink,
+                                    isOn: $settings.showPOIs
+                                )
+                            }
+                            if settings.style == .standard {
+                                layerToggleRow(
+                                    title: "Muted map",
+                                    subtitle: nil,
+                                    icon: "circle.lefthalf.filled",
+                                    tint: NovaPalette.accentViolet,
+                                    isOn: $settings.mutedMap
+                                )
+                            }
                         }
-                        if showsTrafficControl {
-                            layerToggleRow(title: "Surrounding roads traffic", icon: "car.2.fill", tint: .orange, isOn: $settings.traffic)
-                        }
-                        layerToggleRow(title: "Route traffic", icon: "road.lanes.curved.right", tint: NovaPalette.accent,
-                                       isOn: $settings.integrateTrafficIntoRoute)
-                        layerToggleRow(title: "Terrain relief", icon: "mountain.2.fill", tint: .green, isOn: $settings.terrain)
-                        layerToggleRow(title: "Transit stops", icon: "tram.fill", tint: .teal, isOn: $settings.transitLayer)
-                            .accessibilityIdentifier("transitLayerToggle")
-                        if settings.style != .satellite {
-                            layerToggleRow(title: "Points of Interest", icon: "mappin.and.ellipse", tint: .pink, isOn: $settings.showPOIs)
-                        }
-                        if settings.style == .standard {
-                            layerToggleRow(title: "Muted map", icon: "circle.lefthalf.filled", tint: .indigo, isOn: $settings.mutedMap)
-                        }
-                        if let navigation {
-                            @Bindable var navigation = navigation
-                            layerToggleRow(title: "Radar layer", icon: "camera.fill", tint: .red,
-                                           isOn: Binding(get: { navigation.road.radarMapEnabled },
-                                                         set: { enabled in
-                                                             if enabled && !navigation.road.allowsRadarMapData {
-                                                                 showRadarConsent = true
-                                                             } else {
-                                                                 navigation.road.radarMapEnabled = enabled
-                                                             }
-                                                         }))
+                    }
+
+                    // Data layers section (exact order: Radars, Surrounding traffic, Transit stops)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Data layers")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(NovaPalette.textSecondary)
+                            .accessibilityAddTraits(.isHeader)
+
+                        VStack(spacing: 8) {
+                            if let navigation {
+                                @Bindable var navigation = navigation
+                                layerToggleRow(
+                                    title: "Radars",
+                                    subtitle: radar?.statusTitle,
+                                    icon: "camera.fill",
+                                    tint: .orange,
+                                    isOn: Binding(
+                                        get: { navigation.road.radarMapEnabled },
+                                        set: { enabled in
+                                            if enabled && !navigation.road.allowsRadarMapData {
+                                                showRadarConsent = true
+                                            } else {
+                                                navigation.road.radarMapEnabled = enabled
+                                            }
+                                        }
+                                    )
+                                )
                                 .accessibilityIdentifier("radarLayerToggle")
+                            }
+
+                            if showsTrafficControl {
+                                layerToggleRow(
+                                    title: "Surrounding traffic",
+                                    subtitle: nil,
+                                    icon: "car.2.fill",
+                                    tint: .orange,
+                                    isOn: $settings.traffic
+                                )
+                            }
+
+                            layerToggleRow(
+                                title: "Route traffic",
+                                subtitle: nil,
+                                icon: "road.lanes.curved.right",
+                                tint: activeTint,
+                                isOn: $settings.integrateTrafficIntoRoute
+                            )
+
+                            layerToggleRow(
+                                title: "Transit stops",
+                                subtitle: settings.transitLayer ? transit?.statusTitle : nil,
+                                icon: "tram.fill",
+                                tint: NovaPalette.mintAccent,
+                                isOn: $settings.transitLayer
+                            )
+                            .accessibilityIdentifier("transitLayerToggle")
                         }
                     }
 
@@ -339,12 +438,15 @@ struct FloatingLayersPanel: View {
                         viewportCoverageSection
                     }
                 }
+                .padding(.bottom, 8)
             }
             .frame(maxHeight: 460)
         }
-        .padding(16)
-        .frame(maxWidth: 340)
-        .novaGlassSheet(topCornersOnly: false, radius: 22)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 16)
+        .frame(maxWidth: 520)
+        .novaGlassSheet(topCornersOnly: true, radius: NovaLayout.panelRadius)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("floatingLayersPanel")
         .alert("Radar cameras on map", isPresented: $showRadarConsent) {
@@ -358,25 +460,26 @@ struct FloatingLayersPanel: View {
         }
     }
 
-    /// Feature B: Read-only summary of already-loaded viewport layer snapshots (zero new network calls on open).
+    /// Read-only summary of already-loaded viewport layer snapshots (zero new network calls on open).
     private var viewportCoverageSection: some View {
         DisclosureGroup(isExpanded: $showCoverageDetails) {
             VStack(alignment: .leading, spacing: 10) {
                 if let radar {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Label("Radar layer", systemImage: "camera.fill")
+                            Label("Radars", systemImage: "camera.fill")
                                 .font(.caption.weight(.bold))
+                                .foregroundStyle(NovaPalette.textPrimary)
                             Spacer()
                             if radar.isEnabled && radar.hasConsent && !radar.visibleMarkers.isEmpty {
                                 Text("\(radar.visibleMarkers.count)")
                                     .font(.caption.weight(.bold).monospacedDigit())
-                                    .foregroundStyle(NovaPalette.accent)
+                                    .foregroundStyle(activeTint)
                             }
                         }
                         Text(radar.statusTitle)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                         if let updated = radar.sourceUpdatedAt, radar.isEnabled, radar.hasConsent {
                             Text("Data from \(updated.formatted(date: .abbreviated, time: .shortened))")
                                 .font(.caption2)
@@ -399,21 +502,22 @@ struct FloatingLayersPanel: View {
                         HStack {
                             Label("Transit stops", systemImage: "tram.fill")
                                 .font(.caption.weight(.bold))
+                                .foregroundStyle(NovaPalette.textPrimary)
                             Spacer()
                             Text("\(transit.visibleStops.count)")
                                 .font(.caption.weight(.bold).monospacedDigit())
-                                .foregroundStyle(NovaPalette.accent)
+                                .foregroundStyle(activeTint)
                         }
                         Text(transit.statusTitle)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                         Text("Source: Transitous")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                         if let onRefreshTransit {
                             Button("Refresh", action: onRefreshTransit)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(NovaPalette.accent)
+                                .foregroundStyle(activeTint)
                                 .padding(.top, 2)
                         }
                     }
@@ -426,9 +530,10 @@ struct FloatingLayersPanel: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Traffic", systemImage: "car.2.fill")
                             .font(.caption.weight(.bold))
+                            .foregroundStyle(NovaPalette.textPrimary)
                         Text(trafficSummary)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -439,11 +544,12 @@ struct FloatingLayersPanel: View {
         } label: {
             Label("Coverage and sources", systemImage: "info.circle")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(NovaPalette.textPrimary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(NovaPalette.inset.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
         .accessibilityIdentifier("layersCoverageDisclosure")
     }
 
@@ -453,27 +559,27 @@ struct FloatingLayersPanel: View {
         case .consentRequired:
             Button("Allow radar data") { showRadarConsent = true }
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(NovaPalette.accent)
+                .foregroundStyle(activeTint)
                 .padding(.top, 2)
         case .zoomIn:
             if let onZoomInForRadar {
                 Button("Zoom in", action: onZoomInForRadar)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(NovaPalette.accent)
+                    .foregroundStyle(activeTint)
                     .padding(.top, 2)
             }
         case .unavailable:
             if let onRefreshRadar {
                 Button("Try again", action: onRefreshRadar)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(NovaPalette.accent)
+                    .foregroundStyle(activeTint)
                     .padding(.top, 2)
             }
         case .stale, .available, .partial, .empty:
             if let onRefreshRadar {
                 Button("Refresh", action: onRefreshRadar)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(NovaPalette.accent)
+                    .foregroundStyle(activeTint)
                     .padding(.top, 2)
             }
         case .disabled, .idle, .loading, .regionRestricted, .regionUnknown:
@@ -481,39 +587,76 @@ struct FloatingLayersPanel: View {
         }
     }
 
-    private func layerToggleRow(title: LocalizedStringKey, icon: String, tint: Color, isOn: Binding<Bool>) -> some View {
+    private func layerToggleRow(
+        title: LocalizedStringKey,
+        subtitle: LocalizedStringKey?,
+        icon: String,
+        tint: Color,
+        isOn: Binding<Bool>
+    ) -> some View {
         Button {
             NovaHaptics.selection(enabled: settings.haptics)
             withAnimation(.snappy(duration: 0.2)) {
                 isOn.wrappedValue.toggle()
             }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: icon)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isOn.wrappedValue ? Color.white : tint)
-                    .frame(width: 30, height: 30)
-                    .background(isOn.wrappedValue ? tint : tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 4)
-                Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isOn.wrappedValue ? NovaPalette.accent : Color.secondary.opacity(0.45))
+                    .foregroundStyle(isOn.wrappedValue ? (scheme == .dark ? NovaPalette.mintOnFill : Color.white) : tint)
+                    .frame(width: 32, height: 32)
+                    .background(isOn.wrappedValue ? (scheme == .dark ? NovaPalette.mintAccent : tint) : tint.opacity(0.16),
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(NovaPalette.textPrimary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(NovaPalette.textSecondary)
+                            .lineLimit(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                NovaSwitchIndicator(isOn: isOn.wrappedValue, activeTint: activeTint)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(minHeight: 44)
-            .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(isOn.wrappedValue ? NovaPalette.accent.opacity(0.45) : NovaPalette.cardBorder, lineWidth: 1)
+                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                    .strokeBorder(isOn.wrappedValue ? activeTint.opacity(0.45) : NovaPalette.cardBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
+        .accessibilityValue(Text(LocalizedStringKey(isOn.wrappedValue ? "On" : "Off")))
+    }
+}
+
+struct NovaSwitchIndicator: View {
+    let isOn: Bool
+    let activeTint: Color
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack(alignment: isOn ? .trailing : .leading) {
+            Capsule()
+                .fill(isOn ? activeTint : (scheme == .dark ? Color.white.opacity(0.18) : Color.secondary.opacity(0.24)))
+                .frame(width: 48, height: 28)
+            Circle()
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
+                .frame(width: 24, height: 24)
+                .padding(2)
+        }
     }
 }
 
@@ -521,6 +664,11 @@ struct MapStylePreviewCard: View {
     let style: MapStyle
     let selected: Bool
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private var highlightColor: Color {
+        scheme == .dark ? NovaPalette.mintAccent : NovaPalette.accent
+    }
 
     var body: some View {
         Button(action: action) {
@@ -531,28 +679,28 @@ struct MapStylePreviewCard: View {
                     previewArtwork
                     if selected {
                         VStack {
+                            Spacer()
                             HStack {
                                 Spacer()
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.caption.bold())
-                                    .foregroundStyle(.white, NovaPalette.accent)
-                                    .padding(5)
+                                    .foregroundStyle(scheme == .dark ? NovaPalette.mintOnFill : .white, highlightColor)
+                                    .padding(6)
                             }
-                            Spacer()
                         }
                     }
                 }
-                .frame(height: 62)
+                .frame(height: 64)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(selected ? NovaPalette.accent : NovaPalette.cardBorder,
+                        .strokeBorder(selected ? highlightColor : NovaPalette.cardBorder,
                                       lineWidth: selected ? 2.5 : 1)
                 )
 
                 Text(style.title)
                     .font(.caption.weight(selected ? .bold : .semibold))
-                    .foregroundStyle(selected ? NovaPalette.accent : Color.primary)
+                    .foregroundStyle(selected ? highlightColor : NovaPalette.textPrimary)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
@@ -589,7 +737,7 @@ struct MapStylePreviewCard: View {
                 .stroke(Color.white, lineWidth: 5)
                 Path { path in
                     path.move(to: CGPoint(x: 16, y: 0))
-                    path.addLine(to: CGPoint(x: 52, y: 62))
+                    path.addLine(to: CGPoint(x: 52, y: 64))
                 }
                 .stroke(Color(red: 0.98, green: 0.82, blue: 0.28), lineWidth: 3)
                 Image(systemName: "map.fill")

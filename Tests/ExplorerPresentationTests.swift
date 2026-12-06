@@ -117,6 +117,29 @@ final class ExplorerPresentationTests: XCTestCase {
         XCTAssertEqual(PanelHeight.expanded.contentHeight(in: 0, editing: true), 0)
     }
 
+    func testContinuousPanelStopsAtReleaseHeightForBothBottomAndTopAnchors() {
+        let heights: [CGFloat] = [120, 280, 520]
+        // Bottom-anchored drag: 5 distinct non-preset release heights
+        for delta in [-40.0, -95.0, -175.0, -240.0, -310.0] {
+            let result = PanelDrag.release(from: 120, translation: delta, heights: heights, inverted: false)
+            let settled = PanelDrag.settledHeight(heights: heights, selection: result.preset, position: result.position)
+            XCTAssertEqual(settled, 120 - delta, accuracy: 1.0)
+        }
+        // Top-anchored drag (Light Search Ref 10): dragging down increases height and holds exact release height
+        for delta in [35.0, 110.0, 190.0, 275.0, 340.0] {
+            let result = PanelDrag.release(from: 120, translation: delta, heights: heights, inverted: true)
+            let settled = PanelDrag.settledHeight(heights: heights, selection: result.preset, position: result.position)
+            XCTAssertEqual(settled, 120 + delta, accuracy: 1.0)
+        }
+        // Home / RoutePreview / PlaceDetail proportions on iPhone 14 usable viewport (760 pt)
+        let homeCompact = PanelHeight.compact.contentHeight(in: 760, editing: false, home: true)
+        XCTAssertGreaterThanOrEqual(homeCompact, 250)
+        XCTAssertLessThanOrEqual(homeCompact, 310)
+        let routeMid = PanelHeight.middle.contentHeight(in: 760, editing: false, routePreview: true)
+        XCTAssertGreaterThanOrEqual(routeMid, 270)
+        XCTAssertLessThanOrEqual(routeMid, 355)
+    }
+
     private func place(_ name: String, at point: GeoPoint) -> PlaceResult {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: point.coordinate))
         item.name = name

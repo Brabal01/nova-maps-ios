@@ -399,8 +399,8 @@ final class SearchMapMarkers {
         visibleMarkerCount = markers.count
     }
 
-    /// Prominent Google-Maps-inspired crimson red tint for the actively selected place pin.
-    static let selectedPinTint = UIColor(red: 0.918, green: 0.263, blue: 0.208, alpha: 1.0) // #EA4335
+    /// Prominent violet tint for the actively selected place pin (matching Reference 06).
+    static let selectedPinTint = UIColor(red: 0.545, green: 0.361, blue: 0.965, alpha: 1.0) // #8B5CF6
 
     func view(for annotation: SearchResultAnnotation, on map: MKMapView) -> MKMarkerAnnotationView {
         let view = map.dequeueReusableAnnotationView(withIdentifier: Self.reuseID) as? MKMarkerAnnotationView

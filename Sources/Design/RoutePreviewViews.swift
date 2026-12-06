@@ -14,6 +14,7 @@ struct RoutePreviewContents: View {
     let startNavigation: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var scheme
     @State private var sharePayload: SharePayload?
     @State private var confirmLocationSharing = false
     @State private var showSaved = false
@@ -91,28 +92,58 @@ struct RoutePreviewContents: View {
         }
     }
 
+    private var destinationSubtitle: String {
+        let dest = session.draft.destination?.title ?? ""
+        return dest.isEmpty ? String(localized: "Selected destination") : dest
+    }
+
     private func routeCarousel(selected: RouteAlternative) -> some View {
         let fastest = session.alternatives.map(\.duration).min() ?? selected.duration
-        return VStack(spacing: 10) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(session.alternatives) { route in
-                            routeCard(route, selected: selected, fastest: fastest)
-                                .id(route.id)
-                                .frame(width: session.alternatives.count > 1 ? 236 : nil)
-                                .frame(minWidth: 236)
-                        }
-                    }
-                    .padding(.vertical, 2)
+        return VStack(alignment: .leading, spacing: 12) {
+            // Reference 02 Header: Route to destination + Save route button
+            HStack(spacing: 10) {
+                Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(NovaPalette.accent)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Route to destination")
+                        .font(.headline.weight(.bold))
+                        .foregroundStyle(NovaPalette.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(destinationSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(NovaPalette.textSecondary)
+                        .lineLimit(1)
                 }
-                .accessibilityIdentifier("routeCarouselScroll")
-                .onChange(of: selected.id) { _, newID in
-                    withAnimation(.snappy(duration: 0.28)) {
-                        proxy.scrollTo(newID, anchor: .center)
-                    }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button {
+                    NovaHaptics.selection()
+                    routeName = flow.suggestedItineraryName
+                    saving = true
+                } label: {
+                    Image(systemName: showSaved ? "bookmark.fill" : "bookmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(showSaved ? NovaPalette.accent : NovaPalette.textPrimary)
+                        .frame(width: 44, height: 44)
+                        .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
+                }
+                .buttonStyle(NovaPressButtonStyle())
+                .accessibilityLabel("Save route")
+                .accessibilityIdentifier("saveRouteButton")
+            }
+
+            // Vertical stack of full-width route cards (Reference 02)
+            VStack(spacing: 8) {
+                ForEach(session.alternatives) { route in
+                    routeCard(route, selected: selected, fastest: fastest)
+                        .id(route.id)
                 }
             }
+            .accessibilityIdentifier("routeCarouselScroll")
 
             startButton
         }
@@ -159,93 +190,128 @@ struct RoutePreviewContents: View {
     }
 
     private var startButton: some View {
-        Button(action: startNavigation) {
-            Label("Start navigation", systemImage: "location.north.fill")
+        let isCalculating: Bool = {
+            if case .loading = session.state { return true }
+            return false
+        }()
+        return Button(action: startNavigation) {
+            HStack(spacing: 8) {
+                if isCalculating {
+                    ProgressView().tint(.white)
+                    Text("Calculating route…")
+                } else {
+                    Image(systemName: "location.north.fill")
+                        .font(.subheadline.weight(.bold))
+                        .accessibilityHidden(true)
+                    Text("Start")
+                }
+            }
         }
-        .buttonStyle(NovaPrimaryActionStyle())
+        .buttonStyle(NovaPrimaryActionStyle(capsule: true))
+        .disabled(isCalculating || session.selected == nil)
+        .accessibilityLabel(LocalizedStringKey(isCalculating ? "Calculating route…" : "Start navigation"))
         .accessibilityIdentifier("startGuidance")
     }
 
     private func routeCard(_ route: RouteAlternative, selected: RouteAlternative, fastest: TimeInterval) -> some View {
         let isSelected = route.id == selected.id
-        let isFastest = route.duration <= fastest + 30
+        let isFastest = route.duration <= fastest + 1
+        let reasonIcon: String = {
+            if isFastest { return "bolt.fill" }
+            if session.draft.mode == .driving && route.tolls == .absent { return "checkmark.shield.fill" }
+            return "arrow.triangle.branch"
+        }()
+        let reasonTint: Color = {
+            if isFastest { return NovaPalette.accentViolet }
+            if session.draft.mode == .driving && route.tolls == .absent { return NovaPalette.positive }
+            return NovaPalette.textSecondary
+        }()
+        let reasonTitle: LocalizedStringKey = {
+            if isFastest { return "Fastest route" }
+            if session.draft.mode == .driving && route.tolls == .absent && selected.tolls == .present {
+                return "No tolls"
+            }
+            return "Alternative route"
+        }()
+        let secondaryDetail: String = {
+            if route.legs.count == 1, let roadName = route.legs.first?.option.name, !roadName.isEmpty {
+                return roadName
+            }
+            let delta = route.duration - fastest
+            if delta >= 60 {
+                return "+\(RouteText.duration(delta, locale: locale)) · \(routeProviders(route))"
+            }
+            if session.draft.mode == .driving && route.tolls == .present {
+                return "\(String(localized: "Tolls")) · \(routeProviders(route))"
+            }
+            return routeProviders(route)
+        }()
+
         return Button {
             NovaHaptics.selection()
             withAnimation(.snappy(duration: 0.24)) {
                 flow.selectAlternative(route.id)
             }
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .center, spacing: 6) {
-                    Text(RouteText.duration(route.duration, locale: locale))
-                        .font(.title2.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    // Left: mode badge + duration & distance
+                    HStack(spacing: 9) {
+                        Image(systemName: session.draft.mode.symbol)
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(isSelected ? NovaPalette.accent : NovaPalette.textSecondary)
+                            .frame(width: 34, height: 34)
+                            .background(
+                                isSelected ? NovaPalette.accent.opacity(0.14) : NovaPalette.inset,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                            .accessibilityHidden(true)
 
-                    if isFastest && session.alternatives.count > 1 {
-                        Text("Fastest")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(NovaPalette.startFill, in: Capsule())
-                    } else if !isSelected {
-                        let delta = route.duration - selected.duration
-                        if abs(delta) >= 60 {
-                            let diff = RouteText.duration(abs(delta), locale: locale)
-                            Text(delta > 0 ? "+\(diff)" : "-\(diff)")
-                                .font(.caption2.weight(.bold).monospacedDigit())
-                                .foregroundStyle(delta > 0 ? Color.secondary : NovaPalette.positive)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(NovaPalette.inset, in: Capsule())
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(RouteText.duration(route.duration, locale: locale))
+                                .font(.headline.weight(.bold).monospacedDigit())
+                                .foregroundStyle(isSelected ? NovaPalette.accent : NovaPalette.textPrimary)
+                                .lineLimit(1)
+                            Text(units.navigationDistance(meters: route.distance, locale: locale))
+                                .font(.caption.weight(.medium).monospacedDigit())
+                                .foregroundStyle(NovaPalette.textSecondary)
+                                .lineLimit(1)
                         }
                     }
+                    .frame(minWidth: 104, alignment: .leading)
 
-                    Spacer(minLength: 4)
+                    Rectangle()
+                        .fill(NovaPalette.cardBorder)
+                        .frame(width: 1, height: 32)
+                        .accessibilityHidden(true)
 
+                    // Center: reason icon + verified title & subtitle
+                    HStack(spacing: 7) {
+                        Image(systemName: reasonIcon)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(reasonTint)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(reasonTitle)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(NovaPalette.textPrimary)
+                                .lineLimit(1)
+                            Text(secondaryDetail)
+                                .font(.caption)
+                                .foregroundStyle(NovaPalette.textSecondary)
+                                .lineLimit(1)
+                                .accessibilityIdentifier("routeActualProvider")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // Right: selection checkmark or empty circle
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
-                        .foregroundStyle(isSelected ? NovaPalette.accent : Color.secondary.opacity(0.35))
+                        .foregroundStyle(isSelected ? NovaPalette.accent : NovaPalette.textSecondary.opacity(0.45))
                         .accessibilityHidden(true)
                 }
 
-                HStack(spacing: 6) {
-                    if let arrival = route.arrival {
-                        let time = Calendar.current.isDateInToday(arrival)
-                            ? RouteText.clock(arrival, locale: locale)
-                            : RouteText.date(arrival, locale: locale)
-                        Text("\(time) ETA")
-                    }
-                    Text("·")
-                    Text(units.navigationDistance(meters: route.distance, locale: locale))
-                }
-                .font(.subheadline.weight(.medium).monospacedDigit())
-                .foregroundStyle(.secondary)
-
-                if route.legs.count == 1, let title = route.legs.first?.option.name, !title.isEmpty {
-                    Text(title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.primary.opacity(0.85))
-                        .lineLimit(1)
-                }
-
-                Text(routeProviders(route))
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("routeActualProvider")
-
-                HStack(spacing: 6) {
-                    if session.draft.mode == .driving {
-                        if route.tolls == .present {
-                            metaBadge("Tolls", icon: "banknote", tint: .orange)
-                        } else if route.tolls == .absent {
-                            metaBadge("No tolls", icon: "checkmark.shield", tint: .green)
-                        }
-                        if route.highways == .present {
-                            metaBadge("Highways", icon: "road.lanes", tint: NovaPalette.accent)
-                        }
-                    }
-                }
                 if session.draft.mode == .driving, route.tolls == .present {
                     let countries = GlobalRegionEngine.traversedCountries(
                         along: route.legs.flatMap(\.option.geometry)
@@ -254,14 +320,16 @@ struct RoutePreviewContents: View {
                         Text(String(format: String(localized: "Toll route. Check official vignette and toll rules for %@."),
                                     countries.joined(separator: ", ")))
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(NovaPalette.textSecondary)
+                            .padding(.top, 2)
                             .accessibilityIdentifier("routeTollFeeHint")
                     }
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .novaGlassCard(radius: 20, highlighted: isSelected)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .novaGlassCard(radius: 18, highlighted: isSelected)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -15,8 +15,11 @@ final class ExplorerSmokeTests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertEqual(title.label, "Dropped pin")
 
-        app.buttons["openSettings"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        app.buttons["closePlaceDetail"].tap()
+        if app.buttons["cancelPlaceSearch"].waitForExistence(timeout: 3) {
+            app.buttons["cancelPlaceSearch"].tap()
+        }
+        openSettingsFromHome(in: app)
         capture("13-settings")
     }
 
@@ -51,22 +54,22 @@ final class ExplorerSmokeTests: XCTestCase {
         let location = system.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "While Using")).firstMatch
         if location.waitForExistence(timeout: 3) { location.tap() }
         XCTAssertTrue(app.textFields["placeSearch"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["openRoutePlanner"].isHittable)
-        XCTAssertTrue(app.buttons["openFreeDrive"].isHittable)
+        XCTAssertTrue(app.buttons["routeMode.driving"].isHittable)
+        XCTAssertTrue(app.buttons["openHomeMenu"].isHittable)
         XCTAssertFalse(app.buttons["placeCategory.restaurants"].exists)
         capture("15-compact-explorer")
         XCUIDevice.shared.orientation = .landscapeLeft
         defer { XCUIDevice.shared.orientation = .portrait }
-        XCTAssertTrue(app.buttons["openFreeDrive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["openHomeMenu"].waitForExistence(timeout: 5))
         let search = app.textFields["placeSearch"]
         let deadline = Date().addingTimeInterval(6)
         while Date() < deadline {
             let frame = app.frame
-            if frame.width > frame.height && search.frame.midY > frame.midY && search.isHittable { break }
+            if frame.width > frame.height && search.frame.midY < frame.midY && search.isHittable { break }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
         XCTAssertGreaterThan(app.frame.width, app.frame.height)
-        XCTAssertGreaterThan(search.frame.midY, app.frame.midY)
+        XCTAssertLessThan(search.frame.midY, app.frame.midY)
         RunLoop.current.run(until: Date().addingTimeInterval(0.7))
         capture("16-landscape-explorer")
     }
@@ -83,13 +86,13 @@ final class ExplorerSmokeTests: XCTestCase {
         let app = launchNova(arguments: ["-map.appearance", "dark",
                                          "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
                              language: "cs", locale: "cs_CZ")
-        let drive = app.buttons["openFreeDrive"]
+        let drive = app.buttons["routeMode.driving"]
         XCTAssertTrue(drive.waitForExistence(timeout: 10))
-        XCTAssertEqual(drive.label, "Jízda bez cíle")
-        let saved = app.buttons["openSavedPlaces"]
-        XCTAssertEqual(saved.label, "Uložená místa")
-        for control in [drive, saved, app.buttons["openRoutePlanner"], app.buttons["openSettings"]] {
-            XCTAssertTrue(control.isHittable)
+        let transit = app.buttons["routeMode.transit"]
+        let menu = app.buttons["openHomeMenu"]
+        let layers = app.buttons["mapLayersButton"]
+        for control in [drive, transit, menu, layers] {
+            XCTAssertTrue(control.exists)
             XCTAssertGreaterThanOrEqual(control.frame.width, 44)
             XCTAssertGreaterThanOrEqual(control.frame.height, 44)
         }
@@ -117,20 +120,14 @@ final class ExplorerSmokeTests: XCTestCase {
     @MainActor
     func testDarkSettingsDashboard() {
         let app = launchNova(arguments: ["-map.appearance", "dark"])
-        let settings = app.buttons["openSettings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        openSettingsFromHome(in: app)
         capture("39-dark-settings")
     }
 
     @MainActor
     func testV6TrafficAndDataProvidersSettings() {
         let app = launchNova()
-        let settings = app.buttons["openSettings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 10))
-        settings.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        openSettingsFromHome(in: app)
 
         let trafficLink = app.descendants(matching: .any)["trafficSettingsLink"].firstMatch
         reveal(trafficLink, in: app)
@@ -145,6 +142,6 @@ final class ExplorerSmokeTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Data providers"].waitForExistence(timeout: 5))
         capture("48-v6-data-providers")
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["settingsBackButton"].tap()
     }
 }

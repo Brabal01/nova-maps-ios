@@ -2,103 +2,271 @@ import SwiftUI
 import UIKit
 
 enum NovaPalette {
-    /// Primary brand accent: crisp luminous blue in dark navy night mode (#78AFFF),
-    /// deep accessible royal blue in light mode (#1D4ED8).
-    static let accent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.471, green: 0.686, blue: 1.000, alpha: 1) // #78AFFF
-            : UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1) // #1D4ED8
-    })
-    /// Filled primary button background.
-    static let actionFill = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.471, green: 0.686, blue: 1.000, alpha: 1) // #78AFFF
-            : UIColor(red: 0.114, green: 0.306, blue: 0.847, alpha: 1) // #1D4ED8
-    })
-    /// High-contrast foreground text/icon on `actionFill` (#071A34 dark ~8.1:1, #FFFFFF light ~6.7:1).
-    static let actionForeground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.027, green: 0.102, blue: 0.204, alpha: 1) // #071A34
-            : UIColor.white
-    })
-    static let accentSecondary = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.302, green: 0.549, blue: 0.910, alpha: 1) // #4D8CE8
-            : UIColor(red: 0.118, green: 0.251, blue: 0.686, alpha: 1) // #1E40AF
-    })
-    static let accentGradient = LinearGradient(
-        colors: [actionFill, accentSecondary],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    // MARK: - Core Semantic Tokens (Light & Dark Reference Palettes)
 
-    static let positive = Color(uiColor: .systemGreen)
-    static let warning = Color(uiColor: .systemOrange)
-    static let critical = Color(uiColor: .systemRed)
-
-    /// Root canvas surface (#0B1220 dark / #F4F7FB light).
+    /// Root canvas surface (#F7F9FF light / #0A1327 dark).
     static let canvas = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.043, green: 0.071, blue: 0.125, alpha: 1) // #0B1220
-            : UIColor(red: 0.957, green: 0.969, blue: 0.984, alpha: 1) // #F4F7FB
+            ? UIColor(red: 0.039, green: 0.075, blue: 0.153, alpha: 1) // #0A1327
+            : UIColor(red: 0.969, green: 0.976, blue: 1.000, alpha: 1) // #F7F9FF
     })
-    /// Primary panel surface (#121C2E dark / #FFFFFF light).
+
+    /// Primary panel surface (#FFFFFF light / #152742 dark).
     static let panel = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.071, green: 0.110, blue: 0.180, alpha: 1) // #121C2E
+            ? UIColor(red: 0.082, green: 0.153, blue: 0.259, alpha: 1) // #152742
             : UIColor.white
     })
-    /// Elevated card surface (#1A263A dark / #F4F7FB light).
+
+    /// Dark-mode panel gradient bottom tint (#FFFFFF light / #202855 dark).
+    static let panelGradientEnd = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.125, green: 0.157, blue: 0.333, alpha: 1) // #202855
+            : UIColor.white
+    })
+
+    /// Inner card surface (#F0F2FC light / #16243C dark).
     static let card = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.102, green: 0.149, blue: 0.227, alpha: 1) // #1A263A
-            : UIColor(red: 0.957, green: 0.969, blue: 0.984, alpha: 1) // #F4F7FB
+            ? UIColor(red: 0.086, green: 0.141, blue: 0.235, alpha: 1) // #16243C
+            : UIColor(red: 0.941, green: 0.949, blue: 0.988, alpha: 1) // #F0F2FC
     })
-    /// Opaque sheet / modal background (#121C2E dark / #FFFFFF light).
-    static let cardSolid = Color(uiColor: UIColor { traits in
+
+    /// Elevated inner card surface (#FFFFFF light / #203654 dark).
+    static let cardElevated = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.071, green: 0.110, blue: 0.180, alpha: 1) // #121C2E
+            ? UIColor(red: 0.125, green: 0.212, blue: 0.329, alpha: 1) // #203654
             : UIColor.white
     })
-    /// Primary text role (#F3F7FF dark / #0F172A light).
+
+    /// Opaque sheet / modal background (#FFFFFF light / #152742 dark).
+    static let cardSolid = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.082, green: 0.153, blue: 0.259, alpha: 1) // #152742
+            : UIColor.white
+    })
+
+    /// Primary text role (#11152D light / #F3F7FF dark).
     static let textPrimary = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.953, green: 0.969, blue: 1.000, alpha: 1) // #F3F7FF
-            : UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 1) // #0F172A
-    })
-    /// Secondary text role (#BAC7DB dark / #475569 light).
-    static let textSecondary = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.729, green: 0.780, blue: 0.859, alpha: 1) // #BAC7DB
-            : UIColor(red: 0.278, green: 0.333, blue: 0.412, alpha: 1) // #475569
-    })
-    static let cardBorder = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.729, green: 0.780, blue: 0.859, alpha: 0.18)
-            : UIColor(red: 0.059, green: 0.090, blue: 0.165, alpha: 0.09)
-    })
-    static let sheetHighlight = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.471, green: 0.686, blue: 1.000, alpha: 0.24)
-            : UIColor.white.withAlphaComponent(0.82)
-    })
-    /// Input field / subtle pill fill (#22314A dark / #EBF1F8 light).
-    static let inset = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.133, green: 0.192, blue: 0.290, alpha: 1) // #22314A
-            : UIColor(red: 0.922, green: 0.945, blue: 0.973, alpha: 1) // #EBF1F8
+            : UIColor(red: 0.067, green: 0.082, blue: 0.176, alpha: 1) // #11152D
     })
 
-    static let route = UIColor(red: 0.04, green: 0.47, blue: 1.00, alpha: 1.0)
-    static let routeCasing = UIColor(red: 0.01, green: 0.24, blue: 0.66, alpha: 0.56)
-    static let alternative = UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .systemGray : .systemGray2
+    /// Secondary text role (#4F567A light / #B8C6E2 dark).
+    static let textSecondary = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.722, green: 0.776, blue: 0.886, alpha: 1) // #B8C6E2
+            : UIColor(red: 0.310, green: 0.337, blue: 0.478, alpha: 1) // #4F567A
+    })
+
+    /// Brand primary accent (#0648F6 light / #40DAF7 dark).
+    static let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.251, green: 0.855, blue: 0.969, alpha: 1) // #40DAF7
+            : UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1) // #0648F6
+    })
+
+    /// Secondary violet accent (#5430EB light / #9D8AF8 dark).
+    static let accentViolet = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.616, green: 0.541, blue: 0.973, alpha: 1) // #9D8AF8
+            : UIColor(red: 0.329, green: 0.188, blue: 0.922, alpha: 1) // #5430EB
+    })
+
+    /// Filled primary button solid fallback (#0648F6 light / #0051D9 dark).
+    static let actionFill = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.000, green: 0.318, blue: 0.851, alpha: 1) // #0051D9
+            : UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1) // #0648F6
+    })
+
+    /// High-contrast white foreground on the primary blue-violet gradient in both light and dark modes.
+    static let actionForeground = Color.white
+
+    static let accentSecondary = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.286, green: 0.157, blue: 0.804, alpha: 1) // #4928CD
+            : UIColor(red: 0.329, green: 0.188, blue: 0.922, alpha: 1) // #5430EB
+    })
+
+    /// Primary blue-to-violet gradient fill for Start CTA, active search field, and driving maneuver card.
+    static func primaryFillGradient(for scheme: ColorScheme) -> LinearGradient {
+        if scheme == .dark {
+            return LinearGradient(
+                colors: [
+                    Color(red: 0.000, green: 0.427, blue: 0.667), // #006DAA
+                    Color(red: 0.000, green: 0.318, blue: 0.851), // #0051D9
+                    Color(red: 0.286, green: 0.157, blue: 0.804)  // #4928CD
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        } else {
+            return LinearGradient(
+                colors: [
+                    Color(red: 0.000, green: 0.392, blue: 0.867), // #0064DD
+                    Color(red: 0.024, green: 0.282, blue: 0.965), // #0648F6
+                    Color(red: 0.329, green: 0.188, blue: 0.922)  // #5430EB
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        }
     }
+
+    static let accentGradient = LinearGradient(
+        colors: [
+            Color(red: 0.000, green: 0.392, blue: 0.867),
+            Color(red: 0.024, green: 0.282, blue: 0.965),
+            Color(red: 0.329, green: 0.188, blue: 0.922)
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+
+    // MARK: - Mint Active Context (Transit, Dark Switches, Dark Place Detail CTA)
+
+    /// Mint accent for text/icons (#007D65 light / #32F5D0 dark).
+    static let mintAccent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.196, green: 0.961, blue: 0.816, alpha: 1) // #32F5D0
+            : UIColor(red: 0.000, green: 0.490, blue: 0.396, alpha: 1) // #007D65
+    })
+
+    /// Mint surface fill (#C9FAEA light / #32F5D0 dark).
+    static let mintSurface = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.196, green: 0.961, blue: 0.816, alpha: 1) // #32F5D0
+            : UIColor(red: 0.788, green: 0.980, blue: 0.918, alpha: 1) // #C9FAEA
+    })
+
+    /// Mint secondary bright green-mint (#36EE9D).
+    static let mintBright = Color(red: 0.212, green: 0.933, blue: 0.616) // #36EE9D
+
+    /// High-contrast dark ink on solid mint fills (#071B29).
+    static let mintOnFill = Color(red: 0.027, green: 0.106, blue: 0.161) // #071B29
+
+    static let mintGradient = LinearGradient(
+        colors: [
+            Color(red: 0.420, green: 0.969, blue: 0.725), // luminous mint-green
+            Color(red: 0.196, green: 0.961, blue: 0.816), // #32F5D0
+            Color(red: 0.251, green: 0.855, blue: 0.969)  // #40DAF7
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
+
+    /// Transit top banner gradient matching reference 04 (teal-navy in dark, deep readable teal in light).
+    static func transitBannerGradient(for scheme: ColorScheme) -> LinearGradient {
+        if scheme == .dark {
+            return LinearGradient(
+                colors: [
+                    Color(red: 0.039, green: 0.302, blue: 0.420),
+                    Color(red: 0.016, green: 0.435, blue: 0.471),
+                    Color(red: 0.020, green: 0.569, blue: 0.510)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        } else {
+            return LinearGradient(
+                colors: [
+                    Color(red: 0.000, green: 0.412, blue: 0.380),
+                    Color(red: 0.000, green: 0.490, blue: 0.396)
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+        }
+    }
+
+    // MARK: - Favorite Pink, Cyan Edge, Alternatives & Status
+
+    /// Favorite heart/star and destination pin (#E80070 light / #FF68B2 dark).
+    static let favoritePink = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1.000, green: 0.408, blue: 0.698, alpha: 1) // #FF68B2
+            : UIColor(red: 0.910, green: 0.000, blue: 0.439, alpha: 1) // #E80070
+    })
+
+    /// Cyan luminous edge highlight for dark-mode active elements (#40DAF7).
+    static let cyanEdge = Color(red: 0.251, green: 0.855, blue: 0.969)
+
+    /// Subtle dark panel gradient (#152742 -> #202855).
+    static func panelBackgroundGradient(for scheme: ColorScheme) -> LinearGradient {
+        if scheme == .dark {
+            return LinearGradient(
+                colors: [
+                    Color(red: 0.082, green: 0.153, blue: 0.259), // #152742
+                    Color(red: 0.098, green: 0.157, blue: 0.294),
+                    Color(red: 0.125, green: 0.157, blue: 0.333)  // #202855
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            return LinearGradient(
+                colors: [Color.white, Color.white],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+
+    static let positive = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.196, green: 0.961, blue: 0.816, alpha: 1) // #32F5D0
+            : UIColor(red: 0.000, green: 0.490, blue: 0.396, alpha: 1) // #007D65
+    })
+    static let warning = Color(uiColor: .systemOrange)
+    static let critical = Color(uiColor: .systemRed)
+
+    static let cardBorder = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.435, green: 0.659, blue: 0.910, alpha: 0.26)
+            : UIColor(red: 0.067, green: 0.082, blue: 0.176, alpha: 0.09)
+    })
+
+    static let sheetHighlight = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.251, green: 0.855, blue: 0.969, alpha: 0.32) // cyan-tinted dark sheet top edge
+            : UIColor.white.withAlphaComponent(0.90)
+    })
+
+    /// Input field / subtle pill fill (#F0F2FC light / #203654 dark).
+    static let inset = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.125, green: 0.212, blue: 0.329, alpha: 1) // #203654
+            : UIColor(red: 0.941, green: 0.949, blue: 0.988, alpha: 1) // #F0F2FC
+    })
+
+    /// Active route polyline color: saturated blue in light, bright cyan (#24D8FA) in dark.
+    static let route = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.141, green: 0.847, blue: 0.980, alpha: 1.0) // #24D8FA
+            : UIColor(red: 0.024, green: 0.282, blue: 0.965, alpha: 1.0) // #0648F6
+    }
+
+    static let routeCasing = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.722, green: 0.957, blue: 1.000, alpha: 0.80) // pale cyan glow casing
+            : UIColor(red: 0.008, green: 0.184, blue: 0.659, alpha: 0.56)
+    }
+
+    /// Alternative route color: muted lavender (#7A70DC light / #B2A6FF dark).
+    static let alternative = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.698, green: 0.651, blue: 1.000, alpha: 0.82) // #B2A6FF
+            : UIColor(red: 0.478, green: 0.439, blue: 0.863, alpha: 0.78) // #7A70DC
+    }
+
     static let alternativeCasing = UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor.black.withAlphaComponent(0.35)
-            : UIColor.white.withAlphaComponent(0.65)
+            ? UIColor(red: 0.059, green: 0.106, blue: 0.204, alpha: 0.55)
+            : UIColor.white.withAlphaComponent(0.75)
     }
+
     static let traveled = UIColor { traits in
         traits.userInterfaceStyle == .dark ? .systemGray3 : .systemGray3
     }
@@ -118,54 +286,112 @@ enum NovaPalette {
     static let cyclingFill = Color(red: 0.06, green: 0.72, blue: 0.50)
     static let streetPillFill = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.071, green: 0.110, blue: 0.180, alpha: 0.96) // #121C2E
+            ? UIColor(red: 0.082, green: 0.153, blue: 0.259, alpha: 0.96) // #152742
             : UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.96)
     })
+
+    /// Lane guidance strip background matching references 03 and 08.
+    static func laneStripFill(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.063, green: 0.125, blue: 0.235) // deep navy
+            : Color(red: 0.145, green: 0.220, blue: 0.435) // crisp dark slate-blue
+    }
 }
 
 extension PlaceCategory {
     var markerTint: UIColor {
         switch self {
-        case .restaurants: .systemOrange
-        case .cafes: .systemBrown
-        case .supermarkets: .systemGreen
-        case .parking: .systemBlue
-        case .fuel, .charging: .systemTeal
-        case .hotels: .systemPurple
-        case .shops: .systemIndigo
-        case .pharmacies: .systemMint
-        case .sights: .systemPink
-        case .atms: .systemCyan
+        case .restaurants: UIColor(red: 0.96, green: 0.47, blue: 0.10, alpha: 1) // vivid orange
+        case .cafes: UIColor(red: 0.94, green: 0.50, blue: 0.13, alpha: 1)       // warm coffee orange
+        case .supermarkets: UIColor(red: 0.13, green: 0.67, blue: 0.36, alpha: 1)
+        case .parking: UIColor(red: 0.12, green: 0.42, blue: 0.95, alpha: 1)
+        case .fuel, .charging: UIColor(red: 0.05, green: 0.56, blue: 0.82, alpha: 1)
+        case .hotels: UIColor(red: 0.91, green: 0.18, blue: 0.48, alpha: 1)      // rose-pink
+        case .shops: UIColor(red: 0.56, green: 0.24, blue: 0.92, alpha: 1)       // violet
+        case .pharmacies: UIColor(red: 0.00, green: 0.62, blue: 0.50, alpha: 1)
+        case .sights: UIColor(red: 0.58, green: 0.26, blue: 0.86, alpha: 1)      // purple
+        case .atms: UIColor(red: 0.08, green: 0.64, blue: 0.82, alpha: 1)
         case .hospitals: .systemRed
-        case .transit: .systemBlue
+        case .transit: UIColor(red: 0.10, green: 0.44, blue: 0.94, alpha: 1)
         }
     }
 }
 
 enum NovaLayout {
     static let tap: CGFloat = 44
-    static let gutter: CGFloat = 16
+    static let gutter: CGFloat = 14
     static let spacing: CGFloat = 12
-    static let radius: CGFloat = 16
-    static let cardRadius: CGFloat = 22
-    static let panelRadius: CGFloat = 30
+    static let radius: CGFloat = 18
+    static let cardRadius: CGFloat = 20
+    static let panelRadius: CGFloat = 28
     static let pillRadius: CGFloat = 999
 }
 
 struct NovaPrimaryActionStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
+    var capsule: Bool = true
 
     func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: capsule ? 27 : NovaLayout.radius, style: .continuous)
         configuration.label
-            .font(.headline.weight(.semibold))
+            .font(.headline.weight(.bold))
             .foregroundStyle(isEnabled ? NovaPalette.actionForeground : Color.secondary)
             .padding(.horizontal, NovaLayout.gutter)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 52)
-            .background(isEnabled ? NovaPalette.actionFill : NovaPalette.inset,
-                        in: RoundedRectangle(cornerRadius: NovaLayout.radius))
-            .opacity(configuration.isPressed ? 0.78 : 1)
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background {
+                if isEnabled {
+                    shape.fill(NovaPalette.primaryFillGradient(for: scheme))
+                } else {
+                    shape.fill(NovaPalette.inset)
+                }
+            }
+            .overlay {
+                if isEnabled && scheme == .dark {
+                    shape.strokeBorder(NovaPalette.cyanEdge.opacity(0.45), lineWidth: 1)
+                }
+            }
+            .shadow(color: isEnabled ? Color(red: 0.024, green: 0.282, blue: 0.965).opacity(scheme == .dark ? 0.36 : 0.24) : .clear,
+                    radius: 12, y: 4)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .contentShape(shape)
+    }
+}
+
+/// Adaptive Place Detail primary CTA: luminous mint with dark ink in dark mode (Ref 06),
+/// vivid blue-violet gradient with white ink in light mode.
+struct NovaMintActionStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        configuration.label
+            .font(.headline.weight(.bold))
+            .foregroundStyle(
+                isEnabled
+                    ? (scheme == .dark ? NovaPalette.mintOnFill : Color.white)
+                    : Color.secondary
+            )
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background {
+                if isEnabled {
+                    if scheme == .dark {
+                        shape.fill(NovaPalette.mintGradient)
+                    } else {
+                        shape.fill(NovaPalette.primaryFillGradient(for: scheme))
+                    }
+                } else {
+                    shape.fill(NovaPalette.inset)
+                }
+            }
+            .shadow(color: isEnabled && scheme == .dark ? NovaPalette.mintAccent.opacity(0.30) : .clear,
+                    radius: 10, y: 3)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .contentShape(shape)
     }
 }
 
@@ -213,7 +439,7 @@ struct NovaNotice: View {
                 .accessibilityHidden(true)
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.primary)
+                .foregroundStyle(NovaPalette.textPrimary)
                 .lineLimit(2)
         }
         .padding(.horizontal, 13)
@@ -223,7 +449,7 @@ struct NovaNotice: View {
     }
 }
 
-// MARK: - Nova 2.0 Liquid Glass Modifiers
+// MARK: - Nova 3.0 Surface Modifiers
 
 private struct NovaGlassSheetModifier: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -241,14 +467,38 @@ private struct NovaGlassSheetModifier: ViewModifier {
             style: .continuous
         )
         content
-            .background(NovaPalette.cardSolid, in: shape)
-            .overlay {
-                shape.strokeBorder(contrast == .increased ? Color.secondary : NovaPalette.cardBorder,
-                                   lineWidth: contrast == .increased ? 1.5 : 1)
-                    .allowsHitTesting(false)
+            .background {
+                if reduceTransparency || contrast == .increased {
+                    shape.fill(NovaPalette.cardSolid)
+                } else {
+                    shape.fill(NovaPalette.panelBackgroundGradient(for: scheme))
+                }
             }
-            .shadow(color: .black.opacity(reduceTransparency ? 0 : (scheme == .dark ? 0.25 : 0.12)),
-                    radius: 14, y: -3)
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(Color.secondary, lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                } else if scheme == .dark {
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                NovaPalette.cyanEdge.opacity(0.45),
+                                NovaPalette.accentViolet.opacity(0.28),
+                                NovaPalette.cardBorder
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+                } else {
+                    shape.strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                }
+            }
+            .shadow(color: .black.opacity(reduceTransparency ? 0 : (scheme == .dark ? 0.42 : 0.12)),
+                    radius: 16, y: -4)
     }
 }
 
@@ -263,39 +513,25 @@ private struct NovaGlassPillModifier: ViewModifier {
         if reduceTransparency || contrast == .increased {
             content
                 .background(NovaPalette.panel, in: Capsule())
-                .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
-        } else if #available(iOS 26, *) {
-            if interactive {
-                content
-                    .glassEffect(.regular.interactive(), in: Capsule())
-                    .overlay {
-                        if let tint {
-                            Capsule().fill(tint.opacity(0.14)).allowsHitTesting(false)
-                        }
-                    }
-            } else {
-                content
-                    .glassEffect(.regular, in: Capsule())
-                    .overlay {
-                        if let tint {
-                            Capsule().fill(tint.opacity(0.14)).allowsHitTesting(false)
-                        }
-                    }
-            }
+                .overlay(Capsule().strokeBorder(contrast == .increased ? Color.secondary : NovaPalette.cardBorder, lineWidth: 1))
         } else {
             content
                 .background {
                     Capsule()
-                        .fill(.ultraThinMaterial)
+                        .fill(scheme == .dark ? NovaPalette.panel.opacity(0.92) : Color.white.opacity(0.95))
+                        .overlay {
+                            if let tint {
+                                Capsule().fill(tint.opacity(0.16)).allowsHitTesting(false)
+                            }
+                        }
                         .overlay(
-                            Capsule().fill(
-                                (tint ?? NovaPalette.cardSolid)
-                                    .opacity(tint != nil ? 0.18 : (scheme == .dark ? 0.68 : 0.72))
+                            Capsule().strokeBorder(
+                                scheme == .dark ? NovaPalette.cyanEdge.opacity(0.32) : NovaPalette.cardBorder,
+                                lineWidth: 1
                             )
                         )
-                        .overlay(Capsule().strokeBorder(NovaPalette.sheetHighlight, lineWidth: 0.75))
                 }
-                .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 10, y: 3)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.38 : 0.10), radius: 10, y: 3)
         }
     }
 }
@@ -312,44 +548,49 @@ private struct NovaGlassCircleModifier: ViewModifier {
         if reduceTransparency || contrast == .increased {
             sized
                 .background(NovaPalette.panel, in: Circle())
-                .overlay(Circle().strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
-        } else if #available(iOS 26, *) {
-            if interactive {
-                sized.glassEffect(.regular.interactive(), in: Circle())
-            } else {
-                sized.glassEffect(.regular, in: Circle())
-            }
+                .overlay(Circle().strokeBorder(contrast == .increased ? Color.secondary : NovaPalette.cardBorder, lineWidth: 1.25))
         } else {
             sized
                 .background {
                     Circle()
-                        .fill(.ultraThinMaterial)
+                        .fill(scheme == .dark ? NovaPalette.panel.opacity(0.92) : Color.white.opacity(0.96))
                         .overlay(
-                            Circle().fill(
-                                NovaPalette.cardSolid
-                                    .opacity(scheme == .dark ? 0.72 : 0.76)
+                            Circle().strokeBorder(
+                                scheme == .dark ? NovaPalette.cyanEdge.opacity(0.38) : NovaPalette.cardBorder,
+                                lineWidth: 1
                             )
                         )
-                        .overlay(Circle().strokeBorder(NovaPalette.sheetHighlight, lineWidth: 0.75))
                 }
-                .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 9, y: 3)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.42 : 0.14), radius: 10, y: 3)
         }
     }
 }
 
 private struct NovaGlassCardModifier: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
     let radius: CGFloat
     let highlighted: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let border: Color = highlighted ? NovaPalette.accent
-            : contrast == .increased ? .secondary : NovaPalette.cardBorder
+        let border: Color = highlighted
+            ? (scheme == .dark ? NovaPalette.cyanEdge : NovaPalette.accent)
+            : (contrast == .increased ? .secondary : NovaPalette.cardBorder)
         content
-            .background(NovaPalette.card, in: shape)
+            .background {
+                if highlighted {
+                    shape.fill(
+                        scheme == .dark
+                            ? NovaPalette.cardElevated
+                            : Color(red: 0.925, green: 0.953, blue: 1.000)
+                    )
+                } else {
+                    shape.fill(NovaPalette.card)
+                }
+            }
             .overlay {
-                shape.strokeBorder(border, lineWidth: highlighted ? 2 : 1)
+                shape.strokeBorder(border, lineWidth: highlighted ? 1.75 : 1)
                     .allowsHitTesting(false)
             }
     }
@@ -367,23 +608,17 @@ private struct NovaSurface: ViewModifier {
         if reduceTransparency || contrast == .increased {
             content
                 .background(NovaPalette.panel, in: shape)
-                .overlay(shape.strokeBorder(NovaPalette.cardBorder, lineWidth: 1))
-        } else if #available(iOS 26, *), floatingControl {
-            content.glassEffect(.regular.interactive(), in: shape)
+                .overlay(shape.strokeBorder(contrast == .increased ? Color.secondary : NovaPalette.cardBorder, lineWidth: 1.25))
         } else if floatingControl {
             content
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(
-                    shape.fill(NovaPalette.cardSolid.opacity(scheme == .dark ? 0.70 : 0.74))
-                        .allowsHitTesting(false)
-                )
-                .overlay(shape.strokeBorder(NovaPalette.sheetHighlight, lineWidth: 0.75))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.13), radius: 12, y: 4)
+                .background(scheme == .dark ? NovaPalette.panel.opacity(0.92) : Color.white.opacity(0.96), in: shape)
+                .overlay(shape.strokeBorder(scheme == .dark ? NovaPalette.cyanEdge.opacity(0.35) : NovaPalette.cardBorder, lineWidth: 1))
+                .shadow(color: .black.opacity(scheme == .dark ? 0.40 : 0.13), radius: 12, y: 4)
         } else {
             content
                 .background(NovaPalette.card, in: shape)
-                .overlay(shape.strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.08), radius: 10, y: 3)
+                .overlay(shape.strokeBorder(NovaPalette.cardBorder, lineWidth: 0.85))
+                .shadow(color: .black.opacity(scheme == .dark ? 0.30 : 0.08), radius: 10, y: 3)
         }
     }
 }
