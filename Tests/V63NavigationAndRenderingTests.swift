@@ -38,17 +38,22 @@ final class V63NavigationAndRenderingTests: XCTestCase {
                        trafficState: .segmentedActive, trafficSource: .structuredFeed)
 
         var selectedFillWidth: CGFloat?
+        var walkingOverlaysFound = 0
         var walkingHasDashes = false
         for overlay in map.overlays {
             guard let renderer = manager.renderer(for: overlay) as? MKPolylineRenderer else { continue }
-            if renderer.strokeColor == RouteStyleSpec.drivingBlue {
+            if renderer.strokeColor == RouteStyleSpec.drivingBlue && renderer.lineWidth == RouteStyleSpec.drivingFillWidth {
                 selectedFillWidth = renderer.lineWidth
-            } else if renderer.strokeColor == RouteStyleSpec.walkingCyan {
-                walkingHasDashes = (renderer.lineDashPattern?.isEmpty == false)
+            } else if renderer.lineWidth == RouteStyleSpec.walkingFillWidth || renderer.lineWidth == RouteStyleSpec.walkingCasingWidth {
+                walkingOverlaysFound += 1
+                if renderer.lineDashPattern?.isEmpty == false {
+                    walkingHasDashes = true
+                }
             }
         }
         XCTAssertEqual(selectedFillWidth, RouteStyleSpec.drivingFillWidth)
-        XCTAssertTrue(walkingHasDashes, "Walking route must render dotted pedestrian line per Reference 09")
+        XCTAssertGreaterThanOrEqual(walkingOverlaysFound, 2, "Walking route must render both casing and fill overlays")
+        XCTAssertFalse(walkingHasDashes, "Walking route must render a continuous solid blue line without dashes")
     }
 
     // MARK: - B2: Smooth Navigation Recenter State Machine

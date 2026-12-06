@@ -178,7 +178,7 @@ final class RedesignJourneyTests: XCTestCase {
         capture("83-ref03-driving-light")
         endActiveNavigation(in: app)
 
-        // Ref 09: Light Walking Guidance with dotted blue route
+        // Ref 09: Light Walking Guidance with continuous solid blue route and directional navigation arrow
         let walkMode = app.buttons["routeMode.walking"]
         XCTAssertTrue(walkMode.waitForExistence(timeout: 8))
         walkMode.tap()
