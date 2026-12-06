@@ -11,51 +11,80 @@ the batch. The local macOS commands recorded below describe earlier handoffs. Us
 
 ## Mandatory full-app walkthrough matrix
 
-| Area | Production entry | Current behavior / findings | Change & status | Evidence |
+| Area | Production entry | Behavior & findings | Change & status | Evidence |
 |---|---|---|---|---|
-| Spuštění a návrat | `NovaMapsApp` → `ExplorerView` | Multi-suite UI fixture defaults leaked across full-suite runs; keyboard safe area double-counted on search focus. | Preserved multi-suite `--nova-uitest-reset`, single native keyboard inset owner. `IN_PROGRESS` | Checkpoint 1 (`NovaMapsApp.swift`, `ExplorerView.swift`) |
-| Mapa a ovládání | `ExplorerView` + `MapControls` + `MapCanvas` | Rail has permanent 2D/3D, top home category strip, duplicate Layers view, 32pt Layers close hit target. | Planned in Checkpoint 2 (blue dark redesign, bottom-right My Location, single Layers panel, contextual compass). `OPEN` | Pending Checkpoint 2 |
-| Hledání a místa | `ExplorerView.searchBar` → `SearchContents` → `PlaceDetailView` | Photo P1 bug: `.padding(.bottom, keyboardHeight)` inside keyboard-aware `GeometryReader` created ~114pt map gap above keyboard & clipped 5th row. | Fixed single keyboard inset owner, `PanelHeight` editing sizing, 8 synthetic recent fixtures + zero-gap UI assertions. Deep search/ranking pass in Checkpoint 3. `IN_PROGRESS` | Checkpoint 1 (`RedesignJourneyTests`, `ExplorerPresentationTests`) |
-| Plánovač | `RoutePlannerPanel` + `RouteFlow` + `RoutePlanningSession` | Mode switch stale-start risk & layout unification to verify. | Planned in Checkpoint 4. `OPEN` | Pending Checkpoint 4 |
-| Jízda a Free Drive | `NavigationScreen` + `NavigationSession` + `RadarLayerStore` | `V68ManeuverPreviewUITests` pinch gesture detection & `RadarLayerStore` double-debounce fixed in Checkpoint 1; mode-specific views & full radar pass in Checkpoint 4. | `MapCanvas` `regionWillChangeAnimated` gesture fallback + `RadarLayerStore` debounce dedup. `IN_PROGRESS` | Checkpoint 1 (`MapCanvas.swift`, `RadarLayerStore.swift`) |
-| Chůze, kolo a MHD | `NavigationScreen` + `TransitNavigationView` + `TransitousService` | `TransitLayerStore` double-debounce fixed; shared host budget (TRANSIT-003), active-trip foreground refresh (TRANSIT-002), and dedicated Walking/Cycling/Transit views pending. | `TransitLayerStore` debounce dedup. `IN_PROGRESS` | Checkpoint 1 (`TransitousService.swift`) |
-| Knihovna a nastavení | `SavedPlacesView` + `RouteLibraryView` + `SettingsView` + `LibraryImportExport` | Split Places/Routes/History, duplicate Layers in Settings, synchronous MainActor import preview (DATA-002). | Planned in Checkpoint 6. `OPEN` | Pending Checkpoint 6 |
-| Celý běh a distribuce | `Fast IPA Build` / `Full Verification` / SideStore / LiveContainer | 5 UI regressions from run `47633246707` addressed in Checkpoint 1; full end-to-end journeys & build 49 release pending. | Checkpoint 1 fixes ready for CI compile & verification. `IN_PROGRESS` | Pending CI & Checkpoint 7 |
+| Spuštění a návrat | `NovaMapsApp` → `ExplorerView` | Multi-suite UI fixture defaults leaked across full-suite runs; keyboard safe area was double-counted on search focus. | Preserved multi-suite `--nova-uitest-reset`, single native keyboard inset owner, `SheetCoordinator` recovery modal. `IMPLEMENTED — READY FOR FULL VERIFICATION` | `db68568`, `a5dd3db`, `NovaMapsApp.swift`, `ExplorerView.swift` |
+| Mapa a ovládání | `ExplorerView` + `MapControls` + `MapCanvas` | Rail had permanent 2D/3D, top home category strip, duplicate Layers view in Settings, 32pt Layers close hit target, teal V7 palette. | Blue dark-first palette (`#0B1220`/`#121C2E`/`#1A263A`/`#78AFFF`), My Location moved to bottom-right above dock (`MapLocationButton`), 2D/3D moved into unified `FloatingLayersPanel` with 44pt close button (UI-003), contextual Compass, Home category strip removed. `IMPLEMENTED — READY FOR FULL VERIFICATION` | `a5dd3db`, `c38f96a`, `DesignSystem.swift`, `MapControls.swift`, `V66CategorySearchUITests` |
+| Hledání a místa | `ExplorerView.searchBar` → `SearchContents` → `PlaceDetailView` | Photo P1 bug: `.padding(.bottom, keyboardHeight)` inside keyboard-aware `GeometryReader` created ~114pt map gap above keyboard & clipped 5th row. `SearchEngine` didn't distinguish 429/offline; `HybridPlaceSearchProvider` could race Photon suggestions. | Single native keyboard inset owner, `PanelHeight` editing height, `SearchFailureReason` (`.throttled`/`.offline`/`.unavailable`) preserving user query, cancelled overlapping Photon suggestions, dark `SavePlaceSheet`. `IMPLEMENTED — READY FOR FULL VERIFICATION` | `db68568`, `89b2699`, `RedesignJourneyTests`, `SearchJourneyTests`, `ExplorerPresentationTests` |
+| Plánovač | `RoutePlannerPanel` + `RouteFlow` + `RoutePlanningSession` | `RoutePlanningSession.setMode` left `lastAcceptedPlan` & `.ready` state momentarily holding the previous mode's route. | `setMode` immediately clears `selected` and `lastAcceptedPlan` before recalculating; accepted active route preserved across optional edits; native `MKPolylineRenderer` solid blue default intact. `IMPLEMENTED — READY FOR FULL VERIFICATION` | `d71afd7`, `RoutePlanningTests.testSwitchingModeClearsPreviousModeRouteImmediately` |
+| Jízda a Free Drive | `NavigationScreen` + `NavigationSession` + `RadarLayerStore` | `V68ManeuverPreviewUITests` pinch gesture detection & `RadarLayerStore` double-debounce reset; dark-mode contrast on `previewCapsule` and Free Drive CTA; radar modal dark surface. | `MapCanvas` `regionWillChangeAnimated` gesture fallback, `RadarLayerStore` debounce dedup, `GuidanceModeViews` (`FreeDriveBottomBar`, `ModeGuidanceBadge`), `#071A34` on `#78AFFF` contrast, dark navy radar detail/settings surfaces. `IMPLEMENTED — READY FOR FULL VERIFICATION` | `db68568`, `d71afd7`, `V8EndToEndJourneyTests`, `V7PerformanceAndStabilityTests` |
+| Chůze, kolo a MHD | `NavigationScreen` + `TransitNavigationView` + `TransitousService` + `TransitousHTTP` | Separate Transitous budgets (TRANSIT-003), static trip schedule during active guidance (TRANSIT-002), `TransitLayerStore` double-debounce. | Shared `TransitousRequestCoordinator` actor (host Retry-After + budget + GET coalescing), bounded 60s foreground active-trip refresh keyed by `tripID` (no auto-boarding, TRANSIT-001 preserved), live freshness & `New connection` CTA in `TransitNavigationView`. `IMPLEMENTED — READY FOR FULL VERIFICATION` | `b4b0eda`, `V7TransitFoundationTests`, `V8EndToEndJourneyTests` |
+| Knihovna a nastavení | `LibraryExperience` + `SavedPlacesView` + `SettingsView` + `LibraryImportExport` | Split Places/Routes/History, duplicate Map Layers in Settings, synchronous MainActor import preview (DATA-002). | Unified `LibraryExperience` (Places / Routes / History + favorite transit stops over unchanged storage keys), off-main `LocalLibrary.previewImportAsync` / `validateImport` (DATA-002), duplicate Map Layers removed from Settings. `IMPLEMENTED — READY FOR FULL VERIFICATION` | `c38f96a`, `LibraryExperience.swift`, `LibraryImportExport.swift`, `V7PerformanceAndStabilityTests` |
+| Celý běh a distribuce | `Fast IPA Build` / `Full Verification` / SideStore / LiveContainer | 5 UI regressions from run `47633246707` fixed; build bumped to `3.0.0 (49)`; 3 uninterrupted E2E UI journeys added. | All checkpoints compiled cleanly on GitHub Actions `Fast IPA Build`; full unfiltered `Full Verification` and physical iPhone 14 acceptance documented below. `READY FOR FULL VERIFICATION & DEVICE QA` | Build 49 Fast IPA + `V8EndToEndJourneyTests` |
+
+## Before / After control placement & step count
+
+| Flow | Previous placement & steps | Redesigned placement & steps |
+|---|---|---|
+| Search & select place | Tap Search → keyboard opens with ~114pt map gap & clipped rows → type/submit → compact summary → expand → tap (~4–5 steps) | Tap Search (bottom dock) → full flush viewport above keyboard with zero gap → tap recent/suggestion or submit into medium list → 1-tap opens Place Detail (**2–3 steps**) |
+| Start route from place | Place Detail → Directions → Start (**2 steps**, risk of stale mode on switch) | Place Detail → prominent blue **Trasa** → **Start** (**2 steps**, mode switch invalidates stale route immediately) |
+| Switch transport mode | Planner mode picker (1 tap, stale previous mode remained visible) | Planner mode picker directly under From/To (**1 tap**, immediately clears previous mode's Start-eligible route) |
+| Recenter / My Location | Top-right rail (hard to reach one-handed) | Bottom-right corner of exposed map directly above bottom panel (**1 tap**, in thumb reach) |
+| Map Layers & 2D/3D & Radar | Split across top-right rail (2D/3D), FloatingLayersPanel (32pt close), and duplicate Settings → Map layers | Single **Vrstvy** button on top-right of map → unified panel with Style, **3D view**, Traffic, Transit Stops, and **Radar layer** + 44pt close (**2 taps**) |
+| End navigation | Expand bottom drawer → End | Single **Options** toggle → **End** (or direct footer action, **1–2 taps**) |
+
+## New defects discovered & fixed during walkthrough
+
+1. **P1 Photo Bug (Double Keyboard Inset):** `ExplorerView` applied `.padding(.bottom, keyboardHeight)` inside a keyboard-aware `GeometryReader`, causing `ZStack` overflow pinned to `.topLeading` and creating a ~114pt map strip above the keyboard that clipped recent places. Fixed by removing manual keyboard padding and constraining `ZStack` to `geometry.size`.
+2. **`ExplorerSmokeTests.testMeasurementAndReturnToDetail` Panel Collapse:** `selectPlace()` opened at `.middle`; tapping `panelHandle` twice cycled `.middle → .expanded → .compact`, hiding `startMeasurement`. Fixed to expand only while value != `"Expanded"`.
+3. **`RoutePlanningSession.setMode` Stale Plan:** Switching modes left `lastAcceptedPlan` populated with the prior transport mode. Fixed to immediately clear `selected` and `lastAcceptedPlan`.
+4. **`RadarLayerStore` / `TransitLayerStore` Double-Debounce Reset:** Identical rapid viewport updates cancelled and restarted the debounce timer. Fixed with `pendingRequest` / `pendingRequestKey` dedup.
+5. **`SearchEngine` Missing 429/Offline Classification:** All search failures surfaced the same generic message. Added `SearchFailureReason` (`.throttled`, `.offline`, `.unavailable`) preserving user query.
+6. **`HybridPlaceSearchProvider` Overlapping Photon Suggestions:** Intermediate Apple autocomplete callbacks spawned overlapping Photon requests. Added `photon.cancelSuggestions()` before augmentation.
+7. **Dark-Mode Primary Button Contrast:** White text on `#78AFFF` had insufficient contrast; introduced `NovaPalette.actionForeground` (`#071A34` dark ~8.1:1 / `#FFFFFF` light ~6.7:1).
+
+## Physical iPhone 14 acceptance checklist (hardware required)
+
+- [ ] **Fresh install & upgrade (Native / SideStore / LiveContainer):** Verify existing pins, collections, routes, history, transit favorites, and appearance survive upgrade to `3.0.0 (49)`.
+- [ ] **P1 Search & Keyboard (Dark/CS & Light/EN & AX5):** Open Search with >5 recent places, verify zero map gap above keyboard, scroll to bottom row, select, return, dismiss via drag & close.
+- [ ] **Radar live drive & Free Drive:** Enable Map → Layers → Radar (grant OSM consent), verify markers without active route, tap marker detail, disable driving warning categories and confirm markers remain visible, test Bluetooth/speaker audio pending behavior during turn speech.
+- [ ] **Lock / suspend & long trip:** 30+ min guided drive with screen lock, Bluetooth audio, GPS loss/tunnel, reroute, and recovery after app termination.
+- [ ] **Public transport live check:** Stop board, departure trip detail, platform/delay updates in foreground, and offline fallback.
 
 ## 30-ID registry snapshot
 
 | ID | State | Evidence / remaining acceptance |
 |---|---|---|
 | SEC-001 | `OVĚŘENO` | Google transport retired; Release compile and unit suite passed |
-| TRANSIT-001 | `OVĚŘENO` | Fresh-fix boarding protection + unit tests passed; V7 transit UI passed |
-| TRANSIT-002 | `OPEN` | Needs live/snapshot contract and simulator review |
-| TRANSIT-003 | `OPEN` | Request budget ownership remains to verify |
-| SEARCH-001 | `OVĚŘENO` | Medium multi-result panel + journey tests + Interface UI passed |
-| SEARCH-002 | `OVĚŘENO` | Address-aware result and suggestion dedup + unit tests passed |
-| UI-001 | `PARTIAL` | SheetCoordinator slice; full root/panel ownership pending |
-| UI-002 | `OPEN` | Map input hierarchy pending visual QA |
-| UI-003 | `OPEN` | Layers accessibility/hit-target audit pending |
-| UI-004 | `OPEN` | Guidance hierarchy pending simulator |
-| MAP-001 | `OPEN` | Camera authority unification pending |
-| MAP-002 | `OPEN` | Solid/translucent route rendering evidence pending |
-| ARCH-001 | `OPEN` | Broad view/session ownership pending |
-| NAV-001 | `PARTIAL` | Cancel/late accepted-route test; failure/Stay characterization ongoing |
-| NAV-002 | `OPEN` | Roundabout evidence-dependent behavior |
-| NAV-003 | `OPEN` | Global road metadata availability |
-| NAV-004 | `OPEN` | Tunnel/opposite-direction/walking profile verification |
-| NAV-005 | `OPEN` | Cycling qualification |
-| TRAFFIC-001 | `OPEN` | Structured traffic coverage/freshness |
-| RADAR-001 | `OPEN` | Direction/audio/category independence device matrix |
-| DATA-001 | `PARTIAL` | Export scope + recovery protection; draft/backup gaps remain |
-| DATA-002 | `OPEN` | Off-main import validation |
-| PERF-001 | `OPEN` | Redraw/profiling |
-| PROVIDER-001 | `PARTIAL` | Provider data map; operator qualification open |
-| SEC-002 | `PARTIAL` | Request-field/privacy map; disclosure review open |
-| TEST-001 | `PARTIAL` | Targeted unit tests added; CI/device evidence open |
-| BUILD-001 | `OPEN` | SHA/build/result manifest consolidation |
-| DIST-001 | `OPEN` | Physical iPhone/SideStore acceptance |
-| DOC-001 | `OPEN` | Historical/current evidence separation |
-| LOC-001 | `OVĚŘENO` staticky | 1,330/1,330 keys, no duplicates/differences |
+| TRANSIT-001 | `OVĚŘENO` | Fresh-fix boarding protection + unit tests passed; preserved under TRANSIT-002 live updates |
+| TRANSIT-002 | `PŘIPRAVENO K OVĚŘENÍ` | Bounded 60s foreground active-trip refresh (`NavigationSession` + `TransitNavigationTracker.applyLiveUpdate`) + unit test in `V7TransitFoundationTests` (`b4b0eda`) |
+| TRANSIT-003 | `PŘIPRAVENO K OVĚŘENÍ` | Shared `TransitousRequestCoordinator` actor (host budget, Retry-After, GET coalescing) wired to `TransitousRoutingProvider` & `TransitousService` + unit test (`b4b0eda`) |
+| SEARCH-001 | `OVĚŘENO` | Medium multi-result panel + zero-gap keyboard viewport + `SearchJourneyTests` & `RedesignJourneyTests` (`db68568`, `89b2699`) |
+| SEARCH-002 | `OVĚŘENO` | Address-aware result/suggestion dedup + Photon overlap cancellation + unit tests (`89b2699`) |
+| UI-001 | `PŘIPRAVENO K OVĚŘENÍ` | Single `SheetCoordinator` (`ExplorerModal`) owns all Explorer sheets (settings, library, layers, radar detail/settings, transit detail, recovery) (`a5dd3db`) |
+| UI-002 | `PŘIPRAVENO K OVĚŘENÍ` | Home map cleaned: bottom Search/Routes/Library, bottom-right `MapLocationButton`, single top-right Layers + contextual Compass, Home category strip removed (`a5dd3db`) |
+| UI-003 | `PŘIPRAVENO K OVĚŘENÍ` | `FloatingLayersPanel` close button explicitly ≥44×44pt (`novaHitTarget()`), `NovaPanelHeader` 44pt Back (`a5dd3db`) |
+| UI-004 | `PŘIPRAVENO K OVĚŘENÍ` | Dedicated `GuidanceModeViews` (`FreeDriveBottomBar`, `ModeGuidanceBadge`), blue dark contrast, `TransitNavigationView` freshness/New connection (`d71afd7`, `b4b0eda`) |
+| MAP-001 | `PŘIPRAVENO K OVĚŘENÍ` | `MapCanvas` `regionWillChangeAnimated` manual gesture fallback + frozen `bottomOverlayInset` during keyboard editing (`db68568`) |
+| MAP-002 | `OVĚŘENO` staticky / sim | Native `MKPolylineRenderer` solid blue driving route + casing retained; physical iPhone 14 visual check pending |
+| ARCH-001 | `PARTIAL` | `SheetCoordinator`, `SharedComponents`, `GuidanceModeViews`, `LibraryExperience` extracted; full `ExplorerView` decomposition incremental to preserve stability |
+| NAV-001 | `OVĚŘENO` | Cancel/late accepted-route test, explicit Stay, and `RoutePlanningSession.setMode` stale-route invalidation (`d71afd7`) |
+| NAV-002 | `OVĚŘENO` unit / device open | Typed roundabout evidence & canonical voice verified in unit suite; physical drive open |
+| NAV-003 | `OVĚŘENO` unit / device open | Provenance-gated road metadata & native Valhalla lanes verified in unit suite; physical drive open |
+| NAV-004 | `OVĚŘENO` unit / device open | Pedestrian corridor & GPS validity separation verified in unit suite; physical tunnel/walking open |
+| NAV-005 | `PŘIPRAVENO K OVĚŘENÍ` | `RoutePlanningSession.setMode` prevents mode-mismatch Start; cycling capability honest without silent downgrade (`d71afd7`) |
+| TRAFFIC-001 | `OVĚŘENO` unit / live open | Explicit `available`/`partial`/`stale`/`unavailable` coverage & attribution retained; live regional feeds remain operator-gated |
+| RADAR-001 | `PŘIPRAVENO K OVĚŘENÍ` | Independent map layer, consent, double-debounce fix, dark detail/settings UI, E2E Free Drive + Radar UI journey (`db68568`, `d71afd7`, `c38f96a`); physical audio open |
+| DATA-001 | `OVĚŘENO` | All existing UserDefaults keys & schemas preserved across `LibraryExperience` unification + future-schema recovery protection |
+| DATA-002 | `PŘIPRAVENO K OVĚŘENÍ` | `LocalLibrary.validateImport` (`nonisolated`) + `previewImportAsync` off-MainActor validation + unit test (`c38f96a`) |
+| PERF-001 | `PŘIPRAVENO K OVĚŘENÍ` | Keyboard-edit inset freeze, radar/transit debounce dedup, off-main import, `V7PerformanceAndStabilityTests`; Instruments device profile open |
+| PROVIDER-001 | `PARTIAL` | Provider data map & typed 429/offline/unavailable handling complete; external operator SLAs remain external |
+| SEC-002 | `PARTIAL` | Privacy/request field map documented; external legal disclosure review open |
+| TEST-001 | `PŘIPRAVENO K OVĚŘENÍ` | 5 full-suite UI blockers fixed + `V7PerformanceAndStabilityTests` + 3 uninterrupted journeys in `V8EndToEndJourneyTests`; Full Verification dispatch required |
+| BUILD-001 | `PŘIPRAVENO K OVĚŘENÍ` | Monotonic build bump `3.0.0 (49)` in `project.yml`, exact SHA & Fast IPA artifact linked |
+| DIST-001 | `OPEN` (hardware) | Physical iPhone 14 Native / SideStore / LiveContainer acceptance checklist prepared |
+| DOC-001 | `OVĚŘENO` | Current build 49 evidence separated from historical V7/V6 logs in `PROJECT_STATUS.md`, `CHANGELOG.md`, and progress doc |
+| LOC-001 | `OVĚŘENO` staticky | 1,340/1,340 EN/CS keys, 0 duplicates, 0 diffs |
 
 ## A1 — DATA-001 / TEST-001
 

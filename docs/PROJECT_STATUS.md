@@ -1,5 +1,14 @@
 # Project status
 
+## V7 Final — Build 49 Blue Night Redesign & Stabilization (`3.0.0` build `49`)
+
+- **Checkpoints 1–7 implemented** on `feature/v7-radar-engine-public-transport` (`db68568` → `a5dd3db` → `89b2699` → `d71afd7` → `b4b0eda` → `c38f96a` → build 49).
+- **P1 keyboard/search panel defect fixed:** Removed double keyboard inset in `ExplorerView` (single native keyboard safe area owner + constrained `ZStack` + `PanelHeight` editing height + zero-gap assertions and Czech dark synthetic-history test in `RedesignJourneyTests`).
+- **Blue Night-Mode Redesign & Unified Controls:** Adopted `#0B1220` / `#121C2E` / `#1A263A` / `#78AFFF` (`#071A34` button text) dark-first palette and `#1D4ED8` light accent; unified all Explorer modals under `SheetCoordinator`; moved **My Location** to bottom-right above the dock, moved **2D/3D** into unified `FloatingLayersPanel` (44pt close target), made Compass contextual, removed duplicate Settings → Map layers entry and Home category strip.
+- **Search, Planner, Guidance, Radar, Transit & Library:** Added `SearchFailureReason` (429/offline/unavailable) preserving user query, cancelled overlapping Photon suggestions, cleared stale mode routes immediately on `RoutePlanningSession.setMode`, added `GuidanceModeViews`, shared `TransitousRequestCoordinator` (TRANSIT-003), bounded foreground active-trip refresh (TRANSIT-002), unified `LibraryExperience` (Places/Routes/History), off-main `LocalLibrary.previewImportAsync` (DATA-002), `V7PerformanceAndStabilityTests`, and 3 uninterrupted E2E journeys (`V8EndToEndJourneyTests`).
+- **Local static verification:** EN/CS localization parity **1,340 / 1,340** keys, 0 duplicates, 0 diffs; `git diff --check` clean.
+- **Automated XCTest / Full Verification & Physical iPhone 14:** Manual `Full Verification` (empty `test_filter`, unit + UI + Release smoke enabled, live probes off) and physical iPhone 14 checklist remain required to promote from `UNVERIFIED — DEVICE TEST BUILD` to `Verified`. See [progress & walkthrough matrix](audit/NOVA_MAPS_OPENCODE_PROGRESS.md).
+
 ## V7 Final verification
 
 - The [candidate unit run](https://github.com/Brabal01/nova-maps-ios/actions/runs/47494092475) passed 433 unit tests with one skip at `72bd1cfbfdbb6273bf7870b48641a5d6000fa4f1`. All 32 baseline unit failures passed. [Individual regression results](V7_REGRESSION_RESOLUTION_REPORT.md)

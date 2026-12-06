@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0 build 49 — Blue night-mode redesign, P1 keyboard fix & full stabilization
+
+- **P1 keyboard & search panel:** Removed manual double keyboard inset in `ExplorerView`; native SwiftUI keyboard safe area now owns keyboard occlusion with zero map gap above the keyboard and full scroll reachability. Added zero-gap UI assertions and Czech dark-mode regression coverage.
+- **Blue night-mode design system:** Adopted dark-first navy surfaces (`#0B1220`, `#121C2E`, `#1A263A`, `#22314A`) with luminous blue accent (`#78AFFF`, `#071A34` button foreground) and light royal blue (`#1D4ED8`).
+- **Unified navigation & map controls:** Consolidated all Explorer modal sheets under `SheetCoordinator`, moved My Location to bottom-right thumb reach above the dock, consolidated 2D/3D into `FloatingLayersPanel` with 44pt close hit target, made Compass contextual, and removed duplicate Map layers from Settings.
+- **Search, planner, guidance & radar:** Distinguished HTTP 429 throttled vs offline vs unavailable search failures while preserving user queries, cancelled overlapping Photon suggestions, invalidated previous-mode routes immediately on `RoutePlanningSession.setMode`, added `MapCanvas` manual gesture fallback for maneuver preview, fixed radar/transit double-debounce resets, and added mode-specific guidance views (`FreeDriveBottomBar`, `ModeGuidanceBadge`).
+- **Public transport & library:** Added shared `TransitousRequestCoordinator` (host budget, Retry-After, GET coalescing), bounded 60s foreground active-trip refresh keyed by `tripID` without auto-boarding, unified `LibraryExperience` (Places/Routes/History over existing storage keys), and off-main `LocalLibrary.previewImportAsync` validation.
+- **Verification:** 1,340/1,340 EN/CS localization parity (0 duplicates, 0 diffs), new unit/performance tests (`V7PerformanceAndStabilityTests`, `SearchJourneyTests`, `RoutePlanningTests`, `V7TransitFoundationTests`), and 3 uninterrupted E2E UI journeys (`V8EndToEndJourneyTests`).
+
 ## 3.0.0 build 48 — V7 visual review corrections
 
 - Radar and transit detail sheets use the solid adaptive surface. The road consent action explicitly names what is skipped in English and Czech.
