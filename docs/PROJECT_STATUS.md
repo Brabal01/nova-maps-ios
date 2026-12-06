@@ -2,7 +2,7 @@
 
 ## V7 Final — Build 51 Transit, Search & Continuous Panels (`3.0.0` build `51`)
 
-- Transit planning exposes leave-now, departure and arrive-by choices in both the editor and results. The date picker commits once through the existing routing session. Vertically comparable alternatives use provider journey times and retain separate departures on identical geometry. Mode names, symbols and distinct colors accompany operator line colors. Departure boards group access with a mode filter backed by the already loaded data.
+- Transit planning exposes leave-now, departure and arrive-by choices in both the editor and results. The date picker commits once through the existing routing session. Alternatives share a proportional time scale, use provider journey times and retain separate departures on identical geometry. Mode names, symbols and distinct colors accompany operator line colors. Departure boards have a mode filter backed by the already loaded data.
 - Search shows diacritic-insensitive saved and recent matches as the user types, including offline. The waypoint editor uses the same local matcher. Coordinates offer a direct action and addresses have room to wrap.
 - Explorer and navigation drawers retain any in-bounds release height. Standard presets remain available through the existing buttons, and the map uses the settled inset.
 - Corrected the Debug fixture provider enum and map-layer close selectors identified by [build 50 Full Verification](https://github.com/Brabal01/nova-maps-ios/actions/runs/47673714399). Build 51 simulator, package and physical iPhone 14 verification are tracked separately.

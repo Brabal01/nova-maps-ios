@@ -2,7 +2,7 @@
 
 ## 3.0.0 build 51 — Transit planner, search and continuous panels
 
-- Compare connections by provider departure and arrival times, duration, walking and transfers. Vehicle icons, names and mode colors appear throughout transit planning and stop boards, with operator colors on line numbers. Choose a future departure or arrival time directly from the plan or results.
+- Compare connections on a shared time scale with provider departure and arrival times, duration, walking and transfers. Vehicle icons, names and mode colors appear throughout transit planning and stop boards, with operator colors on line numbers. Choose a future departure or arrival time directly from the plan or results.
 - Find matching saved and recent places while typing, including offline. Open a recognized coordinate directly from the search panel.
 - Drag Explorer and navigation panels to any height between their bounds. Use the existing buttons and accessibility actions to choose preset heights.
 - Corrected Debug fixture compilation and stale map-layer close selectors from build 50 verification.

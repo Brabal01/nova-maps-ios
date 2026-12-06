@@ -54,7 +54,7 @@ struct TransitLinesView: View {
                                     }
                                 }
                             } icon: {
-                                Image(systemName: line.mode.symbol).foregroundStyle(NovaPalette.accent)
+                                TransitModeBadge(mode: line.mode)
                             }
                             .frame(minHeight: 44)
                         }
@@ -127,7 +127,7 @@ struct TransitTripDetailsView: View {
                         }
                     } header: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Label(segment.line, systemImage: segment.mode.symbol).font(.headline)
+                            TransitModeBadge(mode: segment.mode, line: segment.line)
                             if let headsign = segment.headsign { Text(headsign).font(.subheadline) }
                             if let agency = segment.agency { Text(agency) }
                             if segment.interlineWithPrevious {

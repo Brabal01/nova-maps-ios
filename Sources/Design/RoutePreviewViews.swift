@@ -119,10 +119,25 @@ struct RoutePreviewContents: View {
     }
 
     private func transitConnections(selected: RouteAlternative) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let alternatives = session.alternatives
+        let start = alternatives.compactMap { $0.transitLegs.first?.start }.min()
+        let end = alternatives.compactMap { $0.transitLegs.last?.end }.max()
+        let window: ClosedRange<Date>? = if let start, let end, end > start { start...end } else { nil }
+        return VStack(alignment: .leading, spacing: 10) {
             Text("Connections").font(.headline).accessibilityAddTraits(.isHeader)
-            ForEach(session.alternatives) { route in
-                TransitConnectionRow(route: route, isSelected: route.id == selected.id) {
+            if let window {
+                HStack {
+                    Text(RouteText.clock(window.lowerBound, locale: locale))
+                    Spacer(minLength: 8)
+                    Text(RouteText.clock(window.upperBound, locale: locale))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .accessibilityHidden(true)
+            }
+            ForEach(alternatives) { route in
+                TransitConnectionRow(route: route, comparisonWindow: window, isSelected: route.id == selected.id) {
                     NovaHaptics.selection()
                     flow.selectAlternative(route.id)
                 }

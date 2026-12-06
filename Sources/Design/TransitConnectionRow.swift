@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TransitConnectionRow: View {
     let route: RouteAlternative
+    let comparisonWindow: ClosedRange<Date>?
     let isSelected: Bool
     let onSelect: () -> Void
     @Environment(\.locale) private var locale
@@ -28,6 +29,10 @@ struct TransitConnectionRow: View {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(isSelected ? NovaPalette.accent : .secondary)
                         .accessibilityHidden(true)
+                }
+
+                if let comparisonWindow {
+                    journeyStrip(segments, in: comparisonWindow)
                 }
 
                 let shownSegments = segments.filter { $0.isTransitVehicle || $0.duration >= 60 }
@@ -80,6 +85,27 @@ struct TransitConnectionRow: View {
         ForEach(legs) { leg in
             TransitModeBadge(mode: leg.kind, line: leg.shortName ?? leg.lineName, lineHex: leg.colorHex)
         }
+    }
+
+    private func journeyStrip(_ legs: [TransitLegDetails], in window: ClosedRange<Date>) -> some View {
+        let duration = window.upperBound.timeIntervalSince(window.lowerBound)
+        return GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(NovaPalette.inset)
+                ForEach(legs) { leg in
+                    let start = max(leg.start, window.lowerBound)
+                    let end = min(leg.end, window.upperBound)
+                    if duration > 0, end > start {
+                        Capsule()
+                            .fill(Color(uiColor: TransitModePalette.color(for: leg.kind)))
+                            .frame(width: geometry.size.width * CGFloat(end.timeIntervalSince(start) / duration))
+                            .offset(x: geometry.size.width * CGFloat(start.timeIntervalSince(window.lowerBound) / duration))
+                    }
+                }
+            }
+        }
+        .frame(height: 7)
+        .accessibilityHidden(true)
     }
 
     private func time(_ date: Date) -> String {
