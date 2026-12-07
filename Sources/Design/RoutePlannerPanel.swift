@@ -532,7 +532,7 @@ struct RoutePlannerPanel: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier(isOrigin ? "routeStart" : isDestination ? "routeDestination" : "routePosition\(index)")
+            .accessibilityIdentifier(isOrigin ? "routeOriginWaypoint" : isDestination ? "routeDestinationWaypoint" : "routePosition\(index)")
 
             Menu {
                 if index > 0 {

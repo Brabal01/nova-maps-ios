@@ -856,7 +856,7 @@ struct ExplorerView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(String(localized: "From")): \(startText)")
-                    .accessibilityIdentifier("routeStart")
+                    .accessibilityIdentifier("routeStartSummary")
 
                     Divider()
                         .overlay(NovaPalette.cardBorder)

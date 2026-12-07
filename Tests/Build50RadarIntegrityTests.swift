@@ -297,8 +297,9 @@ final class Build50RadarIntegrityTests: XCTestCase {
 
     func testFailedRefreshKeepsUsableMarkersAndReportsStale() async throws {
         let camA = makeMarker(id: "node-A", point: olomoucA)
+        let initial = makeResult(markers: [camA])
         let provider = ScriptedRadarProvider()
-        await provider.setHandler { _ in makeResult(markers: [camA]) }
+        await provider.setHandler { _ in initial }
 
         let store = RadarLayerStore(provider: provider, debounceNanoseconds: 10_000_000)
         var options = NavigationSettings.RoadValues()
