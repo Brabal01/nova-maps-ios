@@ -500,9 +500,12 @@ final class SearchEngine {
         let contextCenter = SearchSpatialAnalyzer.resolveContextAnchor(viewport: region, userLocation: userLocation)
             ?? GeoPoint(coordinate: region.center)
         let refined = SearchIntentParser.refine(initialParsed, with: uniquePlaces, contextCenter: contextCenter)
+        // The ranking follows the user's position when it is inside the viewport, so a cached
+        // result is re-ranked for a moved user.
+        let rankingAnchor = SearchSpatialAnalyzer.rankingAnchor(viewport: region, userLocation: userLocation)
         let ranked: [PlaceResult]
-        if let contextCenter {
-            ranked = PlaceResult.ranked(uniquePlaces, parsedQuery: refined, contextCenter: contextCenter)
+        if let rankingAnchor {
+            ranked = PlaceResult.ranked(uniquePlaces, parsedQuery: refined, contextCenter: rankingAnchor)
         } else {
             ranked = uniquePlaces
         }

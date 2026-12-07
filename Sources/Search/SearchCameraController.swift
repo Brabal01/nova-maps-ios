@@ -189,6 +189,18 @@ enum SearchSpatialAnalyzer {
         return viewportCenter ?? userLocation
     }
 
+    /// The anchor for the result ranking.
+    ///
+    /// The ranking follows the user's position whenever it is inside the viewport, so a cached
+    /// result is re-ranked for a moved user instead of keeping the provider order. The camera
+    /// keeps the viewport centre, so the map never jumps while the user moves.
+    static func rankingAnchor(viewport: MKCoordinateRegion, userLocation: GeoPoint?) -> GeoPoint? {
+        if let userLocation, contains(userLocation, in: viewport, marginFactor: 1.0) {
+            return userLocation
+        }
+        return resolveContextAnchor(viewport: viewport, userLocation: userLocation)
+    }
+
     /// Distance-based single-linkage clustering safe across the International Date Line.
     static func buildClusters(_ results: [PlaceResult], linkDistanceMeters: Double) -> [[PlaceResult]] {
         guard !results.isEmpty else { return [] }

@@ -1820,7 +1820,7 @@ struct ExplorerView: View {
             .frame(width: 30, height: 30)
             .background(NovaPalette.inset, in: Circle())
             .buttonStyle(.plain)
-            .accessibilityIdentifier("compactHomeFavorites")
+            .accessibilityIdentifier("openSavedPlaces")
         }
         .frame(minHeight: 28, maxHeight: 32)
     }

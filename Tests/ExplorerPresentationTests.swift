@@ -132,9 +132,13 @@ final class ExplorerPresentationTests: XCTestCase {
             XCTAssertEqual(settled, 120 + delta, accuracy: 1.0)
         }
         // Home / RoutePreview / PlaceDetail proportions on iPhone 14 usable viewport (760 pt)
+        // The collapsed Home position is a low position: the drag handle plus one short
+        // contextual row. The fuller Home layout stays in the middle position.
         let homeCompact = PanelHeight.compact.contentHeight(in: 760, editing: false, home: true)
-        XCTAssertGreaterThanOrEqual(homeCompact, 250)
-        XCTAssertLessThanOrEqual(homeCompact, 310)
+        XCTAssertEqual(homeCompact, PanelHeight.compactHomeContentHeight, accuracy: 0.01)
+        XCTAssertLessThanOrEqual(homeCompact + 28, 84, "The collapsed Home panel must stay compact")
+        let homeMiddle = PanelHeight.middle.contentHeight(in: 760, editing: false, home: true)
+        XCTAssertGreaterThanOrEqual(homeMiddle, 280)
         let routeMid = PanelHeight.middle.contentHeight(in: 760, editing: false, routePreview: true)
         XCTAssertGreaterThanOrEqual(routeMid, 270)
         XCTAssertLessThanOrEqual(routeMid, 355)
