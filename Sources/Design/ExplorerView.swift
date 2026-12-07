@@ -1335,16 +1335,14 @@ struct ExplorerView: View {
         let isRoutePreview = routes.isOpen && routes.target == nil && routes.screen == .plan && routes.selectedPlace == nil && !routes.isPickingOnMap
         let compactPicking = routes.isPickingOnMap || (presentation.context == .measurement && !routes.isOpen)
         let showsHandle = !compactPicking
-        let heights = [PanelHeight.compact, .middle, .expanded].map {
-            $0.contentHeight(
-                in: availableHeight,
-                editing: isKeyboardEditing,
-                results: !routes.isOpen && presentation.context == .search,
-                home: isHome,
-                place: isPlace,
-                routePreview: isRoutePreview
-            )
-        }
+        let heights = PanelHeight.detents(
+            in: availableHeight,
+            editing: isKeyboardEditing,
+            results: !routes.isOpen && presentation.context == .search,
+            home: isHome,
+            place: isPlace,
+            routePreview: isRoutePreview
+        )
 
         return InteractivePanel(
             detents: heights,
@@ -1385,9 +1383,14 @@ struct ExplorerView: View {
             }
         } detail: {
             if !routes.isPickingOnMap && !(presentation.context == .measurement && !routes.isOpen) {
-                panelBody
-                    .padding(.horizontal, NovaLayout.gutter)
-                    .padding(.bottom, 18)
+                if panel == .compact && isHome {
+                    compactHomeRow
+                        .padding(.horizontal, NovaLayout.gutter)
+                } else {
+                    panelBody
+                        .padding(.horizontal, NovaLayout.gutter)
+                        .padding(.bottom, 18)
+                }
             }
         }
         .frame(maxWidth: 620)
@@ -1773,6 +1776,46 @@ struct ExplorerView: View {
     private func focusRoutePlace(_ id: UUID) {
         routes.focusPlace(id)
         resize(.middle)
+    }
+
+    /// Collapsed Home position. One short contextual row keeps the panel useful while the map
+    /// stays the dominant surface. It replaces the full Home sheet in the compact position so
+    /// the user never sees a clipped fragment of the expanded content.
+    private var compactHomeRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                feedback()
+                searchFocused = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(NovaPalette.textSecondary)
+                        .accessibilityHidden(true)
+                    Text("Search for a place")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(NovaPalette.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("compactHomeSearch")
+
+            Button("Favorites", systemImage: "heart") {
+                feedback()
+                sheets.present(.savedPlaces)
+            }
+            .labelStyle(.iconOnly)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(NovaPalette.accent)
+            .frame(width: 30, height: 30)
+            .background(NovaPalette.inset, in: Circle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("compactHomeFavorites")
+        }
+        .frame(minHeight: 28, maxHeight: 32)
     }
 
     @ViewBuilder

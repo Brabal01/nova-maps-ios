@@ -3,6 +3,13 @@ import SwiftUI
 enum PanelHeight: Int, Equatable {
     case compact, middle, expanded
 
+    /// The collapsed Home position keeps the drag handle plus one short contextual row.
+    /// It has to stay low so the map remains the dominant surface.
+    static let compactHomeContentHeight: CGFloat = 32
+
+    /// Vertical room reserved for the mandatory panel header (drag handle and context row).
+    static let headerReserve: CGFloat = 44
+
     var description: LocalizedStringKey {
         switch self {
         case .compact: "Compact"
@@ -27,7 +34,7 @@ enum PanelHeight: Int, Equatable {
         let safeAvailable = max(0, available - 115)
         switch self {
         case .compact:
-            if home { return max(220, min(available * 0.36, 310)) }
+            if home { return Self.compactHomeContentHeight }
             if results { return 58 }
             return 0
         case .middle:
@@ -46,6 +53,39 @@ enum PanelHeight: Int, Equatable {
             }
             return min(safeAvailable * 0.74, 580)
         }
+    }
+
+    /// Ordered panel detents for one context.
+    ///
+    /// `PanelDrag.bounds` derives the draggable range from this list, so the list must never
+    /// descend. A short viewport (landscape on iPhone 14) used to produce `[220, 280, 192]`,
+    /// which froze the drag range to a single point and left the panel stuck half collapsed.
+    /// The sequence is therefore clamped to be monotonically non-decreasing and to fit the
+    /// available height including the mandatory header.
+    static func detents(
+        in available: CGFloat,
+        editing: Bool,
+        results: Bool = false,
+        home: Bool = false,
+        place: Bool = false,
+        routePreview: Bool = false
+    ) -> [CGFloat] {
+        let compact = PanelHeight.compact.contentHeight(in: available, editing: editing, results: results,
+                                                        home: home, place: place, routePreview: routePreview)
+        let middle = PanelHeight.middle.contentHeight(in: available, editing: editing, results: results,
+                                                      home: home, place: place, routePreview: routePreview)
+        let expanded = PanelHeight.expanded.contentHeight(in: available, editing: editing, results: results,
+                                                          home: home, place: place, routePreview: routePreview)
+        let ceiling = available.isFinite && available > 0
+            ? max(0, available - PanelHeight.headerReserve)
+            : max(compact, middle, expanded)
+        let orderedMiddle = max(compact, middle)
+        let orderedExpanded = max(orderedMiddle, expanded)
+        return [
+            min(compact, ceiling),
+            min(orderedMiddle, ceiling),
+            min(orderedExpanded, ceiling)
+        ]
     }
 
     func moved(_ step: Int) -> PanelHeight {

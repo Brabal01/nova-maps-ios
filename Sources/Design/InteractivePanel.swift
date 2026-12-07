@@ -205,10 +205,13 @@ enum PanelDrag {
         return inverted ? (atTop && translation.height < 0) : (atTop && translation.height > 0)
     }
 
+    /// The draggable range is derived from the extreme detents, never from the first and the
+    /// last list element only. A detent list that is not ascending (a short or landscape
+    /// viewport produced `[220, 280, 192]`) used to collapse the range to a single point and
+    /// freeze the panel half way down.
     static func bounds(for heights: [CGFloat]) -> ClosedRange<CGFloat> {
         let finite = heights.filter { $0.isFinite && $0 >= 0 }
-        guard let lower = finite.first else { return 0...0 }
-        let upper = finite.last.map { max(lower, $0) } ?? lower
+        guard let lower = finite.min(), let upper = finite.max() else { return 0...0 }
         return lower...upper
     }
 

@@ -181,6 +181,160 @@ final class AuroraPanelAndWazeTests: XCTestCase {
         XCTAssertNil(commit.position)
     }
 
+    /// Regression: a short or landscape viewport produced the descending detent list
+    /// `[220, 280, 192]`. `PanelDrag.bounds` read its range from the first and the last
+    /// element, so the range collapsed to a single point and the panel could no longer be
+    /// dragged to either end.
+    func testDescendingDetentListStillYieldsAUsableDragRange() {
+        let bounds = PanelDrag.bounds(for: [220, 280, 192])
+        XCTAssertEqual(bounds.lowerBound, 192)
+        XCTAssertEqual(bounds.upperBound, 280)
+        XCTAssertGreaterThan(bounds.upperBound - bounds.lowerBound, 0,
+                             "A descending detent list must not freeze the drag range")
+    }
+
+    /// Regression: every context must produce an ascending detent sequence, otherwise the
+    /// panel freezes half collapsed in landscape or on a short device.
+    func testPanelDetentsAreAscendingInEveryContextAndViewport() {
+        let viewports: [CGFloat] = [320, 375, 430, 568, 667, 736, 844, 932, 1_200]
+        let contexts: [(results: Bool, home: Bool, place: Bool, routePreview: Bool)] = [
+            (false, true, false, false),
+            (true, false, false, false),
+            (false, false, true, false),
+            (false, false, false, true),
+            (false, false, false, false)
+        ]
+
+        for available in viewports {
+            for editing in [false, true] {
+                for context in contexts {
+                    let detents = PanelHeight.detents(
+                        in: available,
+                        editing: editing,
+                        results: context.results,
+                        home: context.home,
+                        place: context.place,
+                        routePreview: context.routePreview
+                    )
+                    XCTAssertEqual(detents.count, 3)
+                    XCTAssertLessThanOrEqual(detents[0], detents[1],
+                        "compact must not exceed middle (available \(available))")
+                    XCTAssertLessThanOrEqual(detents[1], detents[2],
+                        "middle must not exceed expanded (available \(available))")
+                    let bounds = PanelDrag.bounds(for: detents)
+                    XCTAssertGreaterThanOrEqual(bounds.upperBound - bounds.lowerBound, 0)
+                    XCTAssertLessThanOrEqual(detents[2], available + 1,
+                        "expanded must fit the available height (available \(available))")
+                }
+            }
+        }
+    }
+
+    /// Regression: the collapsed Home position must be a real compact position. It used to
+    /// reserve 220-310 pt of content before the mandatory header was added, which left the
+    /// map covered by an oversized sheet.
+    func testCompactHomePositionIsLowAndKeepsASingleContextRow() {
+        let detents = PanelHeight.detents(in: 844, editing: false, results: false, home: true)
+        XCTAssertEqual(detents[0], PanelHeight.compactHomeContentHeight, accuracy: 0.01)
+
+        // The mandatory drag handle is 28 pt tall, so the collapsed panel stays inside the
+        // 56-84 pt target range without the bottom system safe area.
+        let handleHeight: CGFloat = 28
+        let total = detents[0] + handleHeight
+        XCTAssertGreaterThanOrEqual(total, 56)
+        XCTAssertLessThanOrEqual(total, 84)
+
+        // The full Home look stays available in the middle position.
+        XCTAssertGreaterThan(detents[1], detents[0] + 120,
+                             "The fuller Home layout must remain reachable in the middle position")
+    }
+
+    /// Regression: one continuous drag from the maximum detent must reach the compact minimum
+    /// and commit exactly once.
+    func testContinuousDragFromMaximumReachesCompactMinimum() {
+        let detents = PanelHeight.detents(in: 844, editing: false, results: false, home: true)
+        let bounds = PanelDrag.bounds(for: detents)
+        let context = AnyHashable("home")
+        var session = PanelDragSession()
+
+        // Start at the maximum and drag far past the compact minimum.
+        let start = detents[2]
+        var location: CGFloat = 300
+        location += 5
+        var live = session.update(
+            locationY: location,
+            startLocationY: 300,
+            translation: CGSize(width: 0, height: 5),
+            currentSettledHeight: start,
+            bounds: bounds,
+            fromScroll: false,
+            scrollOffsetY: 0,
+            inverted: false,
+            contextID: context
+        )
+        XCTAssertEqual(live ?? -1, start - 5, accuracy: 0.01)
+
+        for _ in 0..<20 {
+            location += 40
+            live = session.update(
+                locationY: location,
+                startLocationY: 300,
+                translation: CGSize(width: 0, height: location - 300),
+                currentSettledHeight: start,
+                bounds: bounds,
+                fromScroll: false,
+                scrollOffsetY: 0,
+                inverted: false,
+                contextID: context
+            )
+        }
+        XCTAssertEqual(live ?? -1, bounds.lowerBound, accuracy: 0.01)
+
+        let commit = session.end(heights: detents, inverted: false, contextID: context)
+        XCTAssertNotNil(commit)
+        XCTAssertEqual(commit?.height ?? -1, bounds.lowerBound, accuracy: 0.01)
+        XCTAssertEqual(commit?.preset, 0)
+        XCTAssertNil(commit?.position)
+
+        let settled = PanelDrag.settledHeight(
+            heights: detents,
+            selection: commit?.preset ?? 0,
+            position: commit?.position
+        )
+        XCTAssertEqual(settled, bounds.lowerBound, accuracy: 0.01)
+        XCTAssertEqual(session.phase, .idle)
+    }
+
+    /// Regression: the drag handle must reach the compact minimum in a short landscape
+    /// viewport too. This is the case that used to freeze the panel.
+    func testCompactMinimumIsReachableInLandscapeViewport() {
+        let detents = PanelHeight.detents(in: 375, editing: false, results: false, home: true)
+        let bounds = PanelDrag.bounds(for: detents)
+        XCTAssertGreaterThan(bounds.upperBound - bounds.lowerBound, 100,
+                             "Landscape viewport must keep a usable drag range")
+
+        let context = AnyHashable("home")
+        var session = PanelDragSession()
+        var location: CGFloat = 200
+        for _ in 0..<12 {
+            location += 30
+            _ = session.update(
+                locationY: location,
+                startLocationY: 200,
+                translation: CGSize(width: 0, height: location - 200),
+                currentSettledHeight: bounds.upperBound,
+                bounds: bounds,
+                fromScroll: false,
+                scrollOffsetY: 0,
+                inverted: false,
+                contextID: context
+            )
+        }
+        let commit = session.end(heights: detents, inverted: false, contextID: context)
+        XCTAssertEqual(commit?.height ?? -1, bounds.lowerBound, accuracy: 0.01)
+        XCTAssertEqual(commit?.preset, 0)
+    }
+
     func testTopAnchoredLightSearchScrollAllowsDownwardScrollAndHandsOffOnlyAtBottom() {
         let heights: [CGFloat] = [120, 280, 480]
         let bounds = PanelDrag.bounds(for: heights)
@@ -316,7 +470,7 @@ final class AuroraPanelAndWazeTests: XCTestCase {
             GeoPoint(latitude: 49.5938, longitude: 17.2509)!,
             GeoPoint(latitude: 49.5968, longitude: 17.2549)!
         ]
-        for mapStyle in [MapStyle.standard, MapStyle.hybrid] {
+        for mapStyle in [NovaMaps.MapStyle.standard, NovaMaps.MapStyle.hybrid] {
             let manager = RouteOverlayManager()
             let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
             let content = RouteMapContent(paths: [
