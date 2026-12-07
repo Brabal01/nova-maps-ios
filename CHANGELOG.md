@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0 build 54 - Radar layer, panel freeze, authorized photos, fuel prices and parking fees
+
+- **Radar map layer:** the layer now paints a covering batch from the on-disk cache on a cold start instead of waiting for the network. A rate limited or temporarily unavailable source is retried on its real cooldown instead of burning the only retry before a long `Retry-After` ends. A failed refresh keeps the usable points on the map and reports stale data. The acquisition box is snapped onto a stable grid, so a small pan reuses the cached request instead of issuing another one, and a viewport across the anti-meridian reports the reduced coverage honestly.
+- **Bottom and top panels:** the panel no longer freezes half collapsed. The draggable range is derived from the extreme detents and the detent list is guaranteed to ascend, which fixes the landscape and short viewport case. The collapsed Home position keeps the drag handle plus one short contextual row (about 60 pt in total) instead of reserving 220-310 pt of content, and the full Home layout stays in the middle position.
+- **Search result photos:** a result row shows an authorized image when the place has an exact OpenStreetMap identity and the image is published on Wikimedia Commons with its author and license. One narrow lookup covers the visible window, the cache is shared with the place detail, and the category artwork stays visible when no image exists, so a missing photo never shifts the row.
+- **Fuel prices:** fuel stations in France show the confirmed price of each fuel kind with its own publication time, unit and source. E10, SP95, SP98, diesel, E85 and LPG stay separate, a sold out fuel shows no price, and an ambiguous station match stays unknown rather than showing a wrong price. The device location is never sent.
+- **Parking search and fees:** the search recognises the common Czech and English parking and fuel words, the fee state is typed as free, paid, conditional or unknown from an explicit source tag, and the result list offers All, Free, Paid, Parking garages and Park and ride.
+- **Verification:** the Debug unit test target compiles again, which unblocks the Full Verification quality gate. New regressions cover the panel detents and compact Home position, the radar cache-first and retry behaviour, the authorized thumbnail window, the fuel price parsing and matching, and the parking fee rules.
+
 ## 3.0.0 build 53 — Aurora UI P0 panel stability, solid walking arrow & Waze destination handoff
 
 - **Continuous bottom & top map panels:** Rewrote `InteractivePanel` around a single-owner `PanelDragSession` state machine with scroll-to-panel origin rebasing, non-animated drag commits (`onDragCommit`), settled top inset for Light Search, and VoiceOver Expand/Collapse actions. Panels hold any released height cleanly without snapping back or resetting the camera.

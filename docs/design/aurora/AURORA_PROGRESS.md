@@ -1,12 +1,117 @@
-# Nova Maps — Aurora UI Progress Log
+# Nova Maps - Aurora UI Progress Log
 
-- **Date**: 2026-12-06
+- **Date**: 2026-12-07
 - **Branch**: `feature/aurora-ui-complete-redesign` (branched from V7 baseline `feature/v7-radar-engine-public-transport` at `7bf6c4b6b91478430727ec39de1f01d7e9c7faa2`)
-- **Version / Build**: `3.0.0 (53)`
-- **Compiled Code SHA**: `7ee51ab113c7d93299c48621d298d3bc75463df0`
-- **Baseline V7 CI Status (Audit M0)**:
-  - Build 52 Fast IPA (`7bf6c4b`): [Run 47707225511](https://github.com/Brabal01/nova-maps-ios/actions/runs/47707225511) — succeeded (`UNVERIFIED — DEVICE TEST BUILD`, artifact `16011826577`).
-  - Build 52 Full Verification (`7bf6c4b`): [Run 47707226228](https://github.com/Brabal01/nova-maps-ios/actions/runs/47707226228) — `completed / failure` at `Enforce Full Verification Quality Gate` (arm64 build, Debug tests, Release smoke, and screenshot export passed; screenshot upload skipped and quality gate withheld Verified IPA).
+- **Version / Build**: `3.0.0 (54)`
+- **Compiled Code SHA**: `b1694550cc402a062a807e3b96ba489c1659802d` (audit baseline; see build 54 entry below)
+
+## Build 54 - Radars, panel freeze, authorized photos, fuel prices and parking fees
+
+### 0. Baseline audit and the first real failure
+
+- The remote `feature/aurora-ui-complete-redesign` was verified at
+  `b1694550cc402a062a807e3b96ba489c1659802d` with `3.0.0 (53)`. The local uncommitted audit
+  references and the design reference images stay untracked and untouched.
+- The earlier development notes still referenced the older SHA `7ee51ab`. The audit was redone
+  against the actual source and CI.
+- The **first real failure** was found in the Full Verification run `47715648976`: the Debug
+  unit test target did not compile because `Tests/AuroraPanelAndWazeTests.swift` used a bare
+  `MapStyle` that is ambiguous between `MapKit.MapStyle` and the app `MapStyle`. The step
+  reported `success` only because it carries `continue-on-error`, so the quality gate withheld
+  the Verified IPA. The test now qualifies the app type.
+- Build 54 Fast IPA: [Run 47722217904](https://github.com/Brabal01/nova-maps-ios/actions/runs/47722217904)
+  - succeeded for `a14f548` (`UNVERIFIED - DEVICE TEST BUILD`, automated tests `NOT RUN`).
+- The Full Verification run `47722239151` was dispatched manually for the same branch with
+  `run_unit_tests=true`, `run_ui_tests=true`, `run_release_smoke=true` and an empty
+  `test_filter`.
+
+### 1. Radars appear late or never
+
+- **Root cause of the missing layer.** `RadarLayerStore.fail` scheduled a single automatic
+  retry with a hard 30 s ceiling. A longer `Retry-After` from the public Overpass service
+  therefore consumed the only retry before the cooldown ended, and the layer stayed
+  `unavailable` forever. An HTTP `429`, `503` or `504` was not retried at all.
+- The retry now waits for the provider's real `nextAllowedRequestDate`, the budget is bounded
+  and renewable, and a rate limited or temporarily unavailable response is treated as a
+  transient state.
+- **Cache first.** The layer now paints a covering batch from the on-disk cache on a cold
+  start instead of waiting for the network, and a fresher network result always wins.
+- **Stable acquisition key.** The acquisition box is snapped outward onto a 0.01 degree grid,
+  so a small pan reuses the cached request instead of issuing another Overpass request. A
+  viewport across the anti-meridian reports reduced coverage honestly.
+- **Refresh keeps the usable points.** A failed refresh keeps the visible allowed points on
+  the map and reports stale data instead of emptying the layer.
+- A slow load shows a distinct state and never clears the cached batch.
+- Regression coverage: `Tests/Build50RadarIntegrityTests.swift`.
+
+### 2. The bottom panel only collapsed partly
+
+- **Root cause.** `PanelDrag.bounds` derived its range from the first and the last detent
+  only. In a short or landscape viewport the detents were not ascending (`[220, 280, 192]`),
+  because the expanded height used a proportional formula while compact and middle had hard
+  floors. The range collapsed to a single point and the panel froze half collapsed.
+- The range is now derived from the extreme detents and `PanelHeight.detents(...)` guarantees an
+  ascending sequence that fits the viewport including the mandatory header.
+- **A real compact Home position.** `PanelHeight.contentHeight` reserved 220-310 pt of content
+  for the collapsed Home position before the header was added. The collapsed Home position now
+  keeps the drag handle plus one short contextual row (about 60 pt in total) and the full Home
+  layout stays in the middle position.
+- Regression coverage: `Tests/AuroraPanelAndWazeTests.swift`.
+
+### 3. Authorized photos in the search results
+
+- Only a result with an exact OpenStreetMap identity may carry an image, and the image comes
+  from Wikimedia Commons, so its author and its license are always known.
+- One narrow OpenStreetMap lookup covers the whole visible window instead of one lookup per
+  row. The per-identity cache is shared with the place detail, a confirmed miss is cached
+  briefly and a session budget bounds the number of lookups.
+- The result row keeps the category artwork as the base layer, so a missing or failed image
+  never shifts the layout. Thumbnails are downsampled to the real slot size.
+- Regression coverage: `Tests/Build50SearchIntegrityTests.swift`.
+
+### 4. Fuel prices at a specific station
+
+- The first authorised region is France. The adapter asks the documented Records API for a
+  small area around one place and never downloads a nationwide snapshot into the app. The
+  user's own location is never sent and the source is selected by the region of the place.
+- Every fuel kind keeps its own identity, price, unit, publication time and source condition.
+  E10, SP95, SP98, diesel, E85 and LPG are never merged, and a sold out fuel carries no price.
+- A station is matched by a close position, and several equally close candidates have to be
+  separated by the address. Two neighbouring branches of the same brand are never joined by
+  name alone, and an ambiguous match stays unknown.
+- The place detail shows the confirmed prices with their own freshness, the source attribution
+  and the license.
+- Regression coverage: `Tests/FuelPriceTests.swift`.
+
+### 5. Parking search and fees
+
+- The fee state is typed as free, paid, conditional or unknown and is only derived from an
+  explicit OpenStreetMap fee tag. A missing or an old tag never means free, a conditional
+  tariff overrides a free tag, and a charge makes a place paid even when the amount is
+  unknown.
+- A charge is only parsed into a currency and a time unit when the source used a format the
+  code understands. Everything else keeps the original wording.
+- The result list offers the filters All, Free, Paid, Parking garages and Park and ride. The
+  Free filter keeps confirmed facts only, and the Paid filter also keeps a conditional tariff.
+- The parking kind comes from the OpenStreetMap key and value, so a garage and a park and ride
+  are recognised without a second request.
+- Regression coverage: `Tests/ParkingFeeTests.swift`.
+
+### Still open
+
+- **Transit trip geometry on the map** (checkpoint for the stop detail): the concrete trip with
+  its `legGeometry` is not yet attached to the map. The block is the exact trip identity and the
+  provider capability, not the map renderer.
+- **Waze in-app alerts**: there is still no authorised partner feed, so the app must state the
+  real coverage instead of implying live Waze data. The official destination handoff stays live.
+- **Other regions for fuel prices**: Czechia needs a documented open feed or an explicit
+  permission, Spain and the UK need their own documented licence and unit handling, Germany
+  needs a key and an attribution, Austria has an online calculator rather than an approved
+  feed.
+- **Physical iPhone 14 checklist** and the physical Waze hand-off remain open, see
+  [AURORA_TEST_PLAN.md](AURORA_TEST_PLAN.md).
+
+
 
 ## Completed in Build 53 (`7ee51ab`)
 
