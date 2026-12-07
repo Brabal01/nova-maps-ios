@@ -82,7 +82,12 @@ final class RadarLayerStore {
     @ObservationIgnored private var snapshots: [String: RadarViewportSnapshot] = [:]
     @ObservationIgnored private var cachedBytesValue = 0
     @ObservationIgnored private var autoRetryScheduledForRequest: RadarRequest?
+    @ObservationIgnored private var automaticRetryCount = 0
     @ObservationIgnored private static let maxSnapshots = 6
+    @ObservationIgnored private static let maximumAutomaticRetries = 3
+    /// A load that runs longer than this shows a distinct slow state instead of an endless
+    /// spinner. The cached batch is never dropped because of it.
+    @ObservationIgnored private static let slowLoadingThreshold: TimeInterval = 8
 
     init(
         provider: (any RadarDataProviding)? = nil,
@@ -106,7 +111,9 @@ final class RadarLayerStore {
         case .disabled: String(localized: "Radar layer is off")
         case .consentRequired: String(localized: "Radar data consent required")
         case .idle: String(localized: "Radar layer ready")
-        case .loading: String(localized: "Loading mapped cameras…")
+        case .loading: isSlowLoading
+            ? String(localized: "Loading takes longer")
+            : String(localized: "Loading mapped cameras…")
         case .available: String(localized: "Mapped cameras available")
         case .partial: String(localized: "Data covers part of this area")
         case .empty: String(localized: "No mapped cameras in this area")
@@ -116,6 +123,13 @@ final class RadarLayerStore {
         case .regionUnknown: String(localized: "The map region could not be verified")
         case .zoomIn: String(localized: "Zoom in to see mapped cameras")
         }
+    }
+
+    /// True when the running load exceeded the interface deadline. The layer keeps the cached
+    /// batch and reports the delay instead of clearing the map.
+    var isSlowLoading: Bool {
+        guard state == .loading, let started = diagnostics.lastRequestAt else { return false }
+        return clock().timeIntervalSince(started) > Self.slowLoadingThreshold
     }
 
     func configure(options: NavigationSettings.RoadValues, hasConsent: Bool) {
@@ -215,7 +229,14 @@ final class RadarLayerStore {
         // Check whether an already-loaded snapshot covers the full requested bounds.
         // If so, cancel any superseded pending/in-flight work (fixes A -> B -> A race) and restore it.
         if let covering = bestCoveringSnapshot(for: bounds, now: now) {
-            cancel()
+            // A running request for the same logical area must not be cancelled: it is the
+            // refresh for exactly this viewport and its result is newer than the cached batch.
+            // A pending request for a different area is superseded and has to go.
+            let runningCovers = lastRequest.map { $0.bounds.covers(bounds) } ?? false
+            let pendingIsDifferent = pendingRequest.map { $0.cacheKey != covering.cacheKey } ?? false
+            if !runningCovers || pendingIsDifferent {
+                cancel()
+            }
             applySnapshot(covering, partial: partial, now: now)
             return
         }
@@ -227,6 +248,7 @@ final class RadarLayerStore {
             recomputeVisibleMarkers()
         }
         schedule(request, partial: partial)
+        prefetchFromDiskCache(request, partial: partial)
     }
 
     func refresh() {
@@ -240,6 +262,7 @@ final class RadarLayerStore {
         activeSnapshot = nil
         lastRequest = nil
         autoRetryScheduledForRequest = nil
+        automaticRetryCount = 0
         guard let lastViewport else { return }
         update(lastViewport)
     }
@@ -253,6 +276,7 @@ final class RadarLayerStore {
         snapshots.removeAll()
         lastRequest = nil
         autoRetryScheduledForRequest = nil
+        automaticRetryCount = 0
         state = options.radarMapEnabled ? (hasConsent ? .idle : .consentRequired) : .disabled
         diagnostics.phase = "cleared"
         recomputeVisibleMarkers()
@@ -319,6 +343,8 @@ final class RadarLayerStore {
         requestTask = nil
         cooldownRetryTask = nil
         pendingRequest = request
+        automaticRetryCount = 0
+        autoRetryScheduledForRequest = nil
         generation = UUID()
         let token = generation
         let delayNs = debounceNanoseconds
@@ -329,6 +355,38 @@ final class RadarLayerStore {
             guard let self, !Task.isCancelled, self.generation == token else { return }
             self.pendingRequest = nil
             self.start(request, partial: partial, token: token)
+        }
+    }
+
+    /// Cold start: paint the layer from the on-disk cache without waiting for the network.
+    /// The cached batch is only used when it still covers the requested bounds and its source
+    /// timestamp is inside the freshness window. A fresher network result always wins.
+    private func prefetchFromDiskCache(_ request: RadarRequest, partial: Bool) {
+        guard activeSnapshot == nil, markers.isEmpty else { return }
+        let provider = provider
+        let token = generation
+        Task { [weak self] in
+            guard let cached = await provider.cachedResult(for: request) else { return }
+            guard let self,
+                  self.generation == token,
+                  self.options.radarMapEnabled, self.hasConsent else { return }
+            // A network response that already arrived is newer than the cached batch.
+            if let active = self.activeSnapshot, active.fetchedAt >= cached.fetchedAt { return }
+            let snapshot = RadarViewportSnapshot(
+                cacheKey: request.cacheKey,
+                bounds: request.bounds,
+                markers: cached.markers,
+                fetchedAt: cached.fetchedAt,
+                osmBase: cached.osmBase,
+                source: cached.source,
+                isPartialCoverage: partial,
+                receivedElements: cached.receivedElements,
+                parsedCandidates: cached.parsedCandidates,
+                deduplicatedCount: cached.deduplicatedCount,
+                rejectedCount: cached.rejectedCount
+            )
+            self.storeSnapshot(snapshot)
+            self.applySnapshot(snapshot, partial: partial, now: self.clock())
         }
     }
 
@@ -380,6 +438,7 @@ final class RadarLayerStore {
         )
         storeSnapshot(snapshot)
         autoRetryScheduledForRequest = nil
+        automaticRetryCount = 0
         requestTask = nil
         applySnapshot(snapshot, partial: partial, now: now)
     }
@@ -388,9 +447,12 @@ final class RadarLayerStore {
         requestTask = nil
         let now = clock()
         let hasCoveringSnapshot = activeSnapshot.map { $0.bounds.covers(request.bounds) } ?? false
+        // Usable points that stay on the map during a refresh are shown as stale, never as
+        // a hard failure that empties the layer.
+        let hasVisibleMarkers = !markers.isEmpty
 
         guard let dataError = error as? RadarDataError else {
-            state = hasCoveringSnapshot ? .stale : .unavailable
+            state = (hasCoveringSnapshot || hasVisibleMarkers) ? .stale : .unavailable
             diagnostics.phase = "unavailable"
             diagnostics.lastError = diagnostics.phase
             recomputeVisibleMarkers()
@@ -407,32 +469,49 @@ final class RadarLayerStore {
                     now.timeIntervalSince(snapshot.fetchedAt) < RadarRepository.memoryLifetime
                 state = fresh ? (snapshot.isPartialCoverage ? .partial : .available) : .stale
             } else {
-                state = .unavailable
+                state = hasVisibleMarkers ? .stale : .unavailable
             }
             diagnostics.phase = "deferred"
-            // Schedule a single bounded automatic retry when stationary so the user recovers once cooldown ends.
-            if autoRetryScheduledForRequest != request {
-                autoRetryScheduledForRequest = request
-                let nextAllowed = await provider.nextAllowedRequestDate()
-                let waitSeconds = nextAllowed.map { max(0.05, min(30.0, $0.timeIntervalSince(clock()))) } ?? 2.0
-                cooldownRetryTask?.cancel()
-                cooldownRetryTask = Task { [weak self] in
-                    let ns = UInt64(waitSeconds * 1_000_000_000)
-                    do { try await Task.sleep(nanoseconds: ns) } catch { return }
-                    guard let self, !Task.isCancelled, self.generation == token,
-                          self.options.radarMapEnabled, self.hasConsent else { return }
-                    self.start(request, partial: partial, token: token)
-                }
-            }
+            await scheduleAutomaticRetry(request, partial: partial, token: token)
         case .http(let status):
-            state = hasCoveringSnapshot ? .stale : .unavailable
+            state = (hasCoveringSnapshot || hasVisibleMarkers) ? .stale : .unavailable
             diagnostics.phase = "http\(status)"
+            // A rate-limited or temporarily unavailable service is a transient state. The
+            // retry waits for the provider's real cooldown instead of burning the budget.
+            if [429, 503, 504].contains(status) {
+                await scheduleAutomaticRetry(request, partial: partial, token: token)
+            }
         case .invalidData, .oversized:
-            state = hasCoveringSnapshot ? .stale : .unavailable
+            state = (hasCoveringSnapshot || hasVisibleMarkers) ? .stale : .unavailable
             diagnostics.phase = "invalidData"
         }
         diagnostics.lastError = diagnostics.phase
         recomputeVisibleMarkers()
+    }
+
+    /// Schedules a bounded automatic retry for a transient provider state.
+    ///
+    /// The retry waits for the provider's real `nextAllowedRequestDate`, so a long
+    /// `Retry-After` is honoured instead of being consumed by an early attempt that would
+    /// only fail again. The budget is finite and no host rotation is used.
+    private func scheduleAutomaticRetry(_ request: RadarRequest, partial: Bool, token: UUID) async {
+        guard automaticRetryCount < Self.maximumAutomaticRetries else { return }
+        guard autoRetryScheduledForRequest != request else { return }
+        autoRetryScheduledForRequest = request
+        automaticRetryCount += 1
+        let nextAllowed = await provider.nextAllowedRequestDate()
+        let waitSeconds = nextAllowed.map { max(0.05, min(300.0, $0.timeIntervalSince(clock()))) } ?? 2.0
+        cooldownRetryTask?.cancel()
+        cooldownRetryTask = Task { [weak self] in
+            let ns = UInt64(waitSeconds * 1_000_000_000)
+            do { try await Task.sleep(nanoseconds: ns) } catch { return }
+            guard let self, !Task.isCancelled, self.generation == token,
+                  self.options.radarMapEnabled, self.hasConsent else { return }
+            // The attempt is released so a further transient failure can use the next
+            // slot of the bounded retry budget.
+            self.autoRetryScheduledForRequest = nil
+            self.start(request, partial: partial, token: token)
+        }
     }
 
     private func storeSnapshot(_ snapshot: RadarViewportSnapshot) {

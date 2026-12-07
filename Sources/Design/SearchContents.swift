@@ -322,6 +322,10 @@ struct SearchContents: View {
                 resultCard(place, origin: origin)
             }
         }
+        .task(id: places.map(\.id)) {
+            // Thumbnails are resolved for a bounded window of the committed result batch only.
+            await PlacePhotoProvider.shared.prepareWindow(places)
+        }
     }
 
     private func resultCard(_ place: PlaceResult, origin: GeoPoint?) -> some View {
@@ -334,24 +338,9 @@ struct SearchContents: View {
                 onResult(place)
             } label: {
                 HStack(spacing: 12) {
-                    // Left rounded thumbnail artwork (58x58)
-                    ZStack {
-                        LinearGradient(
-                            colors: [tint.opacity(scheme == .dark ? 0.85 : 0.92), tint.opacity(0.55)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                        Image(systemName: place.symbol)
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.white)
-                    }
-                    .frame(width: 56, height: 56)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.white.opacity(scheme == .dark ? 0.14 : 0.22), lineWidth: 0.75)
-                    )
-                    .accessibilityHidden(true)
+                    // Left artwork slot. It keeps the category artwork as the base layer so a
+                    // missing or failed image never shifts the row.
+                    PlaceResultThumbnail(place: place, tint: tint)
 
                     VStack(alignment: .leading, spacing: 3) {
                         Text(place.title)

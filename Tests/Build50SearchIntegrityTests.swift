@@ -1,6 +1,7 @@
 import Contacts
 import Foundation
 import MapKit
+import UIKit
 import XCTest
 @testable import NovaMaps
 
@@ -51,6 +52,54 @@ final class Build50SearchIntegrityTests: XCTestCase {
             customSubtitle: formattedSub.isEmpty ? nil : formattedSub,
             customCategory: category
         )
+    }
+
+    // MARK: - P0: Authorized result thumbnails
+
+    func testOnlyAnExactOSMIdentityMayCarryASourceImage() throws {
+        let osm = makePlace(name: "Museum", lat: 49.5939, lon: 17.2510, provider: .photonOSM, externalID: "N123")
+        let identity = try XCTUnwrap(PlaceEnrichmentPolicy.exactOSMIdentity(for: osm))
+        XCTAssertEqual(identity.kind, "node")
+        XCTAssertEqual(identity.id, 123)
+
+        // A result without an exact OpenStreetMap identity never carries an image.
+        let apple = makePlace(name: "Apple Place", lat: 49.5939, lon: 17.2510, provider: .appleMaps)
+        XCTAssertNil(PlaceEnrichmentPolicy.exactOSMIdentity(for: apple))
+    }
+
+    func testThumbnailWindowIsBoundedAndNeverResolvesUnidentifiedRows() async throws {
+        let provider = PlacePhotoProvider(enrichment: PlaceEnrichmentService(network: FailingEnrichmentNetwork()))
+        let results = (0..<12).map { index in
+            index % 3 == 0
+                ? makePlace(name: "Identified \(index)", lat: 49.59 + Double(index) * 0.001, lon: 17.25,
+                            provider: .photonOSM, externalID: "N\(index)")
+                : makePlace(name: "Unidentified \(index)", lat: 49.59 + Double(index) * 0.001, lon: 17.25,
+                            provider: .appleMaps)
+        }
+
+        await provider.prepareWindow(results)
+        XCTAssertLessThanOrEqual(provider.issuedRequestCount, 1,
+                                 "One visible window must not issue one OpenStreetMap request per row")
+        for result in results where result.provider == .appleMaps {
+            XCTAssertNil(provider.photo(for: result.id),
+                         "A result without an exact identity must never show a source image")
+        }
+
+        // A confirmed miss is remembered, so a scroll never repeats the same lookup.
+        await provider.prepareWindow(results)
+        XCTAssertLessThanOrEqual(provider.issuedRequestCount, 1)
+    }
+
+    func testThumbnailIsDownsampledToTheRealSlotSize() throws {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 400))
+        let image = renderer.image { context in
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 400))
+        }
+        let data = try XCTUnwrap(image.pngData())
+        let downsampled = try XCTUnwrap(PlaceThumbnailLoader.downsample(data: data, maxPixelSize: 156))
+        XCTAssertLessThanOrEqual(max(downsampled.size.width, downsampled.size.height), 156,
+                                 "A result row must never decode a full resolution image")
     }
 
     // MARK: - S1: Provider-aware cache, POI Off gate & strict openDataOnly
@@ -401,5 +450,16 @@ private final class ControlledSearchProviderStub: PlaceSearchProvider, NearbyRou
 
     func cancelSearch() {
         searchCancels += 1
+    }
+}
+
+/// A network client that never answers. It keeps the thumbnail tests offline and deterministic.
+private struct FailingEnrichmentNetwork: EnrichmentNetworkClient {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        throw URLError(.notConnectedToInternet)
+    }
+
+    func data(from url: URL) async throws -> (Data, URLResponse) {
+        throw URLError(.notConnectedToInternet)
     }
 }

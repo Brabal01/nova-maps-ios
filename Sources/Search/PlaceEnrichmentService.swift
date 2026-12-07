@@ -36,6 +36,15 @@ struct EnrichedPlaceDetails: Equatable, Sendable {
     let fetchedAt: Date
 }
 
+/// A verified OpenStreetMap object identity. It is the only key that may attach source data
+/// to a place, because it names one concrete object instead of a name or a coordinate.
+struct OSMObjectIdentity: Hashable, Sendable {
+    let kind: String
+    let id: Int64
+
+    var key: String { "\(kind):\(id)" }
+}
+
 /// Strictly validates that an OpenStreetMap candidate belongs to the same real-world place
 /// before attaching opening hours, website, phone, description, or photos.
 enum PlaceEntityMatcher {
@@ -115,7 +124,20 @@ enum PlaceEnrichmentPolicy {
         guard selection.provider == .photonOSM,
               let externalID = selection.externalID,
               externalID.provider == .photonOSM else { return nil }
-        let raw = externalID.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return exactOSMIdentity(rawValue: externalID.rawValue)
+    }
+
+    /// Returns the OSM object kind and numeric id for a verified search result identity.
+    /// Only an exact OpenStreetMap identity may carry source data.
+    static func exactOSMIdentity(for result: PlaceResult) -> (kind: String, id: Int64)? {
+        guard result.provider == .photonOSM,
+              let externalID = result.externalID,
+              externalID.provider == .photonOSM else { return nil }
+        return exactOSMIdentity(rawValue: externalID.rawValue)
+    }
+
+    static func exactOSMIdentity(rawValue: String) -> (kind: String, id: Int64)? {
+        let raw = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         guard let prefix = raw.first,
               ["N", "W", "R"].contains(String(prefix)),
               let id = Int64(raw.dropFirst()),
@@ -158,9 +180,24 @@ final class PlaceEnrichmentService {
     }
 
     @ObservationIgnored private static var sharedCache: [String: CacheEntry] = [:]
+    /// Photos are cached per verified OpenStreetMap identity so a search row and the place
+    /// detail share one lookup. The cache never crosses a provider or license boundary.
+    @ObservationIgnored private static var sharedPhotoCache: [String: PhotoCacheEntry] = [:]
     @ObservationIgnored private static let cacheTTL: TimeInterval = 1_800
+    /// A confirmed miss is remembered briefly so a scroll never repeats the same lookup.
+    @ObservationIgnored private static let negativePhotoTTL: TimeInterval = 300
     @ObservationIgnored private let network: any EnrichmentNetworkClient
     @ObservationIgnored private var task: Task<Void, Never>?
+
+    private struct CacheEntry {
+        let details: EnrichedPlaceDetails
+        let timestamp: Date
+    }
+
+    struct PhotoCacheEntry {
+        let photo: PlacePhoto?
+        let timestamp: Date
+    }
 
     private(set) var status: Status = .idle
     private(set) var details: EnrichedPlaceDetails?
@@ -226,6 +263,103 @@ final class PlaceEnrichmentService {
         task = nil
     }
 
+    /// Resolves the authorized photos for a batch of verified OpenStreetMap objects.
+    ///
+    /// One narrow OpenStreetMap request covers the whole batch and only objects that link to an
+    /// image cause a follow-up request. Every image comes from Wikimedia Commons, so its author
+    /// and license are always known. The result is cached per identity, which lets a search row
+    /// and the place detail share the same lookup.
+    func resolvedPhotos(for identities: [OSMObjectIdentity]) async -> [String: PlacePhoto] {
+        guard !identities.isEmpty else { return [:] }
+        var resolved: [String: PlacePhoto] = [:]
+        var missing: [OSMObjectIdentity] = []
+        for identity in identities {
+            if let entry = Self.photoCacheEntry(for: identity) {
+                if let photo = entry.photo { resolved[identity.key] = photo }
+                continue
+            }
+            missing.append(identity)
+        }
+        guard !missing.isEmpty else { return resolved }
+
+        guard let tags = await fetchTags(for: missing) else { return resolved }
+        for identity in missing {
+            guard let objectTags = tags[identity.key] else {
+                Self.storePhotoCache(nil, for: identity)
+                continue
+            }
+            let photo = await resolvePhoto(from: objectTags)
+            Self.storePhotoCache(photo, for: identity)
+            if let photo { resolved[identity.key] = photo }
+        }
+        return resolved
+    }
+
+    private static func photoCacheEntry(for identity: OSMObjectIdentity) -> PhotoCacheEntry? {
+        guard let entry = sharedPhotoCache[identity.key] else { return nil }
+        let lifetime = entry.photo == nil ? negativePhotoTTL : cacheTTL
+        guard Date().timeIntervalSince(entry.timestamp) < lifetime else { return nil }
+        return entry
+    }
+
+    private static func storePhotoCache(_ photo: PlacePhoto?, for identity: OSMObjectIdentity) {
+        if sharedPhotoCache.count > 96 { sharedPhotoCache.removeAll() }
+        sharedPhotoCache[identity.key] = PhotoCacheEntry(photo: photo, timestamp: Date())
+    }
+
+    /// One narrow OpenStreetMap request for a batch of objects. Only the tags are returned.
+    private func fetchTags(for identities: [OSMObjectIdentity]) async -> [String: [String: String]]? {
+        // Polite on-demand pacing. The detail task is cancellable and the cache means
+        // repeated visits never issue another request.
+        let elapsed = Date().timeIntervalSince(Self.lastRequestAt)
+        if elapsed < 1.0 {
+            try? await Task.sleep(for: .milliseconds(Int((1.0 - elapsed) * 1_000)))
+        }
+        if Task.isCancelled { return nil }
+        Self.lastRequestAt = Date()
+
+        let clauses = identities.map { identity in
+            identity.kind == "node" ? "node(\(identity.id));" : "\(identity.kind)(\(identity.id));"
+        }.joined()
+        let query = "[out:json][timeout:8];(\(clauses));out tags;"
+        guard let url = URL(string: "https://overpass-api.de/api/interpreter") else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query)".data(using: .utf8)
+
+        OpenDataRequestTracker.shared.recordRequest(for: .openStreetMap)
+        guard let (data, response) = try? await network.data(for: request),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let decoded = try? JSONDecoder().decode(OverpassResponse.self, from: data) else { return nil }
+        var result: [String: [String: String]] = [:]
+        for element in decoded.elements {
+            guard let tags = element.tags else { continue }
+            result["\(element.type.lowercased()):\(element.id)"] = tags
+        }
+        return result
+    }
+
+    /// Resolves one authorized image from the object's own links.
+    private func resolvePhoto(from tags: [String: String]) async -> PlacePhoto? {
+        if let commonsTag = tags["wikimedia_commons"],
+           commonsTag.lowercased().hasPrefix("file:"),
+           let photo = await fetchWikimediaPhoto(fileTitle: commonsTag) {
+            return photo
+        }
+        let wikidataID = tags["wikidata"]?
+            .split(separator: ";")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { candidate in
+                candidate.hasPrefix("Q") && candidate.count > 1 && candidate.dropFirst().allSatisfy(\.isNumber)
+            }
+        guard let wikidataID else { return nil }
+        let language = Locale.current.language.languageCode?.identifier.lowercased() == "cs" ? "cs" : "en"
+        guard let entity = await fetchWikidataEntity(id: wikidataID, preferredLang: language),
+              let fileName = entity.imageFile else { return nil }
+        return await fetchWikimediaPhoto(fileTitle: fileName)
+    }
+
     private func fetchEnrichedDetails(selection: MapSelection, lowData: Bool) async throws -> EnrichedPlaceDetails? {
         guard let candidate = try await fetchMatchedOSMElement(for: selection) else { return nil }
         let tags = candidate.tags
@@ -262,6 +396,10 @@ final class PlaceEnrichmentService {
                    let photo = await fetchWikimediaPhoto(fileTitle: imageFile) {
                     photos.append(photo)
                     attributions.append(PlaceAttribution(provider: .wikimedia, detail: "Wikimedia Commons"))
+                    // The search row may reuse the image without a second lookup.
+                    if let identity = PlaceEnrichmentPolicy.exactOSMIdentity(selection) {
+                        Self.storePhotoCache(photo, for: OSMObjectIdentity(kind: identity.kind, id: identity.id))
+                    }
                 }
             }
             if photos.isEmpty, let commonsTag = tags["wikimedia_commons"],

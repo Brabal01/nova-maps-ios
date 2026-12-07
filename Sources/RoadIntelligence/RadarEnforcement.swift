@@ -80,17 +80,42 @@ struct RadarViewport: Equatable, Sendable {
     static let minimumLatitudeSpan = 0.025
     static let minimumLongitudeSpan = 0.035
 
+    /// Acquisition boxes are snapped outward onto a stable grid. A small pan therefore reuses
+    /// the same cache key instead of issuing another Overpass request, which keeps the layer
+    /// fast and reduces the load on the public service.
+    static let quantizationStep = 0.01
+
     var isPartiallyBounded: Bool {
-        latitudeSpan > Self.maximumLatitudeSpan * 1.05 || longitudeSpan > Self.maximumLongitudeSpan * 1.05
+        latitudeSpan > Self.maximumLatitudeSpan * 1.05
+            || longitudeSpan > Self.maximumLongitudeSpan * 1.05
+            || crossesAntiMeridian
+    }
+
+    /// True when the viewport crosses the anti-meridian and cannot be expressed as one
+    /// continuous acquisition box.
+    var crossesAntiMeridian: Bool {
+        let half = longitudeSpan / 2
+        return center.longitude - half < -180 || center.longitude + half > 180
     }
 
     func requestBounds() -> RadarBounds? {
         let latSpan = min(max(latitudeSpan, Self.minimumLatitudeSpan), Self.maximumLatitudeSpan)
         let lonSpan = min(max(longitudeSpan, Self.minimumLongitudeSpan), Self.maximumLongitudeSpan)
-        return RadarBounds(south: center.latitude - latSpan / 2,
-                           west: center.longitude - lonSpan / 2,
-                           north: center.latitude + latSpan / 2,
-                           east: center.longitude + lonSpan / 2)
+        let step = Self.quantizationStep
+        // Snap the box edges outward so the requested area still covers the whole viewport
+        // while neighbouring viewports share one cache key.
+        let south = ((center.latitude - latSpan / 2) / step).rounded(.down) * step
+        let north = ((center.latitude + latSpan / 2) / step).rounded(.up) * step
+        let west = ((center.longitude - lonSpan / 2) / step).rounded(.down) * step
+        let east = ((center.longitude + lonSpan / 2) / step).rounded(.up) * step
+        // A viewport across the anti-meridian is only partially covered. The box is clamped to
+        // the valid longitude range and the layer reports the reduced coverage honestly.
+        let clampedWest = min(180, max(-180, west))
+        let clampedEast = min(180, max(-180, east))
+        let clampedSouth = min(90, max(-90, south))
+        let clampedNorth = min(90, max(-90, north))
+        return RadarBounds(south: clampedSouth, west: clampedWest,
+                           north: clampedNorth, east: clampedEast)
     }
 }
 
@@ -239,10 +264,15 @@ protocol RadarDataProviding: Sendable {
     func cachedBytes() async -> Int
     func clear() async
     func nextAllowedRequestDate() async -> Date?
+    /// A cached batch for the request that is still inside its freshness window, without any
+    /// network access. The map layer uses it to paint immediately on a cold start instead of
+    /// waiting for the network.
+    func cachedResult(for request: RadarRequest) async -> RadarFetchResult?
 }
 
 extension RadarDataProviding {
     func nextAllowedRequestDate() async -> Date? { nil }
+    func cachedResult(for request: RadarRequest) async -> RadarFetchResult? { nil }
 }
 
 private struct RadarOSMReply: Decodable, Sendable {
@@ -674,6 +704,25 @@ actor RadarRepository: RadarDataProviding {
     func cachedBytes() async -> Int {
         cache.prune(now: clock())
         return cache.files().reduce(0) { $0 + $1.bytes }
+    }
+
+    /// Returns an already stored batch for the request without touching the network.
+    /// The disk cache is versioned through the request key (schema version, source and
+    /// quantized bounds), so a stale schema never produces a hit.
+    func cachedResult(for request: RadarRequest) async -> RadarFetchResult? {
+        let now = clock()
+        if let entry = memory[request.cacheKey],
+           now.timeIntervalSince(entry.result.fetchedAt) < Self.memoryLifetime,
+           now.timeIntervalSince(entry.result.osmBase) < Self.sourceLifetime {
+            return entry.result
+        }
+        if let record = cache.read(request),
+           now.timeIntervalSince(record.fetchedAt) < Self.diskLifetime,
+           now.timeIntervalSince(record.osmBase) < Self.sourceLifetime {
+            storeInMemory(key: request.cacheKey, result: record.result, now: now)
+            return record.result
+        }
+        return nil
     }
 
     func nextAllowedRequestDate() async -> Date? {

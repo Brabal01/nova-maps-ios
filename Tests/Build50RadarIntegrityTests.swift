@@ -235,6 +235,121 @@ final class Build50RadarIntegrityTests: XCTestCase {
         XCTAssertTrue(store.visibleMarkers.contains(where: { $0.id == "node-199" }), "Selected camera must survive 160-marker cap")
     }
 
+    // MARK: - P0: The layer must appear from cache and recover from transient provider states
+
+    func testLayerPaintsFromCachedBatchWithoutWaitingForTheNetwork() async throws {
+        let camA = makeMarker(id: "node-A", point: olomoucA)
+        let provider = SuspendedRadarProvider(cached: makeResult(markers: [camA]))
+
+        let store = RadarLayerStore(provider: provider, debounceNanoseconds: 10_000_000)
+        var options = NavigationSettings.RoadValues()
+        options.radarMapEnabled = true
+        store.configure(options: options, hasConsent: true)
+
+        store.update(RadarViewport(center: olomoucA, latitudeSpan: 0.03, longitudeSpan: 0.04))
+
+        // The network never answers. The cached batch alone must paint the layer.
+        await waitFor(store, timeoutMs: 1_500) { $0.visibleMarkers.count == 1 }
+        XCTAssertEqual(store.visibleMarkers.map(\.id), ["node-A"],
+                       "A cached batch must be visible without waiting for the network")
+        await provider.release()
+    }
+
+    func testRateLimitedResponseIsRetriedInsteadOfEndingAsUnavailable() async throws {
+        let camA = makeMarker(id: "node-A", point: olomoucA)
+        let provider = ScriptedRadarProvider()
+        await provider.setNextAllowedDate(Date().addingTimeInterval(0.05))
+        await provider.setSequence([
+            .failure(RadarDataError.http(429)),
+            .success(makeResult(markers: [camA]))
+        ])
+
+        let store = RadarLayerStore(provider: provider, debounceNanoseconds: 10_000_000)
+        var options = NavigationSettings.RoadValues()
+        options.radarMapEnabled = true
+        store.configure(options: options, hasConsent: true)
+
+        store.update(RadarViewport(center: olomoucA, latitudeSpan: 0.03, longitudeSpan: 0.04))
+
+        await waitFor(store, timeoutMs: 3_000) { $0.state == .available && $0.visibleMarkers.count == 1 }
+        XCTAssertEqual(store.state, .available, "A rate-limited response must be retried, not abandoned")
+        XCTAssertEqual(store.visibleMarkers.map(\.id), ["node-A"])
+    }
+
+    func testRepeatedTransientFailureStopsAfterABoundedNumberOfAttempts() async throws {
+        let provider = ScriptedRadarProvider()
+        await provider.setNextAllowedDate(Date().addingTimeInterval(0.02))
+        await provider.setSequence(Array(repeating: .failure(RadarDataError.busy), count: 20))
+
+        let store = RadarLayerStore(provider: provider, debounceNanoseconds: 10_000_000)
+        var options = NavigationSettings.RoadValues()
+        options.radarMapEnabled = true
+        store.configure(options: options, hasConsent: true)
+
+        store.update(RadarViewport(center: olomoucA, latitudeSpan: 0.03, longitudeSpan: 0.04))
+        try await Task.sleep(for: .milliseconds(900))
+
+        let calls = await provider.callCount
+        XCTAssertGreaterThanOrEqual(calls, 2, "A transient failure must be retried at least once")
+        XCTAssertLessThanOrEqual(calls, 4, "Automatic retries must stay bounded")
+        XCTAssertNotEqual(store.state, .available, "A failed load must never claim available data")
+    }
+
+    func testFailedRefreshKeepsUsableMarkersAndReportsStale() async throws {
+        let camA = makeMarker(id: "node-A", point: olomoucA)
+        let provider = ScriptedRadarProvider()
+        await provider.setHandler { _ in makeResult(markers: [camA]) }
+
+        let store = RadarLayerStore(provider: provider, debounceNanoseconds: 10_000_000)
+        var options = NavigationSettings.RoadValues()
+        options.radarMapEnabled = true
+        store.configure(options: options, hasConsent: true)
+
+        let viewport = RadarViewport(center: olomoucA, latitudeSpan: 0.03, longitudeSpan: 0.04)
+        store.update(viewport)
+        await waitFor(store) { $0.state == .available }
+        XCTAssertEqual(store.visibleMarkers.map(\.id), ["node-A"])
+
+        // The refresh fails. Usable points stay on the map and the layer reports stale data.
+        await provider.setHandler { _ in throw RadarDataError.http(503) }
+        store.refresh()
+
+        await waitFor(store, timeoutMs: 1_200) { $0.state == .stale }
+        XCTAssertEqual(store.state, .stale)
+        XCTAssertEqual(store.visibleMarkers.map(\.id), ["node-A"],
+                       "Usable points must stay visible during a failed refresh")
+    }
+
+    func testNearbyViewportsShareOneAcquisitionKey() throws {
+        let first = RadarViewport(center: olomoucA, latitudeSpan: 0.03, longitudeSpan: 0.04)
+        let nearby = RadarViewport(center: GeoPoint(latitude: 49.5912, longitude: 17.2471)!,
+                                   latitudeSpan: 0.03, longitudeSpan: 0.04)
+        let far = RadarViewport(center: brnoB, latitudeSpan: 0.03, longitudeSpan: 0.04)
+
+        let firstBounds = try XCTUnwrap(first.requestBounds())
+        let nearbyBounds = try XCTUnwrap(nearby.requestBounds())
+        let farBounds = try XCTUnwrap(far.requestBounds())
+
+        XCTAssertEqual(RadarRequest(bounds: firstBounds).cacheKey,
+                       RadarRequest(bounds: nearbyBounds).cacheKey,
+                       "A small pan must reuse the cached acquisition instead of issuing a new request")
+        XCTAssertNotEqual(RadarRequest(bounds: firstBounds).cacheKey,
+                          RadarRequest(bounds: farBounds).cacheKey)
+        XCTAssertTrue(firstBounds.contains(olomoucA),
+                      "The acquisition box must still cover the whole viewport")
+    }
+
+    func testViewportAcrossAntiMeridianIsReportedAsPartialCoverage() throws {
+        let viewport = RadarViewport(center: GeoPoint(latitude: 0, longitude: 179.95)!,
+                                     latitudeSpan: 0.05, longitudeSpan: 0.20)
+        XCTAssertTrue(viewport.crossesAntiMeridian)
+        XCTAssertTrue(viewport.isPartiallyBounded,
+                      "A viewport across the anti-meridian must report reduced coverage")
+        let bounds = try XCTUnwrap(viewport.requestBounds())
+        XCTAssertGreaterThan(bounds.east - bounds.west, 0)
+        XCTAssertLessThanOrEqual(bounds.east, 180)
+    }
+
     // MARK: - Helpers
 
     private func waitFor(_ store: RadarLayerStore, timeoutMs: Int = 1_500, predicate: (RadarLayerStore) -> Bool) async {
@@ -279,4 +394,32 @@ private actor ScriptedRadarProvider: RadarDataProviding {
     func cachedBytes() async -> Int { 0 }
     func clear() async {}
     func nextAllowedRequestDate() async -> Date? { nextAllowed }
+}
+
+/// A provider whose network never answers but that already holds a cached batch.
+/// The layer must paint the cached batch instead of waiting for the network.
+private actor SuspendedRadarProvider: RadarDataProviding {
+    private let cached: RadarFetchResult
+    private var released = false
+    private(set) var loadCount = 0
+
+    init(cached: RadarFetchResult) {
+        self.cached = cached
+    }
+
+    func load(_ request: RadarRequest) async throws -> RadarFetchResult {
+        loadCount += 1
+        while !released {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return cached
+    }
+
+    func release() {
+        released = true
+    }
+
+    func cachedResult(for request: RadarRequest) async -> RadarFetchResult? { cached }
+    func cachedBytes() async -> Int { 0 }
+    func clear() async {}
 }
