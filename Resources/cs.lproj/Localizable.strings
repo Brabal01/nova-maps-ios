@@ -1508,5 +1508,9 @@
 "Parking garages" = "Parkovací domy";
 "Depends on time" = "Podle času";
 "Price unknown" = "Cena neznámá";
+"Show lines" = "Zobrazit linky";
+"Show the selected part" = "Zobrazit vybranou část";
+"Show the whole route" = "Zobrazit celou trasu";
+"The exact route is not available" = "Přesný průběh trasy není k dispozici";
 "Waze alerts are not available here" = "Hlášení Waze zde nejsou dostupná";
 "Opening a destination in Waze works. In-app Waze alerts need an authorised partner feed, which Nova Maps does not have." = "Otevření cíle ve Waze funguje. Hlášení Waze v aplikaci vyžadují schválené partnerské napojení, které Nova Maps nemá.";

@@ -120,6 +120,14 @@ struct TransitStopDetailView: View {
                     .accessibilityLabel(favorites.contains(stop.id) ? "Remove favorite stop" : "Save favorite stop")
                     .accessibilityIdentifier("favoriteTransitStop")
                 }
+                NavigationLink {
+                    TransitLinesView(stop: stop, departures: board?.departures ?? [],
+                                     service: service, language: language)
+                } label: {
+                    Label("Show lines", systemImage: "list.bullet")
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("transitStopShowLines")
             }
 
             if let board, !board.departures.isEmpty {

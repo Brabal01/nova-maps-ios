@@ -1502,5 +1502,9 @@
 "Parking garages" = "Parking garages";
 "Depends on time" = "Depends on time";
 "Price unknown" = "Price unknown";
+"Show lines" = "Show lines";
+"Show the selected part" = "Show the selected part";
+"Show the whole route" = "Show the whole route";
+"The exact route is not available" = "The exact route is not available";
 "Waze alerts are not available here" = "Waze alerts are not available here";
 "Opening a destination in Waze works. In-app Waze alerts need an authorised partner feed, which Nova Maps does not have." = "Opening a destination in Waze works. In-app Waze alerts need an authorised partner feed, which Nova Maps does not have.";

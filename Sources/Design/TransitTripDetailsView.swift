@@ -117,6 +117,13 @@ struct TransitTripDetailsView: View {
                     .foregroundStyle(NovaPalette.critical)
             }
             if let detail {
+                Section {
+                    TransitTripRouteMap(detail: detail, departure: departure, lineColor: lineColor)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                } header: {
+                    Text("Route")
+                        .textCase(nil)
+                }
                 ForEach(Array(detail.segments.enumerated()), id: \.offset) { _, segment in
                     Section {
                         ForEach(Array(segment.calls.enumerated()), id: \.offset) { _, call in
@@ -161,6 +168,13 @@ struct TransitTripDetailsView: View {
         .task(id: retry) { await load() }
         .refreshable { await load() }
         .accessibilityIdentifier("transitTripDetails")
+    }
+
+    private var lineColor: UIColor {
+        if let hex = departure.colorHex, let color = RouteOverlayManager.color(fromHex: hex) {
+            return color
+        }
+        return TransitMarkerStyle.tint(for: departure.mode)
     }
 
     private func load() async {

@@ -85,10 +85,13 @@ struct TransitTripCall: Equatable, Sendable {
     let departureReason: TransitTimestampReason?
     let platform: String?
     let cancelled: Bool
+    /// The verified position of the stop, when the provider publishes one.
+    let point: GeoPoint?
 }
 
 struct TransitTripSegment: Equatable, Sendable {
     let tripID: String?
+    let routeID: String?
     let line: String
     let headsign: String?
     let mode: TransitVehicleKind
@@ -96,11 +99,29 @@ struct TransitTripSegment: Equatable, Sendable {
     let cancelled: Bool
     let interlineWithPrevious: Bool
     let calls: [TransitTripCall]
+    /// The exact path of this ride, when the provider publishes it.
+    let geometry: [GeoPoint]?
 }
 
 struct TransitTripDetails: Equatable, Sendable {
     let segments: [TransitTripSegment]
     let fetchedAt: Date
+
+    /// The full route of the trip in travel order. It is empty when the provider does not
+    /// publish the exact path, which is reported instead of being drawn as a straight line.
+    var routeGeometry: [GeoPoint] {
+        segments.flatMap { $0.geometry ?? [] }
+    }
+
+    /// The verified stops of the trip in travel order.
+    var stopCalls: [TransitTripCall] {
+        segments.flatMap(\.calls)
+    }
+
+    /// True when the exact path of the trip is known.
+    var hasExactGeometry: Bool {
+        routeGeometry.count >= 2
+    }
 }
 
 struct TransitLine: Identifiable, Equatable, Sendable {
@@ -268,7 +289,8 @@ actor TransitousService {
         let url = try Self.url(path: "trip", items: [
             URLQueryItem(name: "tripId", value: id),
             URLQueryItem(name: "language", value: language),
-            URLQueryItem(name: "detailedLegs", value: "false"),
+            // The detailed legs carry the exact path of every ride.
+            URLQueryItem(name: "detailedLegs", value: "true"),
             URLQueryItem(name: "joinInterlinedLegs", value: "false"),
             URLQueryItem(name: "withScheduledSkippedStops", value: "true")
         ])
@@ -277,13 +299,15 @@ actor TransitousService {
             let mode = TransitVehicleKind(motis: leg.mode)
             return TransitTripSegment(
                 tripID: Self.firstNamed(leg.tripId),
+                routeID: Self.firstNamed(leg.routeId),
                 line: Self.firstNamed(leg.routeShortName, leg.displayName, leg.routeLongName) ?? mode.title,
                 headsign: Self.firstNamed(leg.headsign, leg.to.name),
                 mode: mode,
                 agency: Self.firstNamed(leg.agencyName),
                 cancelled: leg.cancelled == true,
                 interlineWithPrevious: leg.interlineWithPreviousLeg == true,
-                calls: ([leg.from] + (leg.intermediateStops ?? []) + [leg.to]).map(\.tripCall)
+                calls: ([leg.from] + (leg.intermediateStops ?? []) + [leg.to]).map(\.tripCall),
+                geometry: leg.legGeometry?.points
             )
         }
         guard !segments.isEmpty else { throw TransitServiceError.invalidResponse }
@@ -380,7 +404,8 @@ private struct TransitousPlace: Decodable {
             updatedArrival: arrivalReason == nil ? nil : TransitousHTTP.date(arrival),
             updatedDeparture: departureReason == nil ? nil : TransitousHTTP.date(departure),
             arrivalReason: arrivalReason, departureReason: departureReason,
-            platform: track?.isEmpty == false ? track : scheduledTrack, cancelled: cancelled == true
+            platform: track?.isEmpty == false ? track : scheduledTrack, cancelled: cancelled == true,
+            point: GeoPoint(latitude: lat, longitude: lon)
         )
     }
 }
@@ -410,6 +435,7 @@ private struct TransitousStopTime: Decodable {
 private struct TransitousTripResponse: Decodable {
     struct Leg: Decodable {
         let tripId: String?
+        let routeId: String?
         let mode: String
         let from: TransitousPlace
         let to: TransitousPlace
@@ -421,8 +447,47 @@ private struct TransitousTripResponse: Decodable {
         let agencyName: String?
         let cancelled: Bool?
         let interlineWithPreviousLeg: Bool?
+        let legGeometry: TransitLegGeometry?
     }
     let legs: [Leg]
+}
+
+/// The exact path of one ride.
+///
+/// The provider publishes the geometry as a GeoJSON line. Older payloads use a bare
+/// coordinate array or an encoded polyline, so all three are accepted and an unknown format
+/// resolves to an empty path instead of a guessed straight line.
+struct TransitLegGeometry: Decodable {
+    let points: [GeoPoint]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let encoded = try? container.decode(String.self) {
+            points = PolylineCodec.decode(encoded)
+            return
+        }
+        if let pairs = try? container.decode([[Double]].self) {
+            points = Self.points(from: pairs)
+            return
+        }
+        if let line = try? container.decode(GeoJSONLine.self), let pairs = line.coordinates {
+            points = Self.points(from: pairs)
+            return
+        }
+        points = []
+    }
+
+    private struct GeoJSONLine: Decodable {
+        let type: String?
+        let coordinates: [[Double]]?
+    }
+
+    private static func points(from pairs: [[Double]]) -> [GeoPoint] {
+        pairs.compactMap { pair in
+            guard pair.count >= 2 else { return nil }
+            return GeoPoint(latitude: pair[1], longitude: pair[0])
+        }
+    }
 }
 
 private struct TransitousStopLines: Decodable {
