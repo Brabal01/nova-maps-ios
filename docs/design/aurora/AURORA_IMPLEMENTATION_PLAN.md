@@ -30,4 +30,4 @@
 ## Versioning Decision
 
 - Baseline V7 branch (`feature/v7-radar-engine-public-transport` at `7bf6c4b`) remains untouched at `3.0.0 (52)`.
-- Aurora UI branch (`feature/aurora-ui-complete-redesign`) advances `CURRENT_PROJECT_VERSION` to `53` (`3.0.0 (53)`) in `project.yml` and `SettingsView.swift`.
+- Aurora UI branch (`feature/aurora-ui-complete-redesign`) advances `CURRENT_PROJECT_VERSION` to `54` (`3.0.0 (54)`) in `project.yml` and `SettingsView.swift`.

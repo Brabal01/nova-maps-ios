@@ -135,6 +135,17 @@
    - Updated `Tests/V63NavigationAndRenderingTests.swift` and `UITests/RedesignJourneyTests.swift` for continuous solid walking lines.
    - Added `Tests/AuroraPanelAndWazeTests.swift` covering panel 17/43/71% release (`<= 2 pt`), 20-cycle zero drift, top-anchor inversion, scroll handoff rebase, degenerate bounds, solid walking polylines (standard + hybrid), rotating walking arrow + stationary compass, Waze POSIX URL + multi-stop flag, and WCAG 2.1 contrast ratios.
 
+## CI / Artifact Record (Build 54)
+
+- **Fast IPA Build**: automatic on every push to `feature/**`. The build 54 candidates are
+  [Run 47724104291](https://github.com/Brabal01/nova-maps-ios/actions/runs/47724104291) and the
+  earlier candidates listed below.
+- **Verification Label**: `UNVERIFIED - DEVICE TEST BUILD` (automated unit/UI/Release smoke
+  tests **NOT RUN** in the Fast IPA Build).
+- **Full Verification**: manual `workflow_dispatch` on `feature/aurora-ui-complete-redesign`
+  with `run_unit_tests=true`, `run_ui_tests=true`, `run_release_smoke=true`, `test_filter=""`.
+  The build 53 candidate run was [47722239151](https://github.com/Brabal01/nova-maps-ios/actions/runs/47722239151).
+
 ## CI / Artifact Record (Build 53)
 
 - **Fast IPA Build**: [Run 47713919710](https://github.com/Brabal01/nova-maps-ios/actions/runs/47713919710) — **completed / success** on `xcode-27` for `7ee51ab113c7d93299c48621d298d3bc75463df0`.
@@ -144,10 +155,12 @@
 
 ## Open Blockers & Next Steps
 
-1. **Dispatch Full Verification** on `feature/aurora-ui-complete-redesign` to execute `AuroraPanelAndWazeTests`, `V63NavigationAndRenderingTests`, full Debug unit/UI suites, Release smoke tests, and screenshot exports to promote build 53 to `NovaMaps-SideStore-Verified`.
-2. **Physical iPhone 14 Checklist**: Install build 53 via SideStore over an existing build (after backing up saved places), verify P0 continuous panel drag/release/scroll handoff, solid blue walking line + rotating arrow (walking & transit walking), Waze handoff in all 4 contexts, and 30-minute guidance soak / Instruments frame profiling (`AURORA_TEST_PLAN.md`).
+1. **Dispatch Full Verification** on `feature/aurora-ui-complete-redesign` to execute `AuroraPanelAndWazeTests`, `Build50RadarIntegrityTests`, `Build50SearchIntegrityTests`, `FuelPriceTests`, `ParkingFeeTests`, the full Debug unit/UI suites, the Release smoke tests and the screenshot export, to promote build 54 to `NovaMaps-SideStore-Verified`.
+2. **Physical iPhone 14 Checklist**: Install build 54 via SideStore over build 53 (after backing up saved places), verify the collapsed Home position, the continuous panel drag/release/scroll handoff, the solid blue walking line + rotating arrow (walking & transit walking), the authorized search photos, the fuel price of a real French station, the parking fee chips, the Waze hand-off in all 4 contexts, and a 30-minute guidance soak / Instruments frame profiling (`AURORA_TEST_PLAN.md`).
 3. **Documented External / Policy Blockers (Not Shipping Unverified)**:
    - Screen #15 Live vehicle positions: requires authorized regional GTFS-RT `VehiclePositions` provider feed.
-   - In-app Waze live alerts/traffic: requires partner authorization and secure non-embedded credential delivery; official Waze destination handoff is live.
+   - In-app Waze live alerts/traffic: requires partner authorization and secure non-embedded credential delivery; official Waze destination handoff is live and the coverage panel states the real partner situation.
    - Screens #61–65 Live Activities & Dynamic Island: deferred to V11 per `AGENTS.md`.
    - Screens #67–70 WidgetKit extensions & CarPlay: require separate signed extensions / Apple CarPlay navigation entitlement outside the entitlement-free SideStore IPA.
+   - The concrete transit trip geometry on the map: needs the exact trip identity and the provider `legGeometry` capability for the authorised feed.
+   - Fuel prices beyond France: Czechia needs a documented open feed or an explicit permission, Spain and the UK need their own documented licence and unit handling, Germany needs a key with an attribution, Austria has an online calculator rather than an approved feed.

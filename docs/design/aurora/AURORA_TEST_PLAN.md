@@ -19,7 +19,7 @@
 
 ## 3. Physical iPhone 14 Verification Checklist
 
-1. **Install / Update Preservation**: Back up saved places first, install build 53 over build 52 via SideStore, verify Favorites, Home/Work, Collections, Route Library, Settings, and Radar consent persist intact.
+1. **Install / Update Preservation**: Back up saved places first, install build 54 over build 53 via SideStore, verify Favorites, Home/Work, Collections, Route Library, Settings, and Radar consent persist intact.
 2. **P0 Panel Gesture Recording**: On Home, Dark Search, Light Search (R10 top anchor), Place Detail, and Active Navigation ETA drawer: slowly drag to ~17%, ~43%, and ~71% and release (confirm zero snap-back or camera reset); scroll a long results list down, then pull past top to collapse (confirm zero jump); test keyboard open/dismiss and VoiceOver Expand/Collapse actions.
 3. **P0 Walking Solid Line & Arrow**: Start a real walking route and a transit route with an initial walking leg; verify continuous solid blue line on Standard, Dark, and Hybrid styles; verify directional arrow rotates smoothly while standing and while walking around a corner.
 4. **P0 Waze Handoff**: Tap `Open in Waze` from Place Detail, Driving Route Preview (single-stop and multi-stop), Saved Place menu, and Active Driving drawer; verify Waze opens with exact destination (or web fallback if uninstalled) and returning to Nova Maps preserves active guidance.
