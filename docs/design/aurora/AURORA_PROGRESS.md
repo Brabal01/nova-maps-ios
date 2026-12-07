@@ -114,19 +114,43 @@
 ### Regressions found by the build 54 verification and fixed
 
 The build 54 Full Verification run on the panel candidate reached the Debug suite for the
-first time since the test target stopped compiling. It reported `508` passed and `3` distinct
-failed tests, each retried twice:
+first time since the test target stopped compiling. The first complete run reported
+**579 Debug tests: 563 passed, 15 failed, 1 skipped, 0 flaky**, plus 1 failed Release smoke
+case. Nine of the sixteen failures were addressed with four targeted fixes:
 
-1. **`ExplorerPresentationTests.testContinuousPanelStopsAtReleaseHeightForBothBottomAndTopAnchors`**
-   encoded the old collapsed Home reservation of 250-310 pt. The expectation now follows the
-   corrected low position.
-2. **`Build50SearchIntegrityTests.testS1CacheHitReRanksForChangedUserLocation`** exposed a
-   ranking defect that had been hidden since build 50: the ranking anchor used the viewport
-   centre, so two equally named places stayed in the provider order even when the user moved.
-   The ranking now follows the user's position inside the viewport, while the camera keeps the
-   viewport centre so the map never jumps.
-3. **`ExplorerSmokeTests.testFloatingLayersAndSavedPlacesCaptures`** found that the collapsed
-   Home position dropped the library entry point. The compact row keeps it.
+1. **`FuelPriceTests.testTwoOppositeStationsAreNeverMergedByNameAlone`** encoded the wrong
+   expectation. The address does separate two neighbouring branches, which is the intended
+   rule. The regression now asserts the separated match, and a new regression covers the
+   genuinely ambiguous case.
+2. **A submitted or category search landed on the middle height** (`InterfaceJourneyTests` x2,
+   `V66CategorySearchUITests` x2), so the compact result summary and its "Show list" control
+   never appeared and the map stayed covered. `ExplorerPresentation.submitSearch()` now lands on
+   the compact summary, and the full list is one tap away.
+3. **The keyboard covered the search editing surface** (`RedesignJourneyTests` x2), because
+   only the route editor counted as a keyboard editing state. A focused search field now
+   keeps the keyboard safe area, so the editing surface sits above the keyboard.
+4. **`routeStart` matched several elements** (`ReleaseSmokeTests`, `RoutePlannerSmokeTests`).
+   The visible origin field of the Aurora route endpoints bar keeps the identifier, and the
+   planner controls get their own identifiers.
+
+### Still open in the UI suite
+
+Six UI regressions remain unfixed and are documented rather than hidden. They all fail while
+the place, route or transit detail surface is expected to appear:
+
+| Test | Failing assertion |
+| --- | --- |
+| `V7LayerJourneyUITests.testRadarMarkersAreVisibleAndSelectableWithoutGuidance` | the `TEST FIXTURE` navigation bar and the "Mapped speed limit" row never appear after the radar marker is tapped |
+| `V7LayerJourneyUITests.testTransitStopDepartureAndTripUseProductionPresentation` | the `Fixture Central` navigation bar and the `transitDepartureTrip` button never appear after the stop marker is tapped |
+| `V8EndToEndJourneyTests.testUninterruptedTransitStopBoardTripAndReturn` | the `transitDepartureTrip` button never appears |
+| `V8EndToEndJourneyTests.testUninterruptedFreeDriveWithRadarLayerAndDetail` | the `Done` button never appears |
+| `V62VisualVerificationTests.testV62TrafficPreviewSolidWalkingAndETABubbles` | the `routeAlternative` button never appears after the directions action |
+| `V68ManeuverPreviewUITests.testManualZoomOutSurvivesGestureCompletionAndRecenterKeepsSelection` | the manual zoom out leaves the camera at 90 instead of more than 143 |
+
+The common shape is that the detail surface is present in the view hierarchy but does not
+reach the accessibility tree, so the UI test cannot find or tap it. These journeys need a
+focused reproduction on a simulator before they can be fixed with confidence.
+
 
 
 
