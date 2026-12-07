@@ -466,13 +466,13 @@ struct ExplorerView: View {
                 resize(.middle)
                 return
             }
-            if let single = batch.places.first, batch.places.count == 1 {
-                selectSearchPlace(single)
-            } else if let decision = batch.cameraDecision, decision.autoSelectSingleResult,
-                      let single = batch.places.first {
+            if let decision = batch.cameraDecision, decision.autoSelectSingleResult,
+               let single = batch.places.first {
                 selectSearchPlace(single)
             } else if !batch.places.isEmpty {
-                showSearchResultsOnMap(compact: false)
+                // The panel stays on the compact result summary so the map keeps the results
+                // in view and the full list is one tap away.
+                showSearchResultsOnMap(compact: true)
             } else {
                 resize(.middle)
             }
