@@ -444,7 +444,7 @@ struct RoutePlannerPanel: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier(isStart ? "routeStart" : "routeDestination")
+        .accessibilityIdentifier(isStart ? "routeChooseStart" : "routeChooseDestination")
     }
 
     private var optimizationIsActive: Bool {
