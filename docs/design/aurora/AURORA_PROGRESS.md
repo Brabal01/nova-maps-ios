@@ -111,6 +111,24 @@
 - **Physical iPhone 14 checklist** and the physical Waze hand-off remain open, see
   [AURORA_TEST_PLAN.md](AURORA_TEST_PLAN.md).
 
+### Regressions found by the build 54 verification and fixed
+
+The build 54 Full Verification run on the panel candidate reached the Debug suite for the
+first time since the test target stopped compiling. It reported `508` passed and `3` distinct
+failed tests, each retried twice:
+
+1. **`ExplorerPresentationTests.testContinuousPanelStopsAtReleaseHeightForBothBottomAndTopAnchors`**
+   encoded the old collapsed Home reservation of 250-310 pt. The expectation now follows the
+   corrected low position.
+2. **`Build50SearchIntegrityTests.testS1CacheHitReRanksForChangedUserLocation`** exposed a
+   ranking defect that had been hidden since build 50: the ranking anchor used the viewport
+   centre, so two equally named places stayed in the provider order even when the user moved.
+   The ranking now follows the user's position inside the viewport, while the camera keeps the
+   viewport centre so the map never jumps.
+3. **`ExplorerSmokeTests.testFloatingLayersAndSavedPlacesCaptures`** found that the collapsed
+   Home position dropped the library entry point. The compact row keeps it.
+
+
 
 
 ## Completed in Build 53 (`7ee51ab`)

@@ -8,6 +8,7 @@
 - **Fuel prices:** fuel stations in France show the confirmed price of each fuel kind with its own publication time, unit and source. E10, SP95, SP98, diesel, E85 and LPG stay separate, a sold out fuel shows no price, and an ambiguous station match stays unknown rather than showing a wrong price. The device location is never sent.
 - **Parking search and fees:** the search recognises the common Czech and English parking and fuel words, the fee state is typed as free, paid, conditional or unknown from an explicit source tag, and the result list offers All, Free, Paid, Parking garages and Park and ride.
 - **Verification:** the Debug unit test target compiles again, which unblocks the Full Verification quality gate. New regressions cover the panel detents and compact Home position, the radar cache-first and retry behaviour, the authorized thumbnail window, the fuel price parsing and matching, and the parking fee rules.
+- **Three regressions found by the verification and fixed:** the result ranking ignored the user's position inside a local viewport, so a cached result was not re-ranked when the user moved; the collapsed Home panel dropped the library entry point; and the collapsed Home expectation still encoded the old oversized reservation.
 
 ## 3.0.0 build 53 — Aurora UI P0 panel stability, solid walking arrow & Waze destination handoff
 
