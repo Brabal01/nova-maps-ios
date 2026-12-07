@@ -80,9 +80,7 @@ struct ExplorerPresentation: Equatable {
 
     mutating func submitSearch() {
         context = .search
-        // The submitted search lands on the compact result summary, so the map stays visible and
-        // the "Show list" control expands the panel to the full list.
-        height = .compact
+        height = .middle
     }
 
     mutating func selectPlace() {
