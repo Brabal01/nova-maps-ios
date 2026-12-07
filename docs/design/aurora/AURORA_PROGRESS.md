@@ -116,30 +116,36 @@
 The build 54 Full Verification run on the panel candidate reached the Debug suite for the
 first time since the test target stopped compiling. The first complete run reported
 **579 Debug tests: 563 passed, 15 failed, 1 skipped, 0 flaky**, plus 1 failed Release smoke
-case. Nine of the sixteen failures were addressed with four targeted fixes:
+case. A second run with targeted fixes reported **570 passed, 15 distinct failures**, and it
+confirmed three of the four attempted fixes:
 
 1. **`FuelPriceTests.testTwoOppositeStationsAreNeverMergedByNameAlone`** encoded the wrong
    expectation. The address does separate two neighbouring branches, which is the intended
    rule. The regression now asserts the separated match, and a new regression covers the
-   genuinely ambiguous case.
-2. **A submitted or category search landed on the middle height** (`InterfaceJourneyTests` x2,
-   `V66CategorySearchUITests` x2), so the compact result summary and its "Show list" control
-   never appeared and the map stayed covered. `ExplorerPresentation.submitSearch()` now lands on
-   the compact summary, and the full list is one tap away.
-3. **The keyboard covered the search editing surface** (`RedesignJourneyTests` x2), because
-   only the route editor counted as a keyboard editing state. A focused search field now
-   keeps the keyboard safe area, so the editing surface sits above the keyboard.
-4. **`routeStart` matched several elements** (`ReleaseSmokeTests`, `RoutePlannerSmokeTests`).
+   genuinely ambiguous case. **Fixed and confirmed.**
+2. **`routeStart` matched several elements** (`ReleaseSmokeTests`, `RoutePlannerSmokeTests`).
    The visible origin field of the Aurora route endpoints bar keeps the identifier, and the
-   planner controls get their own identifiers.
+   planner controls get their own identifiers. **Fixed and confirmed.**
+3. **A submitted search landing on the compact result summary** was attempted and reverted.
+   The measured run showed the change fixed no test and broke two: the unit regression for the
+   result batch and the live Apple restaurant search both expect the submitted search on the
+   middle position. The submitted search therefore stays on the middle position.
+4. **The keyboard covering the search editing surface** was attempted. The panel now keeps the
+   keyboard safe area, but the two keyboard journeys still fail on the same assertions, so the
+   root cause is elsewhere and the change alone is not the fix.
 
 ### Still open in the UI suite
 
-Six UI regressions remain unfixed and are documented rather than hidden. They all fail while
-the place, route or transit detail surface is expected to appear:
+Fifteen UI regressions remain unfixed and are documented rather than hidden:
 
 | Test | Failing assertion |
 | --- | --- |
+| `InterfaceJourneyTests.testSearchMapDetailAndFixtureRoute` | the panel reads "Half height" where "Compact" is expected, and the `expandSearchResults` control is missing |
+| `InterfaceJourneyTests.testAreaSearchKeepsResultsUntilExplicitRefresh` | the `expandSearchResults` control is missing |
+| `InterfaceJourneyTests.testLiveAppleRestaurantSearchWhenServiceResponds` | the search result surface is missing |
+| `SearchJourneyTests.testZeroOneAndManyResultsKeepBatchAndReturnContext` | the committed result batch is not preserved |
+| `RedesignJourneyTests.testCzechDarkSearchKeyboardScrollAndSelect` | the editing surface reaches the screen bottom instead of stopping above the keyboard, and `explorerPanelScroll` is missing |
+| `RedesignJourneyTests.testKeyboardDoesNotCoverSearchListAndCloseRestoresDock` | the same keyboard overlap |
 | `V7LayerJourneyUITests.testRadarMarkersAreVisibleAndSelectableWithoutGuidance` | the `TEST FIXTURE` navigation bar and the "Mapped speed limit" row never appear after the radar marker is tapped |
 | `V7LayerJourneyUITests.testTransitStopDepartureAndTripUseProductionPresentation` | the `Fixture Central` navigation bar and the `transitDepartureTrip` button never appear after the stop marker is tapped |
 | `V8EndToEndJourneyTests.testUninterruptedTransitStopBoardTripAndReturn` | the `transitDepartureTrip` button never appears |
@@ -147,9 +153,11 @@ the place, route or transit detail surface is expected to appear:
 | `V62VisualVerificationTests.testV62TrafficPreviewSolidWalkingAndETABubbles` | the `routeAlternative` button never appears after the directions action |
 | `V68ManeuverPreviewUITests.testManualZoomOutSurvivesGestureCompletionAndRecenterKeepsSelection` | the manual zoom out leaves the camera at 90 instead of more than 143 |
 
-The common shape is that the detail surface is present in the view hierarchy but does not
-reach the accessibility tree, so the UI test cannot find or tap it. These journeys need a
-focused reproduction on a simulator before they can be fixed with confidence.
+The common shape is that a surface is laid out in the view hierarchy but does not reach the
+accessibility tree, so the UI test cannot find or tap it, and that the search panel does not
+report the compact position. These journeys need a focused reproduction on a simulator before
+they can be fixed with confidence.
+
 
 
 
