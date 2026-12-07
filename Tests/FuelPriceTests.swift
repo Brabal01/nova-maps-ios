@@ -150,7 +150,24 @@ final class FuelPriceTests: XCTestCase {
             station(lat: 48.9327, lon: 2.3044, address: "192 Avenue Louis Roche"),
             station(lat: 48.9331, lon: 2.3050, address: "194 Avenue Louis Roche")
         ]
-        // Two equally close candidates with different addresses stay unknown.
+        // The name alone never merges them. The address separates the two branches, so the
+        // station with the matching address is used.
+        let matched = FrenchFuelPriceProvider.match(stations: stations, to: target)
+        XCTAssertEqual(matched?.address, "192 Avenue Louis Roche")
+    }
+
+    func testAnAmbiguousStationMatchLeavesThePriceUnknown() {
+        let target = FuelPriceMatchTarget(
+            coordinate: GeoPoint(latitude: 48.9327, longitude: 2.3044)!,
+            address: "192 Avenue Louis Roche",
+            name: "TotalEnergies"
+        )
+        // Two equally close candidates that share the address cannot be separated, so the
+        // price stays unknown instead of guessing.
+        let stations = [
+            station(lat: 48.9327, lon: 2.3044, address: "192 Avenue Louis Roche"),
+            station(lat: 48.9329, lon: 2.3047, address: "192 Avenue Louis Roche")
+        ]
         XCTAssertNil(FrenchFuelPriceProvider.match(stations: stations, to: target),
                      "An ambiguous match must leave the price unknown")
     }

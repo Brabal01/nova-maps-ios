@@ -1334,7 +1334,8 @@ struct ExplorerView: View {
     // MARK: - Bottom Draggable Sheet
 
     private func panelContent(availableHeight: CGFloat, availableWidth: CGFloat) -> some View {
-        let isKeyboardEditing = routes.target != nil
+        // A focused search field shows the keyboard, so the panel has to stay above it.
+        let isKeyboardEditing = routes.target != nil || searchFocused
         let isHome = !routes.isOpen && presentation.context == .browse
         let isPlace = !routes.isOpen && presentation.context == .place
         let isRoutePreview = routes.isOpen && routes.target == nil && routes.screen == .plan && routes.selectedPlace == nil && !routes.isPickingOnMap
