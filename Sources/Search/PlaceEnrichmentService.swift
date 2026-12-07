@@ -189,11 +189,6 @@ final class PlaceEnrichmentService {
     @ObservationIgnored private let network: any EnrichmentNetworkClient
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    private struct CacheEntry {
-        let details: EnrichedPlaceDetails
-        let timestamp: Date
-    }
-
     struct PhotoCacheEntry {
         let photo: PlacePhoto?
         let timestamp: Date

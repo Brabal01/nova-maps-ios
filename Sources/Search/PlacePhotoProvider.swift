@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import Observation
+import SwiftUI
 import UIKit
 
 /// Downloads and downsamples an authorized thumbnail to the real slot size.
