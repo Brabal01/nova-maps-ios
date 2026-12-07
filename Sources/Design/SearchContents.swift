@@ -12,6 +12,9 @@ struct SearchContents: View {
     var compactResults = false
     var sortByDistance = false
     var openNowOnly = false
+    /// The active parking filter. The "Free" filter only keeps confirmed facts.
+    var parkingFilter: ParkingFilter = .all
+    var onParkingFilterChange: ((ParkingFilter) -> Void)? = nil
     var onOpenFilters: (() -> Void)? = nil
     var onExpandResults: (() -> Void)? = nil
     let onSubmit: (String) -> Void
@@ -81,6 +84,7 @@ struct SearchContents: View {
                     resultRows(sorted(cluster), origin: map.routingLocation())
                 } else {
                     resultsHeader(count: places.count)
+                    parkingChips
                     if let partition = search.partition, partition.hasDistantOutliers {
                         let local = sorted(partition.inAreaResults + partition.nearbyResults)
                         if !local.isEmpty {
@@ -191,8 +195,70 @@ struct SearchContents: View {
     }
 
     private func sorted(_ places: [PlaceResult]) -> [PlaceResult] {
-        guard sortByDistance, let origin = map.routingLocation() else { return places }
-        return places.sorted { origin.distance(to: $0.point) < origin.distance(to: $1.point) }
+        let filtered = parkingFiltered(places)
+        guard sortByDistance, let origin = map.routingLocation() else { return filtered }
+        return filtered.sorted { origin.distance(to: $0.point) < origin.distance(to: $1.point) }
+    }
+
+    /// Applies the parking filter.
+    ///
+    /// The "Free" filter only keeps confirmed facts, so a place without a verified fee is never
+    /// presented as free. The "Paid" filter keeps a conditional tariff as well, because it is
+    /// not free either.
+    private func parkingFiltered(_ places: [PlaceResult]) -> [PlaceResult] {
+        guard parkingFilter != .all else { return places }
+        let service = ParkingFeeService.shared
+        return places.filter { place in
+            switch parkingFilter {
+            case .all:
+                return true
+            case .free:
+                return service.summary(for: place.id)?.state == .free
+            case .paid:
+                let state = service.summary(for: place.id)?.state
+                return state == .paid || state == .conditional
+            case .garages:
+                let profile = service.profile(for: place.id)
+                return profile == .multiStorey || profile == .underground
+            case .parkAndRide:
+                return service.profile(for: place.id) == .parkAndRide
+            }
+        }
+    }
+
+    /// The parking filter chips. They only appear for a parking result batch.
+    @ViewBuilder
+    private var parkingChips: some View {
+        if placesContainParking {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(ParkingFilter.allCases) { filter in
+                        Button {
+                            onParkingFilterChange?(filter)
+                        } label: {
+                            Text(LocalizedStringKey(filter.titleKey))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(parkingFilter == filter ? NovaPalette.textPrimary : NovaPalette.textSecondary)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 34)
+                                .background(parkingFilter == filter ? NovaPalette.inset : Color.clear, in: Capsule())
+                                .overlay(Capsule().strokeBorder(NovaPalette.cardBorder, lineWidth: 0.75))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("parkingFilter-\(filter.rawValue)")
+                    }
+                }
+                .padding(.horizontal, 2)
+            }
+            .accessibilityIdentifier("parkingFilterChips")
+        }
+    }
+
+    private var placesContainParking: Bool {
+        if case let .results(places) = search.state {
+            return places.contains { $0.category == .parking }
+        }
+        return false
     }
 
     // MARK: - Results Header (Ref 05 Dark & Ref 10 Light)
@@ -314,6 +380,36 @@ struct SearchContents: View {
         .novaGlassCard(radius: 18)
     }
 
+    private func parkingFeeLabel(_ summary: ParkingFeeSummary) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: parkingFeeSymbol(summary.state))
+                .accessibilityHidden(true)
+            Text(LocalizedStringKey(ParkingFeeStateLabel.titleKey(for: summary.state)))
+        }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(parkingFeeTint(summary.state))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("parkingFeeLabel")
+    }
+
+    private func parkingFeeSymbol(_ state: ParkingFeeState) -> String {
+        switch state {
+        case .free: "checkmark.circle.fill"
+        case .paid: "eurosign.circle.fill"
+        case .conditional: "clock.badge.questionmark"
+        case .unknown: "questionmark.circle"
+        }
+    }
+
+    private func parkingFeeTint(_ state: ParkingFeeState) -> Color {
+        switch state {
+        case .free: NovaPalette.positive
+        case .paid: NovaPalette.warning
+        case .conditional: NovaPalette.accent
+        case .unknown: NovaPalette.textSecondary
+        }
+    }
+
     // MARK: - Rich Result Cards (Ref 05 Dark & Ref 10 Light)
 
     private func resultRows(_ places: [PlaceResult], origin: GeoPoint?) -> some View {
@@ -325,6 +421,7 @@ struct SearchContents: View {
         .task(id: places.map(\.id)) {
             // Thumbnails are resolved for a bounded window of the committed result batch only.
             await PlacePhotoProvider.shared.prepareWindow(places)
+            await ParkingFeeService.shared.prepareWindow(places)
         }
     }
 
@@ -370,6 +467,10 @@ struct SearchContents: View {
                                 .font(.caption)
                                 .foregroundStyle(NovaPalette.textSecondary)
                                 .lineLimit(dynamicType.isAccessibilitySize ? nil : 1)
+                        }
+
+                        if let summary = ParkingFeeService.shared.summary(for: place.id) {
+                            parkingFeeLabel(summary)
                         }
                     }
                     Spacer(minLength: 4)

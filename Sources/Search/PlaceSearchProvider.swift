@@ -131,8 +131,11 @@ enum PlaceCategory: String, CaseIterable, Identifiable, Sendable {
         case "kavarna", "kavarny", "cafe", "cafes", "coffee", "coffee shops": .cafes
         case "supermarket", "supermarkety", "supermarkets", "grocery", "groceries", "potraviny": .supermarkets
         case "hotel", "hotely", "hotels": .hotels
-        case "cerpaci stanice", "benzinky", "benzinka", "fuel", "gas", "gas stations", "petrol stations": .fuel
-        case "parkoviste", "parking", "parking lots": .parking
+        case "cerpaci stanice", "benzinky", "benzinka", "benzin", "nafta",
+             "fuel", "gas", "gas stations", "petrol stations", "gas station", "petrol station": .fuel
+        case "parkoviste", "parkovani", "parking", "parking lots", "parkovaci dum", "parking garage",
+             "garaze", "garage", "garages", "podzemni parkoviste", "underground parking", "p+r",
+             "park and ride", "car park": .parking
         case "lekarna", "lekarny", "pharmacy", "pharmacies": .pharmacies
         case "pamatky", "pamatka", "sights", "landmarks", "attractions": .sights
         case "bankomat", "bankomaty", "atm", "atms": .atms
@@ -226,6 +229,10 @@ struct PlaceResult: Identifiable {
     let customSubtitle: String?
     let customCategory: PlaceCategory?
     let osmTags: [String: String]?
+    /// The OpenStreetMap key and value of the object, for example "amenity" and "parking".
+    /// They identify the kind of a place without a second network request.
+    let osmKey: String?
+    let osmValue: String?
     /// Debug-only Google parser metadata. It is never populated by a Release search path.
     let googleRecord: GooglePlaceRecord?
 
@@ -238,6 +245,8 @@ struct PlaceResult: Identifiable {
         customSubtitle: String? = nil,
         customCategory: PlaceCategory? = nil,
         osmTags: [String: String]? = nil,
+        osmKey: String? = nil,
+        osmValue: String? = nil,
         googleRecord: GooglePlaceRecord? = nil
     ) {
         self.item = item
@@ -247,6 +256,8 @@ struct PlaceResult: Identifiable {
         self.customSubtitle = customSubtitle
         self.customCategory = customCategory
         self.osmTags = osmTags
+        self.osmKey = osmKey
+        self.osmValue = osmValue
         self.googleRecord = googleRecord
         self.id = id ?? Self.deterministicID(
             item: item,
@@ -386,6 +397,8 @@ struct PlaceResult: Identifiable {
                     customSubtitle: place.customSubtitle,
                     customCategory: place.customCategory,
                     osmTags: place.osmTags,
+                    osmKey: place.osmKey,
+                    osmValue: place.osmValue,
                     googleRecord: place.googleRecord
                 ))
             }

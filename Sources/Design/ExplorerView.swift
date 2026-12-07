@@ -46,6 +46,7 @@ struct ExplorerView: View {
     @State private var activeSearchCategory: PlaceCategory? = nil
     @State private var searchSortByDistance = false
     @State private var searchOpenNowOnly = false
+    @State private var searchParkingFilter: ParkingFilter = .all
     @State private var showSearchFiltersSheet = false
     /// Monotonic owner for all Explorer search/selection actions so late async callbacks never overwrite a newer action.
     @State private var searchActionGeneration = 0
@@ -1039,6 +1040,8 @@ struct ExplorerView: View {
                            compactResults: false,
                            sortByDistance: searchSortByDistance,
                            openNowOnly: searchOpenNowOnly,
+                           parkingFilter: searchParkingFilter,
+                           onParkingFilterChange: { searchParkingFilter = $0 },
                            onOpenFilters: { showSearchFiltersSheet = true },
                            onExpandResults: { resize(.middle) },
                            onSubmit: { submit($0) },
@@ -1157,6 +1160,8 @@ struct ExplorerView: View {
                                compactResults: false,
                                sortByDistance: searchSortByDistance,
                                openNowOnly: searchOpenNowOnly,
+                               parkingFilter: searchParkingFilter,
+                               onParkingFilterChange: { searchParkingFilter = $0 },
                                onOpenFilters: { showSearchFiltersSheet = true },
                                onExpandResults: { resize(.middle) },
                                onSubmit: { submit($0) },
@@ -1518,6 +1523,8 @@ struct ExplorerView: View {
                            compactResults: presentation.context == .search && panel == .compact,
                            sortByDistance: searchSortByDistance,
                            openNowOnly: searchOpenNowOnly,
+                           parkingFilter: searchParkingFilter,
+                           onParkingFilterChange: { searchParkingFilter = $0 },
                            onOpenFilters: { showSearchFiltersSheet = true },
                            onExpandResults: { resize(.middle) },
                            onSubmit: { submit($0) },

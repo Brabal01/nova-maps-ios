@@ -211,7 +211,7 @@ struct FrenchFuelPriceProvider: FuelPriceProviding {
     static let license = "Licence Ouverte"
     static let providerName = "French government fuel price feed"
 
-    let coverage = FuelPriceCoverage(
+    let coverage: FuelPriceCoverage? = FuelPriceCoverage(
         countryCode: "FR",
         displayName: "France",
         attribution: FuelPriceAttribution(
@@ -538,7 +538,7 @@ final class FuelPriceStore {
                     radiusMeters: 600,
                     countryCode: countryCode
                 )
-                guard !Task.isCancelled, let self, self.token == current else { return }
+                guard !Task.isCancelled, self.token == current else { return }
                 let target = FuelPriceMatchTarget(coordinate: point, address: address, name: name)
                 guard let match = FuelPriceMatcher.match(stations: stations, to: target) else {
                     // The station may exist without a published price.

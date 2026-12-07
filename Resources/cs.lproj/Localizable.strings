@@ -1505,3 +1505,6 @@
 "Diesel" = "Nafta";
 "Ethanol E85" = "Ethanol E85";
 "LPG" = "LPG";
+"Parking garages" = "Parkovací domy";
+"Depends on time" = "Podle času";
+"Price unknown" = "Cena neznámá";

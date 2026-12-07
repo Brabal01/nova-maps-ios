@@ -420,7 +420,9 @@ final class PhotonPlaceSearchProvider: PlaceSearchProvider, NearbyRouteSearchPro
             provider: .photonOSM,
             externalID: externalID,
             customSubtitle: record.subtitle,
-            customCategory: category
+            customCategory: category,
+            osmKey: record.osmKey,
+            osmValue: record.osmValue
         )
     }
 
