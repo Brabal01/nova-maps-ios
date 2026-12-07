@@ -134,8 +134,23 @@ confirmed three of the four attempted fixes:
    keyboard safe area, but the two keyboard journeys still fail on the same assertions, so the
    root cause is elsewhere and the change alone is not the fix.
 
-### Still open in the UI suite
+### Transit trip route on the map
 
+The trip details already carried the timeline, the selected stop and the attribution, but
+not the path of the ride. The trip request now asks for the detailed legs, which carry the
+exact path of every ride, and the geometry is decoded from the provider formats. With
+`joinInterlinedLegs=false` every provider segment keeps its own geometry, so a transfer is
+never merged into one line.
+
+The trip detail gained a map with the route in the line colour, the stops as small markers
+and the boarding stop highlighted by its stop identity and the planned time. A manual camera
+movement is preserved and the whole route is an explicit action. When the provider does not
+publish the path, the verified stops stay on the map and the missing geometry is stated as
+`The exact route is not available` instead of drawing a guessed straight line. The stop detail
+gained a visible `Show lines` action next to its header. Regressions live in
+`Tests/TransitTripGeometryTests.swift`.
+
+### Still open in the UI suite
 Fifteen UI regressions remain unfixed and are documented rather than hidden:
 
 | Test | Failing assertion |
