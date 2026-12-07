@@ -572,6 +572,25 @@ struct FloatingLayersPanel: View {
                     .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
 
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Label("Waze", systemImage: "car.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(NovaPalette.textPrimary)
+                        Spacer()
+                    }
+                    Text("Waze alerts are not available here")
+                        .font(.caption)
+                        .foregroundStyle(NovaPalette.textSecondary)
+                    Text("Opening a destination in Waze works. In-app Waze alerts need an authorised partner feed, which Nova Maps does not have.")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(NovaPalette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityIdentifier("layersCoverageWaze")
+
                 if let trafficSummary, settings.traffic || settings.integrateTrafficIntoRoute {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Traffic", systemImage: "car.2.fill")

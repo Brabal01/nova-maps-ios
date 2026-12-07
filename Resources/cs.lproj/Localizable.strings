@@ -1508,3 +1508,5 @@
 "Parking garages" = "Parkovací domy";
 "Depends on time" = "Podle času";
 "Price unknown" = "Cena neznámá";
+"Waze alerts are not available here" = "Hlášení Waze zde nejsou dostupná";
+"Opening a destination in Waze works. In-app Waze alerts need an authorised partner feed, which Nova Maps does not have." = "Otevření cíle ve Waze funguje. Hlášení Waze v aplikaci vyžadují schválené partnerské napojení, které Nova Maps nemá.";
