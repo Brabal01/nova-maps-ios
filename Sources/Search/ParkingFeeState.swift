@@ -178,7 +178,7 @@ enum ParkingFeeParser {
               let days = Range(match.range(at: 1), in: text),
               let start = Range(match.range(at: 2), in: text),
               let end = Range(match.range(at: 3), in: text) else { return nil }
-        return ParkingFeeWindow(start: String(text[start]), end: String(text[end]), days: String(text[days]))
+        return ParkingFeeWindow(days: String(text[days]), start: String(text[start]), end: String(text[end]))
     }
 
     private static func normalized(_ raw: String?) -> String {

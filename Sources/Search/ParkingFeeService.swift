@@ -133,8 +133,7 @@ final class ParkingFeeService {
         request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = "data=\(query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query)".data(using: .utf8)
 
-        let (data, response) = try? await session.data(for: request)
-        guard let data,
+        guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode) else { return nil }
         guard let decoded = try? JSONDecoder().decode(OverpassTagsResponse.self, from: data) else { return nil }
