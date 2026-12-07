@@ -1496,3 +1496,12 @@
 "Your favorites, collections, routes, and settings stay local with backup and export support." = "Oblíbená místa, kolekce, trasy i nastavení zůstávají lokálně s podporou záloh a exportu.";
 "Search for a place" = "Hledat na místě";
 "Loading takes longer" = "Načítání trvá déle";
+"Fuel prices" = "Ceny paliv";
+"Price is not available" = "Cena není k dispozici";
+"Older price" = "Starší cena";
+"Gasoline E10" = "Benzín E10";
+"Gasoline SP95" = "Benzín SP95";
+"Gasoline SP98" = "Benzín SP98";
+"Diesel" = "Nafta";
+"Ethanol E85" = "Ethanol E85";
+"LPG" = "LPG";

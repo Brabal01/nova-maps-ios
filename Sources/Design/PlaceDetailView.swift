@@ -56,6 +56,7 @@ struct PlaceDetailView: View {
     @State private var sheet: Sheet?
     @State private var imagery: Imagery = .loading
     @State private var enrichment = PlaceEnrichmentService()
+    @State private var fuelPrices = FuelPriceStore()
     @State private var hoursExpanded = false
     @State private var copiedCoordinates = false
     @State private var activeTab: DetailTab = .overview
@@ -128,6 +129,7 @@ struct PlaceDetailView: View {
                 if let amenities = enrichment.details?.amenities, !amenities.isEmpty {
                     amenitiesStrip(amenities)
                 }
+                FuelPriceSection(store: fuelPrices)
                 imageryContent
                 informationCard
                 attributionFooter
@@ -165,11 +167,27 @@ struct PlaceDetailView: View {
             if let settings {
                 enrichment.enrich(selection: selection, settings: settings, isOffline: isOffline)
             }
+            loadFuelPrices()
             await lookAroundTask
         }
         .onChange(of: enrichment.details?.openingHours) { _, hours in
             VerifiedPlaceHoursStore.store(hours, for: selection)
         }
+    }
+
+    /// Loads the confirmed fuel prices for a fuel station.
+    ///
+    /// The lookup only runs for a place the source can cover. It never changes the selection,
+    /// the result order or the map viewport.
+    private func loadFuelPrices() {
+        guard category == .fuel, !isOffline else {
+            fuelPrices.cancel()
+            return
+        }
+        let countryCode = GlobalRegionEngine.countryCode(at: selection.point)
+        let address = selection.item?.placemark.title
+        let name = selection.title
+        fuelPrices.load(for: selection.point, address: address, name: name, countryCode: countryCode)
     }
 
     private func resultPagerBar(index: Int, total: Int, onStep: @escaping (Int) -> Void) -> some View {
